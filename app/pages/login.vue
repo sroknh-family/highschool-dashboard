@@ -23,9 +23,7 @@ const errorMsg = computed(() => {
   <div class="flex min-h-svh items-center justify-center bg-muted/30 p-4">
     <Card class="w-full max-w-sm">
       <CardHeader class="space-y-2 text-center">
-        <div class="mx-auto flex size-12 items-center justify-center rounded-xl bg-primary text-primary-foreground">
-          <Icon name="i-lucide-graduation-cap" class="size-6" />
-        </div>
+        <MotionStateIllustration name="telegram" size="lg" class="mx-auto" />
         <CardTitle class="text-2xl">
           Class Manager
         </CardTitle>
@@ -35,6 +33,8 @@ const errorMsg = computed(() => {
       </CardHeader>
       <CardContent class="space-y-3">
         <Alert v-if="errorMsg" variant="destructive" class="text-sm">
+          <Icon name="i-lucide-alert-circle" class="size-4" />
+          <AlertTitle>Sign in cancelled</AlertTitle>
           <AlertDescription>{{ errorMsg }}</AlertDescription>
         </Alert>
 
@@ -45,7 +45,7 @@ const errorMsg = computed(() => {
           callback URL with the authorization code.
         -->
         <a href="/api/auth/telegram/start" class="block">
-          <Button class="h-11 w-full gap-2 text-base">
+          <Button class="pressable h-11 w-full gap-2 text-base">
             <Icon name="i-lucide-send" class="size-4" />
             Log in with Telegram
           </Button>

@@ -119,19 +119,26 @@ async function handleSave() {
           </div>
         </div>
 
-        <div class="flex items-center justify-between rounded-lg border p-3 text-sm">
-          <div>
-            <span class="text-muted-foreground">Result: </span>
-            <Badge
-              :variant="preview.status === 'paid' ? 'default' : preview.status === 'partial' ? 'secondary' : 'destructive'"
-              class="capitalize"
-            >
-              {{ preview.status }}
-            </Badge>
+        <div class="space-y-2 rounded-lg border p-3 text-sm">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <span class="text-muted-foreground">Result: </span>
+              <Badge
+                :variant="preview.status === 'paid' ? 'default' : preview.status === 'partial' ? 'secondary' : 'destructive'"
+                class="capitalize"
+              >
+                {{ preview.status }}
+              </Badge>
+            </div>
+            <div class="font-medium">
+              Remaining: <MotionAnimatedNumber :value="preview.remaining" currency />
+            </div>
           </div>
-          <div class="font-medium">
-            Remaining: ${{ preview.remaining }}
-          </div>
+          <MotionProgressBar
+            :value="preview.paidAmount"
+            :max="preview.amount"
+            :tone="preview.status === 'paid' ? 'emerald' : preview.status === 'partial' ? 'amber' : 'destructive'"
+          />
         </div>
 
         <div class="space-y-1.5">

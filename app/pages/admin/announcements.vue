@@ -146,7 +146,7 @@ async function deleteScheduleSlot(id: string) {
           Publish notices, manage drafts, and maintain the weekly class schedule.
         </p>
       </div>
-      <Button @click="openCreate">
+      <Button class="pressable" @click="openCreate">
         <Icon name="i-lucide-plus" class="mr-2 size-4" />
         New Announcement
       </Button>
@@ -170,6 +170,7 @@ async function deleteScheduleSlot(id: string) {
               ] as const)"
               :key="tab.key"
               size="sm"
+              class="pressable"
               :variant="statusFilter === tab.key ? 'default' : 'outline'"
               @click="statusFilter = tab.key"
             >
@@ -195,52 +196,57 @@ async function deleteScheduleSlot(id: string) {
           <Skeleton class="h-32 w-full" />
         </div>
 
-        <Card v-for="item in filteredAnnouncements" v-else :key="item.id">
-          <CardHeader class="flex flex-row items-start justify-between gap-4">
-            <div class="space-y-1">
-              <div class="flex flex-wrap items-center gap-2">
-                <Badge v-if="item.pinned" variant="default">
-                  Pinned
-                </Badge>
-                <Badge variant="secondary">
-                  {{ announcementCategoryLabel(item.category) }}
-                </Badge>
-                <Badge v-if="!item.published" variant="outline">
-                  Draft
-                </Badge>
-                <span class="text-xs text-muted-foreground">{{ formatDate(item.created_at) }}</span>
+        <TransitionGroup v-else name="list" tag="div" class="space-y-4">
+          <Card v-for="item in filteredAnnouncements" :key="item.id">
+            <CardHeader class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+              <div class="space-y-1">
+                <div class="flex flex-wrap items-center gap-2">
+                  <Badge v-if="item.pinned" variant="default">
+                    Pinned
+                  </Badge>
+                  <Badge variant="secondary">
+                    {{ announcementCategoryLabel(item.category) }}
+                  </Badge>
+                  <Badge v-if="!item.published" variant="outline">
+                    Draft
+                  </Badge>
+                  <span class="text-xs text-muted-foreground">{{ formatDate(item.created_at) }}</span>
+                </div>
+                <CardTitle class="text-lg">
+                  {{ item.title }}
+                </CardTitle>
               </div>
-              <CardTitle class="text-lg">
-                {{ item.title }}
-              </CardTitle>
-            </div>
-            <div class="flex flex-wrap gap-1">
-              <Button variant="outline" size="sm" @click="togglePin(item)">
-                {{ item.pinned ? 'Unpin' : 'Pin' }}
-              </Button>
-              <Button variant="outline" size="sm" @click="togglePublished(item)">
-                {{ item.published ? 'Hide' : 'Publish' }}
-              </Button>
-              <Button variant="ghost" size="sm" @click="openEdit(item)">
-                Edit
-              </Button>
-              <Button variant="ghost" size="sm" class="text-destructive" @click="deleteAnnouncement(item)">
-                Delete
-              </Button>
-            </div>
-          </CardHeader>
-          <CardContent>
-            <p class="whitespace-pre-line text-sm text-muted-foreground">
-              {{ item.body }}
-            </p>
-          </CardContent>
-        </Card>
+              <div class="flex flex-wrap gap-1">
+                <Button variant="outline" size="sm" class="pressable" @click="togglePin(item)">
+                  {{ item.pinned ? 'Unpin' : 'Pin' }}
+                </Button>
+                <Button variant="outline" size="sm" class="pressable" @click="togglePublished(item)">
+                  {{ item.published ? 'Hide' : 'Publish' }}
+                </Button>
+                <Button variant="ghost" size="sm" class="pressable" @click="openEdit(item)">
+                  Edit
+                </Button>
+                <Button variant="ghost" size="sm" class="pressable text-destructive" @click="deleteAnnouncement(item)">
+                  Delete
+                </Button>
+              </div>
+            </CardHeader>
+            <CardContent>
+              <p class="whitespace-pre-line text-sm text-muted-foreground">
+                {{ item.body }}
+              </p>
+            </CardContent>
+          </Card>
 
-        <Card v-if="!loadingAnn && filteredAnnouncements.length === 0">
-          <CardContent class="py-8 text-center text-sm text-muted-foreground">
-            {{ search || statusFilter !== 'all' || categoryFilter !== 'all' ? 'No announcements match your filter.' : 'No announcements yet.' }}
-          </CardContent>
-        </Card>
+          <Card v-if="filteredAnnouncements.length === 0" key="empty-announcements">
+            <CardContent class="flex flex-col items-center gap-3 py-10 text-center">
+              <MotionStateIllustration name="empty-announcements" size="lg" />
+              <p class="text-sm text-muted-foreground">
+                {{ search || statusFilter !== 'all' || categoryFilter !== 'all' ? 'No announcements match your filter.' : 'No announcements yet.' }}
+              </p>
+            </CardContent>
+          </Card>
+        </TransitionGroup>
       </div>
 
       <Card class="h-fit">
@@ -252,7 +258,7 @@ async function deleteScheduleSlot(id: string) {
           <div v-if="loadingSched" class="text-sm text-muted-foreground">
             Loading schedule...
           </div>
-          <div v-else class="space-y-2">
+          <TransitionGroup v-else name="list" tag="div" class="space-y-2">
             <div
               v-for="slot in (schedule ?? [])"
               :key="slot.id"
@@ -270,15 +276,15 @@ async function deleteScheduleSlot(id: string) {
                 <Badge v-if="slot.room" variant="outline">
                   {{ slot.room }}
                 </Badge>
-                <Button variant="ghost" size="icon" class="size-8 text-destructive" @click="deleteScheduleSlot(slot.id)">
+                <Button variant="ghost" size="icon" class="pressable size-8 text-destructive" @click="deleteScheduleSlot(slot.id)">
                   <Icon name="i-lucide-trash-2" class="size-4" />
                 </Button>
               </div>
             </div>
-            <p v-if="(schedule?.length ?? 0) === 0" class="text-sm text-muted-foreground">
+            <p v-if="(schedule?.length ?? 0) === 0" key="empty-schedule" class="text-sm text-muted-foreground">
               No schedule slots yet.
             </p>
-          </div>
+          </TransitionGroup>
 
           <Separator />
 

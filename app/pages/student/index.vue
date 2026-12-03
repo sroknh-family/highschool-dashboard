@@ -91,26 +91,28 @@ async function downloadDoc(doc: DocumentDTO) {
         </CardContent>
       </Card>
 
-      <div v-if="showAllAnnouncements && previousAnnouncements.length > 0" class="flex flex-col gap-2.5">
-        <Card v-for="ann in previousAnnouncements" :key="ann.id">
-          <CardHeader class="space-y-1 pb-2">
-            <div class="flex items-center justify-between gap-2">
-              <Badge variant="outline">
-                {{ announcementCategoryLabel(ann.category) }}
-              </Badge>
-              <span class="text-xs text-muted-foreground">{{ formatDate(ann.created_at) }}</span>
-            </div>
-            <CardTitle class="text-base">
-              {{ ann.title }}
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p class="whitespace-pre-line text-sm text-muted-foreground">
-              {{ ann.body }}
-            </p>
-          </CardContent>
-        </Card>
-      </div>
+      <Transition name="fade-swap">
+        <div v-if="showAllAnnouncements && previousAnnouncements.length > 0" class="flex flex-col gap-2.5">
+          <Card v-for="ann in previousAnnouncements" :key="ann.id">
+            <CardHeader class="space-y-1 pb-2">
+              <div class="flex items-center justify-between gap-2">
+                <Badge variant="outline">
+                  {{ announcementCategoryLabel(ann.category) }}
+                </Badge>
+                <span class="text-xs text-muted-foreground">{{ formatDate(ann.created_at) }}</span>
+              </div>
+              <CardTitle class="text-base">
+                {{ ann.title }}
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p class="whitespace-pre-line text-sm text-muted-foreground">
+                {{ ann.body }}
+              </p>
+            </CardContent>
+          </Card>
+        </div>
+      </Transition>
     </section>
 
     <section v-if="(schedule?.length ?? 0) > 0" class="space-y-2">
@@ -146,7 +148,7 @@ async function downloadDoc(doc: DocumentDTO) {
         <div class="flex flex-wrap gap-1.5">
           <Button
             size="sm"
-            class="min-h-9"
+            class="pressable min-h-9"
             :variant="docCategory === 'all' ? 'default' : 'outline'"
             @click="docCategory = 'all'"
           >
@@ -156,7 +158,7 @@ async function downloadDoc(doc: DocumentDTO) {
             v-for="cat in DOCUMENT_CATEGORIES"
             :key="cat.value"
             size="sm"
-            class="min-h-9"
+            class="pressable min-h-9"
             :variant="docCategory === cat.value ? 'default' : 'outline'"
             @click="docCategory = cat.value"
           >
@@ -170,8 +172,8 @@ async function downloadDoc(doc: DocumentDTO) {
         <Skeleton class="h-24 w-full rounded-xl" />
       </div>
 
-      <div v-else-if="filteredDocuments.length > 0" class="flex flex-col gap-3">
-        <Card v-for="doc in filteredDocuments" :key="doc.id">
+      <TransitionGroup v-else-if="filteredDocuments.length > 0" name="list" tag="div" class="flex flex-col gap-3">
+        <Card v-for="doc in filteredDocuments" :key="doc.id" class="transition-colors hover:border-foreground/20">
           <CardContent class="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div class="flex items-start gap-3">
               <Icon :name="documentFileIcon(doc.mime_type, doc.title)" class="mt-1 size-5 shrink-0 text-primary" />
@@ -193,7 +195,7 @@ async function downloadDoc(doc: DocumentDTO) {
               </div>
             </div>
             <Button
-              class="min-h-11 w-full shrink-0 sm:w-auto sm:px-5"
+              class="pressable min-h-11 w-full shrink-0 sm:w-auto sm:px-5"
               :disabled="downloadingId === doc.id"
               @click="downloadDoc(doc)"
             >
@@ -202,11 +204,14 @@ async function downloadDoc(doc: DocumentDTO) {
             </Button>
           </CardContent>
         </Card>
-      </div>
+      </TransitionGroup>
 
       <Card v-else>
-        <CardContent class="py-8 text-center text-sm text-muted-foreground">
-          {{ docSearch || docCategory !== 'all' ? 'No documents match your filter.' : 'No class documents have been uploaded yet.' }}
+        <CardContent class="flex flex-col items-center gap-3 py-10 text-center">
+          <MotionStateIllustration name="empty-docs" size="lg" />
+          <p class="text-sm text-muted-foreground">
+            {{ docSearch || docCategory !== 'all' ? 'No documents match your filter.' : 'No class documents have been uploaded yet.' }}
+          </p>
         </CardContent>
       </Card>
     </section>

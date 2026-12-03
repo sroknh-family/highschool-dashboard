@@ -32,6 +32,24 @@ const { data, pending, error, refresh } = await useFetch<PaymentsMonthDTO>('/api
 })
 
 const editingItem = ref<PaymentItemDTO | null>(null)
+const busyStudentId = ref<string | null>(null)
+const recentlyUpdatedId = ref<string | null>(null)
+let flashTimer: ReturnType<typeof setTimeout> | undefined
+
+function triggerRowFlash(studentId: string) {
+  recentlyUpdatedId.value = studentId
+  if (flashTimer)
+    clearTimeout(flashTimer)
+  flashTimer = setTimeout(() => {
+    if (recentlyUpdatedId.value === studentId)
+      recentlyUpdatedId.value = null
+  }, 750)
+}
+
+onBeforeUnmount(() => {
+  if (flashTimer)
+    clearTimeout(flashTimer)
+})
 
 const filteredItems = computed(() => {
   const list = data.value?.items ?? []
@@ -64,6 +82,7 @@ function statusBadgeVariant(status: PaymentStatus): 'default' | 'secondary' | 'd
 }
 
 async function markFullPaid(item: PaymentItemDTO) {
+  busyStudentId.value = item.studentId
   try {
     await $fetch('/api/payments', {
       method: 'POST',
@@ -79,13 +98,18 @@ async function markFullPaid(item: PaymentItemDTO) {
     })
     toast.success(`${item.fullName} marked as fully paid`)
     await refresh()
+    triggerRowFlash(item.studentId)
   }
   catch (err: any) {
     toast.error(err?.data?.message || 'Failed to update payment')
   }
+  finally {
+    busyStudentId.value = null
+  }
 }
 
 async function markUnpaid(item: PaymentItemDTO) {
+  busyStudentId.value = item.studentId
   try {
     await $fetch('/api/payments', {
       method: 'POST',
@@ -101,23 +125,39 @@ async function markUnpaid(item: PaymentItemDTO) {
     })
     toast.success(`${item.fullName} reset to unpaid`)
     await refresh()
+    triggerRowFlash(item.studentId)
   }
   catch (err: any) {
     toast.error(err?.data?.message || 'Failed to update payment')
+  }
+  finally {
+    busyStudentId.value = null
   }
 }
 
 async function deletePayment(item: PaymentItemDTO) {
   if (!item.paymentId)
     return
+  busyStudentId.value = item.studentId
   try {
     await $fetch(`/api/payments/${item.paymentId}`, { method: 'DELETE' })
     toast.success('Payment record removed')
     await refresh()
+    triggerRowFlash(item.studentId)
   }
   catch (err: any) {
     toast.error(err?.data?.message || 'Failed to delete payment')
   }
+  finally {
+    busyStudentId.value = null
+  }
+}
+
+async function handleDialogSaved() {
+  const savedStudentId = editingItem.value?.studentId
+  await refresh()
+  if (savedStudentId)
+    triggerRowFlash(savedStudentId)
 }
 </script>
 
@@ -138,11 +178,13 @@ async function deletePayment(item: PaymentItemDTO) {
     </div>
 
     <Alert v-if="error" variant="destructive">
+      <Icon name="i-lucide-alert-circle" class="size-4" />
+      <AlertTitle>Failed to load payments</AlertTitle>
       <AlertDescription>{{ error.message }}</AlertDescription>
     </Alert>
 
     <div class="grid gap-4 sm:grid-cols-3">
-      <Card>
+      <Card class="transition-colors hover:border-foreground/20">
         <CardHeader class="flex flex-row items-center justify-between pb-2">
           <CardTitle class="text-sm font-medium">
             Collected ({{ selectedMonth }})
@@ -151,15 +193,20 @@ async function deletePayment(item: PaymentItemDTO) {
         </CardHeader>
         <CardContent>
           <div class="text-2xl font-bold">
-            ${{ data?.monthlyTotalPaid ?? 0 }}
+            <MotionAnimatedNumber :value="data?.monthlyTotalPaid ?? 0" currency />
           </div>
           <p class="text-xs text-muted-foreground">
-            of ${{ data?.monthlyTotalExpected ?? 0 }} expected
+            of <MotionAnimatedNumber :value="data?.monthlyTotalExpected ?? 0" currency /> expected
           </p>
+          <MotionProgressBar
+            :value="data?.monthlyTotalPaid ?? 0"
+            :max="data?.monthlyTotalExpected ?? 0"
+            class="mt-3"
+          />
         </CardContent>
       </Card>
 
-      <Card>
+      <Card class="transition-colors hover:border-foreground/20">
         <CardHeader class="flex flex-row items-center justify-between pb-2">
           <CardTitle class="text-sm font-medium">
             Remaining Balance
@@ -168,15 +215,17 @@ async function deletePayment(item: PaymentItemDTO) {
         </CardHeader>
         <CardContent>
           <div class="text-2xl font-bold">
-            ${{ data?.monthlyTotalRemaining ?? 0 }}
+            <MotionAnimatedNumber :value="data?.monthlyTotalRemaining ?? 0" currency />
           </div>
-          <p class="text-xs text-muted-foreground">
-            {{ data?.paidCount ?? 0 }} paid · {{ data?.partialCount ?? 0 }} partial · {{ data?.unpaidCount ?? 0 }} unpaid
+          <p class="text-xs text-muted-foreground tabular-nums">
+            <MotionAnimatedNumber :value="data?.paidCount ?? 0" /> paid ·
+            <MotionAnimatedNumber :value="data?.partialCount ?? 0" /> partial ·
+            <MotionAnimatedNumber :value="data?.unpaidCount ?? 0" /> unpaid
           </p>
         </CardContent>
       </Card>
 
-      <Card>
+      <Card class="transition-colors hover:border-foreground/20">
         <CardHeader class="flex flex-row items-center justify-between pb-2">
           <CardTitle class="text-sm font-medium">
             Payment Alerts
@@ -185,7 +234,7 @@ async function deletePayment(item: PaymentItemDTO) {
         </CardHeader>
         <CardContent>
           <div class="text-2xl font-bold">
-            {{ alertItems.length }}
+            <MotionAnimatedNumber :value="alertItems.length" />
           </div>
           <p class="text-xs text-muted-foreground">
             Students who haven't paid in full
@@ -201,9 +250,11 @@ async function deletePayment(item: PaymentItemDTO) {
         </TabsTrigger>
         <TabsTrigger value="alerts" class="gap-2">
           <span>Unpaid Alerts</span>
-          <Badge v-if="alertItems.length > 0" variant="destructive" class="h-5 px-1.5 text-xs">
-            {{ alertItems.length }}
-          </Badge>
+          <Transition name="fade-swap">
+            <Badge v-if="alertItems.length > 0" variant="destructive" class="h-5 px-1.5 text-xs tabular-nums">
+              <MotionAnimatedNumber :value="alertItems.length" />
+            </Badge>
+          </Transition>
         </TabsTrigger>
       </TabsList>
 
@@ -212,14 +263,14 @@ async function deletePayment(item: PaymentItemDTO) {
           <Input
             v-model="search"
             placeholder="Search student or note..."
-            class="max-w-xs"
+            class="sm:max-w-xs"
           />
           <div class="flex flex-wrap gap-1.5">
             <Button
               v-for="opt in (['all', 'paid', 'partial', 'unpaid'] as const)"
               :key="opt"
               size="sm"
-              class="capitalize"
+              class="pressable capitalize"
               :variant="statusFilter === opt ? 'default' : 'outline'"
               @click="statusFilter = opt"
             >
@@ -228,7 +279,107 @@ async function deletePayment(item: PaymentItemDTO) {
           </div>
         </div>
 
-        <Card>
+        <!-- Mobile cards -->
+        <div v-if="pending" class="space-y-3 md:hidden">
+          <Skeleton v-for="i in 3" :key="i" class="h-32 w-full rounded-xl" />
+        </div>
+
+        <TransitionGroup
+          v-else
+          name="list"
+          tag="div"
+          class="flex flex-col gap-3 md:hidden"
+        >
+          <Card
+            v-for="item in filteredItems"
+            :key="item.studentId"
+            class="transition-colors"
+            :class="recentlyUpdatedId === item.studentId ? 'row-updated border-emerald-500/40' : ''"
+          >
+            <CardContent class="space-y-3 p-4">
+              <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                  <p class="truncate font-medium">
+                    {{ item.fullName }}
+                  </p>
+                  <p v-if="item.note" class="mt-0.5 text-xs text-muted-foreground">
+                    {{ item.note }}
+                  </p>
+                </div>
+                <Badge :variant="statusBadgeVariant(item.status)" class="shrink-0 capitalize">
+                  {{ item.status }}
+                </Badge>
+              </div>
+
+              <div class="space-y-1.5">
+                <div class="flex items-center justify-between text-xs text-muted-foreground tabular-nums">
+                  <span>Paid ${{ item.paidAmount }} of ${{ item.amount }}</span>
+                  <span class="font-medium text-foreground">
+                    ${{ item.remaining }} left
+                  </span>
+                </div>
+                <MotionProgressBar
+                  :value="item.paidAmount"
+                  :max="item.amount"
+                  :tone="item.status === 'paid' ? 'emerald' : item.status === 'partial' ? 'amber' : 'destructive'"
+                />
+              </div>
+
+              <div class="flex flex-wrap gap-2 pt-1">
+                <Button
+                  v-if="item.status !== 'paid'"
+                  size="sm"
+                  class="pressable flex-1"
+                  :disabled="busyStudentId === item.studentId"
+                  @click="markFullPaid(item)"
+                >
+                  {{ busyStudentId === item.studentId ? 'Updating...' : 'Pay Full' }}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  class="pressable flex-1"
+                  :disabled="busyStudentId === item.studentId"
+                  @click="editingItem = item"
+                >
+                  Partial Pay
+                </Button>
+                <Button
+                  v-if="item.status !== 'unpaid'"
+                  size="sm"
+                  variant="ghost"
+                  class="pressable"
+                  :disabled="busyStudentId === item.studentId"
+                  @click="markUnpaid(item)"
+                >
+                  Mark Unpaid
+                </Button>
+                <Button
+                  v-if="item.paymentId"
+                  size="sm"
+                  variant="ghost"
+                  class="pressable text-destructive"
+                  :disabled="busyStudentId === item.studentId"
+                  @click="deletePayment(item)"
+                >
+                  Delete
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card v-if="filteredItems.length === 0" key="empty-all-mobile">
+            <CardContent class="flex flex-col items-center gap-2 py-8 text-center">
+              <MotionStateIllustration name="empty-students" size="md" />
+              <p class="text-sm text-muted-foreground">
+                {{ search || statusFilter !== 'all' ? 'No students match your filter.' : 'No active students found.' }}
+              </p>
+            </CardContent>
+          </Card>
+        </TransitionGroup>
+
+        <!-- Desktop table -->
+        <Card class="hidden overflow-hidden md:block">
           <Table>
             <TableHeader>
               <TableRow>
@@ -243,19 +394,35 @@ async function deletePayment(item: PaymentItemDTO) {
                 </TableHead>
               </TableRow>
             </TableHeader>
-            <TableBody>
-              <TableRow v-if="pending">
+            <TableBody v-if="pending">
+              <TableRow>
                 <TableCell colspan="7" class="py-8 text-center text-muted-foreground">
                   Loading payments...
                 </TableCell>
               </TableRow>
-              <TableRow v-for="item in filteredItems" v-else :key="item.studentId">
+            </TableBody>
+            <TransitionGroup
+              v-else
+              tag="tbody"
+              name="list"
+              data-slot="table-body"
+              class="[&_tr:last-child]:border-0"
+            >
+              <TableRow
+                v-for="item in filteredItems"
+                :key="item.studentId"
+                :class="recentlyUpdatedId === item.studentId ? 'row-updated' : ''"
+              >
                 <TableCell class="font-medium">
                   {{ item.fullName }}
                 </TableCell>
-                <TableCell>${{ item.amount }}</TableCell>
-                <TableCell>${{ item.paidAmount }}</TableCell>
-                <TableCell class="font-medium">
+                <TableCell class="tabular-nums">
+                  ${{ item.amount }}
+                </TableCell>
+                <TableCell class="tabular-nums">
+                  ${{ item.paidAmount }}
+                </TableCell>
+                <TableCell class="font-medium tabular-nums">
                   ${{ item.remaining }}
                 </TableCell>
                 <TableCell>
@@ -263,7 +430,7 @@ async function deletePayment(item: PaymentItemDTO) {
                     {{ item.status }}
                   </Badge>
                 </TableCell>
-                <TableCell class="text-muted-foreground">
+                <TableCell class="max-w-48 truncate text-muted-foreground">
                   {{ item.note || '—' }}
                 </TableCell>
                 <TableCell class="text-right">
@@ -271,6 +438,8 @@ async function deletePayment(item: PaymentItemDTO) {
                     <Button
                       v-if="item.status !== 'paid'"
                       size="sm"
+                      class="pressable"
+                      :disabled="busyStudentId === item.studentId"
                       @click="markFullPaid(item)"
                     >
                       Pay Full
@@ -278,6 +447,8 @@ async function deletePayment(item: PaymentItemDTO) {
                     <Button
                       size="sm"
                       variant="outline"
+                      class="pressable"
+                      :disabled="busyStudentId === item.studentId"
                       @click="editingItem = item"
                     >
                       Partial Pay
@@ -286,6 +457,8 @@ async function deletePayment(item: PaymentItemDTO) {
                       v-if="item.status !== 'unpaid'"
                       size="sm"
                       variant="ghost"
+                      class="pressable"
+                      :disabled="busyStudentId === item.studentId"
                       @click="markUnpaid(item)"
                     >
                       Mark Unpaid
@@ -294,7 +467,8 @@ async function deletePayment(item: PaymentItemDTO) {
                       v-if="item.paymentId"
                       size="sm"
                       variant="ghost"
-                      class="text-destructive"
+                      class="pressable text-destructive"
+                      :disabled="busyStudentId === item.studentId"
                       @click="deletePayment(item)"
                     >
                       Delete
@@ -302,91 +476,205 @@ async function deletePayment(item: PaymentItemDTO) {
                   </div>
                 </TableCell>
               </TableRow>
-              <TableRow v-if="!pending && filteredItems.length === 0">
-                <TableCell colspan="7" class="py-8 text-center text-muted-foreground">
+              <TableRow v-if="filteredItems.length === 0" key="empty-all-desktop">
+                <TableCell colspan="7" class="py-10 text-center text-muted-foreground">
                   {{ search || statusFilter !== 'all' ? 'No students match your filter.' : 'No active students found.' }}
                 </TableCell>
               </TableRow>
-            </TableBody>
+            </TransitionGroup>
           </Table>
         </Card>
       </TabsContent>
 
       <TabsContent value="alerts" class="space-y-4">
-        <Alert v-if="!pending && alertItems.length > 0" variant="destructive">
-          <Icon name="i-lucide-alert-triangle" class="size-4" />
-          <AlertTitle>{{ alertItems.length }} student(s) haven't paid in full for {{ selectedMonth }}</AlertTitle>
-          <AlertDescription>
-            Total remaining balance to collect: <strong>${{ data?.monthlyTotalRemaining ?? 0 }}</strong>.
-          </AlertDescription>
-        </Alert>
+        <Transition name="fade-swap" mode="out-in">
+          <div
+            v-if="!pending && alertItems.length > 0"
+            key="alerts-banner"
+            role="status"
+            class="flex items-start gap-3 rounded-lg border border-destructive/40 bg-destructive/5 px-4 py-3 text-sm"
+          >
+            <MotionStateIllustration name="alert" size="sm" class="mt-0.5 text-destructive" />
+            <div class="min-w-0 space-y-0.5">
+              <p class="font-medium text-destructive">
+                <MotionAnimatedNumber :value="alertItems.length" /> student(s) haven't paid in full for {{ selectedMonth }}
+              </p>
+              <p class="text-destructive/90">
+                Total remaining balance to collect: <strong class="font-semibold"><MotionAnimatedNumber :value="data?.monthlyTotalRemaining ?? 0" currency /></strong>.
+              </p>
+            </div>
+          </div>
+        </Transition>
 
-        <Card v-if="!pending && alertItems.length === 0">
-          <CardContent class="flex flex-col items-center gap-2 py-10 text-center">
-            <Icon name="i-lucide-check-circle-2" class="size-8 text-emerald-500" />
-            <p class="font-medium">
-              Everyone has paid in full for {{ selectedMonth }}!
-            </p>
-            <p class="text-sm text-muted-foreground">
-              There are no unpaid or partial balances remaining.
-            </p>
-          </CardContent>
-        </Card>
+        <Transition name="fade-swap" mode="out-in">
+          <Card v-if="!pending && alertItems.length === 0" key="alerts-clear">
+            <CardContent class="flex flex-col items-center gap-3 py-10 text-center">
+              <MotionStateIllustration name="all-paid" size="lg" />
+              <div class="space-y-1">
+                <p class="font-medium">
+                  Everyone has paid in full for {{ selectedMonth }}!
+                </p>
+                <p class="text-sm text-muted-foreground">
+                  There are no unpaid or partial balances remaining.
+                </p>
+              </div>
+            </CardContent>
+          </Card>
 
-        <Card v-else>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Student</TableHead>
-                <TableHead>Contact</TableHead>
-                <TableHead>Paid / Fee</TableHead>
-                <TableHead>Remaining</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Note</TableHead>
-                <TableHead class="text-right">
-                  Actions
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              <TableRow v-if="pending">
-                <TableCell colspan="7" class="py-8 text-center text-muted-foreground">
-                  Checking unpaid balances...
-                </TableCell>
-              </TableRow>
-              <TableRow v-for="item in alertItems" v-else :key="item.studentId">
-                <TableCell class="font-medium">
-                  {{ item.fullName }}
-                </TableCell>
-                <TableCell class="text-muted-foreground">
-                  {{ item.contact || '—' }}
-                </TableCell>
-                <TableCell>${{ item.paidAmount }} / ${{ item.amount }}</TableCell>
-                <TableCell class="font-semibold text-destructive">
-                  ${{ item.remaining }}
-                </TableCell>
-                <TableCell>
-                  <Badge :variant="statusBadgeVariant(item.status)" class="capitalize">
-                    {{ item.status }}
-                  </Badge>
-                </TableCell>
-                <TableCell class="text-muted-foreground">
-                  {{ item.note || '—' }}
-                </TableCell>
-                <TableCell class="text-right">
-                  <div class="flex flex-wrap justify-end gap-1.5">
-                    <Button size="sm" @click="markFullPaid(item)">
-                      Pay Full
+          <div v-else key="alerts-list" class="space-y-4">
+            <!-- Mobile cards for alerts -->
+            <div v-if="pending" class="space-y-3 md:hidden">
+              <Skeleton v-for="i in 3" :key="i" class="h-32 w-full rounded-xl" />
+            </div>
+
+            <TransitionGroup
+              v-else
+              name="list"
+              tag="div"
+              class="flex flex-col gap-3 md:hidden"
+            >
+              <Card
+                v-for="item in alertItems"
+                :key="item.studentId"
+                class="transition-colors"
+                :class="recentlyUpdatedId === item.studentId ? 'row-updated border-emerald-500/40' : ''"
+              >
+                <CardContent class="space-y-3 p-4">
+                  <div class="flex items-start justify-between gap-2">
+                    <div class="min-w-0">
+                      <p class="truncate font-medium">
+                        {{ item.fullName }}
+                      </p>
+                      <p class="text-xs text-muted-foreground">
+                        {{ item.contact || 'No contact on file' }}
+                      </p>
+                    </div>
+                    <Badge :variant="statusBadgeVariant(item.status)" class="shrink-0 capitalize">
+                      {{ item.status }}
+                    </Badge>
+                  </div>
+
+                  <div class="space-y-1.5">
+                    <div class="flex items-center justify-between text-xs tabular-nums">
+                      <span class="text-muted-foreground">Paid ${{ item.paidAmount }} / ${{ item.amount }}</span>
+                      <span class="font-semibold text-destructive">${{ item.remaining }} left</span>
+                    </div>
+                    <MotionProgressBar
+                      :value="item.paidAmount"
+                      :max="item.amount"
+                      :tone="item.status === 'partial' ? 'amber' : 'destructive'"
+                    />
+                  </div>
+
+                  <p v-if="item.note" class="text-xs text-muted-foreground">
+                    {{ item.note }}
+                  </p>
+
+                  <div class="flex gap-2 pt-1">
+                    <Button
+                      size="sm"
+                      class="pressable flex-1"
+                      :disabled="busyStudentId === item.studentId"
+                      @click="markFullPaid(item)"
+                    >
+                      {{ busyStudentId === item.studentId ? 'Updating...' : 'Pay Full' }}
                     </Button>
-                    <Button size="sm" variant="outline" @click="editingItem = item">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      class="pressable flex-1"
+                      :disabled="busyStudentId === item.studentId"
+                      @click="editingItem = item"
+                    >
                       Partial Pay
                     </Button>
                   </div>
-                </TableCell>
-              </TableRow>
-            </TableBody>
-          </Table>
-        </Card>
+                </CardContent>
+              </Card>
+            </TransitionGroup>
+
+            <!-- Desktop table for alerts -->
+            <Card class="hidden overflow-hidden md:block">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Student</TableHead>
+                    <TableHead>Contact</TableHead>
+                    <TableHead>Paid / Fee</TableHead>
+                    <TableHead>Remaining</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead>Note</TableHead>
+                    <TableHead class="text-right">
+                      Actions
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody v-if="pending">
+                  <TableRow>
+                    <TableCell colspan="7" class="py-8 text-center text-muted-foreground">
+                      Checking unpaid balances...
+                    </TableCell>
+                  </TableRow>
+                </TableBody>
+                <TransitionGroup
+                  v-else
+                  tag="tbody"
+                  name="list"
+                  data-slot="table-body"
+                  class="[&_tr:last-child]:border-0"
+                >
+                  <TableRow
+                    v-for="item in alertItems"
+                    :key="item.studentId"
+                    :class="recentlyUpdatedId === item.studentId ? 'row-updated' : ''"
+                  >
+                    <TableCell class="font-medium">
+                      {{ item.fullName }}
+                    </TableCell>
+                    <TableCell class="text-muted-foreground">
+                      {{ item.contact || '—' }}
+                    </TableCell>
+                    <TableCell class="tabular-nums">
+                      ${{ item.paidAmount }} / ${{ item.amount }}
+                    </TableCell>
+                    <TableCell class="font-semibold text-destructive tabular-nums">
+                      ${{ item.remaining }}
+                    </TableCell>
+                    <TableCell>
+                      <Badge :variant="statusBadgeVariant(item.status)" class="capitalize">
+                        {{ item.status }}
+                      </Badge>
+                    </TableCell>
+                    <TableCell class="max-w-48 truncate text-muted-foreground">
+                      {{ item.note || '—' }}
+                    </TableCell>
+                    <TableCell class="text-right">
+                      <div class="flex flex-wrap justify-end gap-1.5">
+                        <Button
+                          size="sm"
+                          class="pressable"
+                          :disabled="busyStudentId === item.studentId"
+                          @click="markFullPaid(item)"
+                        >
+                          Pay Full
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          class="pressable"
+                          :disabled="busyStudentId === item.studentId"
+                          @click="editingItem = item"
+                        >
+                          Partial Pay
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                </TransitionGroup>
+              </Table>
+            </Card>
+          </div>
+        </Transition>
       </TabsContent>
     </Tabs>
 
@@ -394,7 +682,7 @@ async function deletePayment(item: PaymentItemDTO) {
       :item="editingItem"
       :month="selectedMonth"
       @close="editingItem = null"
-      @saved="refresh()"
+      @saved="handleDialogSaved()"
     />
   </div>
 </template>

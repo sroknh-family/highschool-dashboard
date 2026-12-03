@@ -80,12 +80,14 @@ async function deleteUser(user: AppUserDTO) {
     </div>
 
     <Alert v-if="error" variant="destructive">
+      <Icon name="i-lucide-alert-circle" class="size-4" />
+      <AlertTitle>Failed to load approvals</AlertTitle>
       <AlertDescription>{{ error.message }}</AlertDescription>
     </Alert>
 
-    <Card>
+    <Card class="overflow-hidden">
       <CardHeader>
-        <CardTitle>Pending Requests ({{ pendingUsers.length }})</CardTitle>
+        <CardTitle>Pending Requests (<MotionAnimatedNumber :value="pendingUsers.length" />)</CardTitle>
         <CardDescription>
           New Telegram users are blocked at /pending until approved here.
         </CardDescription>
@@ -102,13 +104,21 @@ async function deleteUser(user: AppUserDTO) {
             </TableHead>
           </TableRow>
         </TableHeader>
-        <TableBody>
-          <TableRow v-if="pending">
+        <TableBody v-if="pending">
+          <TableRow>
             <TableCell colspan="5" class="py-8 text-center text-muted-foreground">
               Loading requests...
             </TableCell>
           </TableRow>
-          <TableRow v-for="u in pendingUsers" v-else :key="u.id">
+        </TableBody>
+        <TransitionGroup
+          v-else
+          tag="tbody"
+          name="list"
+          data-slot="table-body"
+          class="[&_tr:last-child]:border-0"
+        >
+          <TableRow v-for="u in pendingUsers" :key="u.id">
             <TableCell class="font-medium">
               <div>{{ u.name || 'Unnamed User' }}</div>
               <div class="text-xs text-muted-foreground">
@@ -147,6 +157,7 @@ async function deleteUser(user: AppUserDTO) {
               <div class="flex flex-wrap justify-end gap-2">
                 <Button
                   size="sm"
+                  class="pressable"
                   :disabled="busyId === u.id"
                   @click="updateUser(u.id, { status: 'approved', role: 'student' }, 'Approved as student')"
                 >
@@ -155,6 +166,7 @@ async function deleteUser(user: AppUserDTO) {
                 <Button
                   size="sm"
                   variant="outline"
+                  class="pressable"
                   :disabled="busyId === u.id"
                   @click="updateUser(u.id, { status: 'approved', role: 'admin' }, 'Approved as admin')"
                 >
@@ -163,7 +175,7 @@ async function deleteUser(user: AppUserDTO) {
                 <Button
                   size="sm"
                   variant="ghost"
-                  class="text-destructive"
+                  class="pressable text-destructive"
                   :disabled="busyId === u.id"
                   @click="updateUser(u.id, { status: 'rejected' }, 'User rejected')"
                 >
@@ -172,16 +184,21 @@ async function deleteUser(user: AppUserDTO) {
               </div>
             </TableCell>
           </TableRow>
-          <TableRow v-if="!pending && pendingUsers.length === 0">
-            <TableCell colspan="5" class="py-8 text-center text-muted-foreground">
-              No pending Telegram approvals.
+          <TableRow v-if="pendingUsers.length === 0" key="empty-pending">
+            <TableCell colspan="5" class="py-10 text-center">
+              <div class="flex flex-col items-center gap-3">
+                <MotionStateIllustration name="empty-approvals" size="lg" />
+                <p class="text-sm text-muted-foreground">
+                  No pending Telegram approvals.
+                </p>
+              </div>
             </TableCell>
           </TableRow>
-        </TableBody>
+        </TransitionGroup>
       </Table>
     </Card>
 
-    <Card>
+    <Card class="overflow-hidden">
       <CardHeader>
         <CardTitle>All Telegram Users ({{ otherUsers.length }})</CardTitle>
         <CardDescription>

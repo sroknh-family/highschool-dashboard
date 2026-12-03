@@ -22,6 +22,10 @@ export default defineNuxtConfig({
   devtools: { enabled: true },
   sourcemap: false,
 
+  app: {
+    pageTransition: { name: 'page', mode: 'out-in' },
+  },
+
   css: ['~/assets/css/tailwind.css'],
   vite: {
     plugins: [tailwindcss()],

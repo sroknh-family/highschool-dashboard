@@ -219,3 +219,147 @@ button,
 [type="button"] {
   @apply cursor-pointer;
 }
+
+/* Lightweight GPU-only motion primitives for low-end devices */
+.page-enter-active,
+.page-leave-active {
+  transition:
+    opacity 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.page-enter-from,
+.page-leave-to {
+  opacity: 0;
+  transform: translate3d(0, 6px, 0);
+}
+
+.list-move,
+.list-enter-active,
+.list-leave-active {
+  transition:
+    opacity 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.list-enter-from,
+.list-leave-to {
+  opacity: 0;
+  transform: translate3d(0, 8px, 0);
+}
+
+.card-list-leave-active {
+  position: absolute;
+  width: 100%;
+}
+
+.fade-swap-enter-active,
+.fade-swap-leave-active {
+  transition:
+    opacity 150ms ease-out,
+    transform 150ms ease-out;
+}
+
+.fade-swap-enter-from,
+.fade-swap-leave-to {
+  opacity: 0;
+  transform: translate3d(0, 4px, 0);
+}
+
+@keyframes row-updated {
+  0% {
+    background-color: oklch(0.696 0.17 162.48 / 18%);
+  }
+
+  100% {
+    background-color: transparent;
+  }
+}
+
+.row-updated {
+  animation: row-updated 700ms ease-out;
+}
+
+@keyframes svg-draw {
+  from {
+    stroke-dashoffset: var(--svg-length, 48);
+  }
+
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes svg-float {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+
+  50% {
+    transform: translate3d(0, -3px, 0);
+  }
+}
+
+@keyframes svg-pulse-ring {
+  0% {
+    opacity: 0.55;
+    transform: scale(0.92);
+  }
+
+  70%,
+  100% {
+    opacity: 0;
+    transform: scale(1.22);
+  }
+}
+
+.animate-svg-draw {
+  stroke-dasharray: var(--svg-length, 48);
+  stroke-dashoffset: var(--svg-length, 48);
+  animation: svg-draw 480ms cubic-bezier(0.22, 1, 0.36, 1) 80ms forwards;
+}
+
+.animate-svg-float {
+  animation: svg-float 3s ease-in-out infinite;
+}
+
+.animate-svg-pulse-ring {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: svg-pulse-ring 2.4s ease-out infinite;
+}
+
+.pressable {
+  transition: transform 120ms ease-out;
+}
+
+.pressable:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-enter-active,
+  .page-leave-active,
+  .list-move,
+  .list-enter-active,
+  .list-leave-active,
+  .fade-swap-enter-active,
+  .fade-swap-leave-active,
+  .pressable {
+    transition-duration: 0.01ms !important;
+  }
+
+  .animate-svg-draw,
+  .animate-svg-float,
+  .animate-svg-pulse-ring,
+  .row-updated {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    stroke-dashoffset: 0 !important;
+  }
+
+  html {
+    scroll-behavior: auto !important;
+  }
+}

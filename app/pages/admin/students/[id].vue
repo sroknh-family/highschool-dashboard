@@ -126,13 +126,13 @@ async function deleteStudent() {
         </div>
       </div>
 
-      <Card>
-        <CardHeader class="flex flex-row items-center justify-between">
+      <Card class="overflow-hidden">
+        <CardHeader class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <CardTitle>Payment History</CardTitle>
             <CardDescription>Monthly tuition records (including partial payments)</CardDescription>
           </div>
-          <Button variant="outline" size="sm" as-child>
+          <Button variant="outline" size="sm" class="pressable w-fit" as-child>
             <NuxtLink to="/admin/payments">
               Manage Payments
             </NuxtLink>
