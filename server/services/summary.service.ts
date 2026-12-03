@@ -1,21 +1,12 @@
 import type { AdminSummaryDTO } from '#shared/types/domain'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { getPaymentsByMonth } from './payments.service'
 
 export async function getAdminSummary(supabase: SupabaseClient): Promise<AdminSummaryDTO> {
-  const todayDate = new Date().toISOString().slice(0, 10)
-  const monthPrefix = todayDate.slice(0, 7)
-  const monthPeriod = `${monthPrefix}-01`
+  const currentMonth = new Date().toISOString().slice(0, 7)
 
-  const [
-    studentsRes,
-    sessionRes,
-    paymentsRes,
-    pendingRes,
-    announcementRes,
-  ] = await Promise.all([
-    supabase.from('students').select('id').eq('active', true),
-    supabase.from('class_sessions').select('id, topic').eq('session_date', todayDate).maybeSingle(),
-    supabase.from('payments').select('student_id, amount, status').eq('period', monthPeriod),
+  const [monthPayments, pendingRes, announcementRes] = await Promise.all([
+    getPaymentsByMonth(supabase, currentMonth),
     supabase.from('app_users').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
     supabase
       .from('announcements')
@@ -27,56 +18,34 @@ export async function getAdminSummary(supabase: SupabaseClient): Promise<AdminSu
       .maybeSingle(),
   ])
 
-  const activeIds = new Set((studentsRes.data ?? []).map(s => s.id))
-  const totalActiveStudents = activeIds.size
-
-  let presentCount = 0
-  let lateCount = 0
-  let absentCount = 0
-
-  if (sessionRes.data?.id) {
-    const { data: attRows } = await supabase
-      .from('attendance')
-      .select('student_id, status')
-      .eq('session_id', sessionRes.data.id)
-
-    for (const row of attRows ?? []) {
-      if (!activeIds.has(row.student_id))
-        continue
-      if (row.status === 'present')
-        presentCount++
-      else if (row.status === 'late')
-        lateCount++
-      else if (row.status === 'absent')
-        absentCount++
-    }
-  }
-
-  const paidStudentIds = new Set<string>()
-  let monthlyTotalPaid = 0
-  for (const p of paymentsRes.data ?? []) {
-    if (p.status === 'paid') {
-      paidStudentIds.add(p.student_id)
-      monthlyTotalPaid += Number(p.amount) || 0
-    }
-  }
-
-  let unpaidCount = 0
-  for (const id of activeIds) {
-    if (!paidStudentIds.has(id))
-      unpaidCount++
-  }
+  const unpaidAlerts = monthPayments.items
+    .filter(item => item.status === 'unpaid' || item.status === 'partial')
+    .sort((a, b) => {
+      if (a.status !== b.status)
+        return a.status === 'unpaid' ? -1 : 1
+      return b.remaining - a.remaining
+    })
+    .map(item => ({
+      studentId: item.studentId,
+      fullName: item.fullName,
+      contact: item.contact,
+      amount: item.amount,
+      paidAmount: item.paidAmount,
+      remaining: item.remaining,
+      status: item.status,
+    }))
 
   return {
-    todayDate,
-    hasSessionToday: Boolean(sessionRes.data?.id),
-    presentCount,
-    lateCount,
-    absentCount,
-    totalActiveStudents,
-    unpaidCount,
-    unpaidMonth: monthPrefix,
-    monthlyTotalPaid,
+    currentMonth,
+    totalActiveStudents: monthPayments.items.length,
+    monthlyTotalExpected: monthPayments.monthlyTotalExpected,
+    monthlyTotalPaid: monthPayments.monthlyTotalPaid,
+    monthlyTotalRemaining: monthPayments.monthlyTotalRemaining,
+    paidCount: monthPayments.paidCount,
+    partialCount: monthPayments.partialCount,
+    unpaidCount: monthPayments.unpaidCount,
+    alertCount: unpaidAlerts.length,
+    unpaidAlerts,
     pendingApprovals: pendingRes.count ?? 0,
     latestAnnouncement: announcementRes.data ?? null,
   }

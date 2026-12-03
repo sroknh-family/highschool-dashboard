@@ -19,7 +19,8 @@ server/                     # Layer 2 & 3: Server-only business logic & HTTP han
 
 app/                        # Layer 4: Frontend UI (Vue 3 + shadcn-vue)
 ├── composables/            # useAuth(), useFormatters(), UI helpers
-├── components/content/     # Reusable feature dialogs (DocumentUploadDialog, AnnouncementDialog)
+├── components/content/     # Reusable content dialogs (DocumentUploadDialog, AnnouncementDialog)
+├── components/payments/    # Reusable payment dialogs (PaymentDialog for partial/full payments)
 ├── layouts/                # default (admin), student (mobile-first), blank (auth/errors)
 ├── middleware/auth.ts      # UX route redirects (real security is server-side)
 └── pages/                  # Thin route views consuming APIs + #shared types
@@ -61,6 +62,6 @@ app/                        # Layer 4: Frontend UI (Vue 3 + shadcn-vue)
 Currently, the app manages a single part-time class. Because all queries and mutations are already isolated inside `server/services/*.service.ts`, scaling to **multiple classes or multiple teachers** requires no UI rewrite:
 
 1. Add a `classes` table (`id`, `name`, `teacher_id`, `created_at`) and a `class_members` join table (`class_id`, `student_id`, `role`).
-2. Add a `class_id uuid references classes(id)` column to `students`, `class_sessions`, `documents`, `announcements`, and `class_schedule`.
+2. Add a `class_id uuid references classes(id)` column to `students`, `payments`, `documents`, `announcements`, and `class_schedule`.
 3. Add `classId: string` as a parameter to each service function (`listStudents(supabase, classId, q)`, `listDocuments(supabase, classId, opts)`, etc.) and enforce membership in `requireUser` / controller routes.
 4. Add a class selector dropdown in `app/components/layout/SidebarNavHeader.vue` (and student portal if a student attends multiple classes).

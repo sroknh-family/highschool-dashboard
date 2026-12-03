@@ -15,11 +15,6 @@ export const navMenu: NavMenu[] = [
         link: '/admin/students',
       },
       {
-        title: 'Attendance',
-        icon: 'i-lucide-calendar-check-2',
-        link: '/admin/attendance',
-      },
-      {
         title: 'Payments',
         icon: 'i-lucide-credit-card',
         link: '/admin/payments',

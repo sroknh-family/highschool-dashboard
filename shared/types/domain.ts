@@ -1,7 +1,6 @@
 export type DocumentCategory = 'general' | 'notes' | 'homework' | 'exam' | 'syllabus'
 export type AnnouncementCategory = 'general' | 'homework' | 'exam' | 'schedule' | 'reminder'
-export type AttendanceStatus = 'present' | 'absent' | 'late'
-export type PaymentStatus = 'paid' | 'unpaid'
+export type PaymentStatus = 'paid' | 'partial' | 'unpaid'
 export type UserRole = 'admin' | 'student'
 export type UserStatus = 'pending' | 'approved' | 'rejected'
 
@@ -24,43 +23,26 @@ export interface StudentDTO {
 
 export interface StudentDetailDTO {
   student: StudentDTO
-  attendanceHistory: Array<{
-    id: string
-    status: string
-    sessionDate: string
-    topic: string
-  }>
   payments: Array<{
     id: string
     period: string
     amount: number
+    paid_amount: number
     currency: string
-    status: string
+    status: PaymentStatus
     paid_at: string | null
     note: string | null
   }>
-}
-
-export interface AttendanceRecordDTO {
-  studentId: string
-  fullName: string
-  active: boolean
-  status: AttendanceStatus
-}
-
-export interface AttendanceSessionDTO {
-  sessionDate: string
-  sessionId: string | null
-  topic: string
-  saved: boolean
-  records: AttendanceRecordDTO[]
 }
 
 export interface PaymentItemDTO {
   paymentId: string | null
   studentId: string
   fullName: string
+  contact: string | null
   amount: number
+  paidAmount: number
+  remaining: number
   currency: string
   status: PaymentStatus
   paidAt: string | null
@@ -70,7 +52,12 @@ export interface PaymentItemDTO {
 export interface PaymentsMonthDTO {
   month: string
   period: string
+  monthlyTotalExpected: number
   monthlyTotalPaid: number
+  monthlyTotalRemaining: number
+  paidCount: number
+  partialCount: number
+  unpaidCount: number
   items: PaymentItemDTO[]
 }
 
@@ -129,16 +116,27 @@ export interface ApprovalsResponseDTO {
   students: StudentLinkOptionDTO[]
 }
 
+export interface PaymentAlertItemDTO {
+  studentId: string
+  fullName: string
+  contact: string | null
+  amount: number
+  paidAmount: number
+  remaining: number
+  status: PaymentStatus
+}
+
 export interface AdminSummaryDTO {
-  todayDate: string
-  hasSessionToday: boolean
-  presentCount: number
-  lateCount: number
-  absentCount: number
+  currentMonth: string
   totalActiveStudents: number
-  unpaidCount: number
-  unpaidMonth: string
+  monthlyTotalExpected: number
   monthlyTotalPaid: number
+  monthlyTotalRemaining: number
+  paidCount: number
+  partialCount: number
+  unpaidCount: number
+  alertCount: number
+  unpaidAlerts: PaymentAlertItemDTO[]
   pendingApprovals: number
   latestAnnouncement: {
     id: string

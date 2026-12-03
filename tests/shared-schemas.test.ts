@@ -1,8 +1,7 @@
 import { createAnnouncementSchema, updateAnnouncementSchema } from '#shared/schemas/announcements'
 import { patchApprovalSchema } from '#shared/schemas/approvals'
-import { saveAttendanceSchema } from '#shared/schemas/attendance'
 import { updateDocumentSchema } from '#shared/schemas/documents'
-import { upsertPaymentSchema } from '#shared/schemas/payments'
+import { resolvePaymentState, upsertPaymentSchema } from '#shared/schemas/payments'
 import { createScheduleSchema } from '#shared/schemas/schedule'
 import { createStudentSchema } from '#shared/schemas/students'
 import { describe, expect, it } from 'vitest'
@@ -15,25 +14,13 @@ describe('shared Zod validation schemas', () => {
     expect(createStudentSchema.safeParse({ full_name: '   ' }).success).toBe(false)
   })
 
-  it('validates attendance bulk payload', () => {
-    expect(saveAttendanceSchema.safeParse({
-      sessionDate: '2026-12-03',
-      topic: 'Algebra',
-      records: [{ studentId: VALID_UUID, status: 'present' }],
-    }).success).toBe(true)
-
-    expect(saveAttendanceSchema.safeParse({
-      sessionDate: '2026/12/03',
-      records: [],
-    }).success).toBe(false)
-  })
-
-  it('validates payment month and negative amount rejection', () => {
+  it('validates payments input and resolves partial, paid, and unpaid states', () => {
     expect(upsertPaymentSchema.safeParse({
       studentId: VALID_UUID,
       month: '2026-12',
       amount: 80,
-      status: 'paid',
+      paidAmount: 40,
+      status: 'partial',
     }).success).toBe(true)
 
     expect(upsertPaymentSchema.safeParse({
@@ -42,6 +29,34 @@ describe('shared Zod validation schemas', () => {
       amount: -5,
       status: 'paid',
     }).success).toBe(false)
+
+    expect(resolvePaymentState(80, 0)).toEqual({
+      amount: 80,
+      paidAmount: 0,
+      remaining: 80,
+      status: 'unpaid',
+    })
+
+    expect(resolvePaymentState(80, 40)).toEqual({
+      amount: 80,
+      paidAmount: 40,
+      remaining: 40,
+      status: 'partial',
+    })
+
+    expect(resolvePaymentState(80, 80)).toEqual({
+      amount: 80,
+      paidAmount: 80,
+      remaining: 0,
+      status: 'paid',
+    })
+
+    expect(resolvePaymentState(80, undefined, 'paid')).toEqual({
+      amount: 80,
+      paidAmount: 80,
+      remaining: 0,
+      status: 'paid',
+    })
   })
 
   it('validates document category updates', () => {

@@ -84,10 +84,7 @@ async function deleteStudent() {
 
     <div v-if="pending" class="space-y-4">
       <Skeleton class="h-10 w-64" />
-      <div class="grid gap-6 lg:grid-cols-2">
-        <Skeleton class="h-56 w-full" />
-        <Skeleton class="h-56 w-full" />
-      </div>
+      <Skeleton class="h-56 w-full" />
     </div>
 
     <template v-else-if="data">
@@ -129,77 +126,59 @@ async function deleteStudent() {
         </div>
       </div>
 
-      <div class="grid gap-6 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle>Attendance History</CardTitle>
-            <CardDescription>Recorded class sessions</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Date</TableHead>
-                  <TableHead>Topic</TableHead>
-                  <TableHead>Status</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                <TableRow v-for="row in data.attendanceHistory" :key="row.id">
-                  <TableCell>{{ row.sessionDate }}</TableCell>
-                  <TableCell class="text-muted-foreground">
-                    {{ row.topic || '—' }}
-                  </TableCell>
-                  <TableCell>
-                    <Badge variant="outline" class="capitalize">
-                      {{ row.status }}
-                    </Badge>
-                  </TableCell>
-                </TableRow>
-                <TableRow v-if="data.attendanceHistory.length === 0">
-                  <TableCell colspan="3" class="py-6 text-center text-muted-foreground">
-                    No attendance records yet.
-                  </TableCell>
-                </TableRow>
-              </TableBody>
-            </Table>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
+      <Card>
+        <CardHeader class="flex flex-row items-center justify-between">
+          <div>
             <CardTitle>Payment History</CardTitle>
-            <CardDescription>Monthly tuition records</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Month</TableHead>
-                  <TableHead>Amount</TableHead>
-                  <TableHead>Status</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                <TableRow v-for="p in data.payments" :key="p.id">
-                  <TableCell>{{ p.period.slice(0, 7) }}</TableCell>
-                  <TableCell>${{ p.amount }} {{ p.currency }}</TableCell>
-                  <TableCell>
-                    <Badge :variant="p.status === 'paid' ? 'default' : 'destructive'" class="capitalize">
-                      {{ p.status }}
-                    </Badge>
-                  </TableCell>
-                </TableRow>
-                <TableRow v-if="data.payments.length === 0">
-                  <TableCell colspan="3" class="py-6 text-center text-muted-foreground">
-                    No payment records yet.
-                  </TableCell>
-                </TableRow>
-              </TableBody>
-            </Table>
-          </CardContent>
-        </Card>
-      </div>
+            <CardDescription>Monthly tuition records (including partial payments)</CardDescription>
+          </div>
+          <Button variant="outline" size="sm" as-child>
+            <NuxtLink to="/admin/payments">
+              Manage Payments
+            </NuxtLink>
+          </Button>
+        </CardHeader>
+        <CardContent>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Month</TableHead>
+                <TableHead>Fee</TableHead>
+                <TableHead>Paid</TableHead>
+                <TableHead>Remaining</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead>Note</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              <TableRow v-for="p in data.payments" :key="p.id">
+                <TableCell class="font-medium">
+                  {{ p.period.slice(0, 7) }}
+                </TableCell>
+                <TableCell>${{ p.amount }} {{ p.currency }}</TableCell>
+                <TableCell>${{ p.paid_amount }}</TableCell>
+                <TableCell>${{ Math.max(0, Number((p.amount - p.paid_amount).toFixed(2))) }}</TableCell>
+                <TableCell>
+                  <Badge
+                    :variant="p.status === 'paid' ? 'default' : p.status === 'partial' ? 'secondary' : 'destructive'"
+                    class="capitalize"
+                  >
+                    {{ p.status }}
+                  </Badge>
+                </TableCell>
+                <TableCell class="text-muted-foreground">
+                  {{ p.note || '—' }}
+                </TableCell>
+              </TableRow>
+              <TableRow v-if="data.payments.length === 0">
+                <TableCell colspan="6" class="py-6 text-center text-muted-foreground">
+                  No payment records yet.
+                </TableCell>
+              </TableRow>
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
     </template>
 
     <Dialog v-model:open="showEdit">

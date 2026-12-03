@@ -2,7 +2,7 @@
 
 A class-management web app for a high school teacher's part-time class, built with **Nuxt 4**, **shadcn-vue**, **Tailwind CSS 4**, **Supabase**, **Telegram OpenID Connect**, and **Cloudflare Workers**.
 
-- **`/admin/**`** — Teacher dashboard (summary, students, bulk attendance, monthly payments, private document uploads, announcements + weekly schedule, and Telegram user approvals).
+- **`/admin/**`** — Teacher dashboard (money management summary & alerts, students, full/partial payments + unpaid alerts tab, private document uploads, announcements + weekly schedule, and Telegram user approvals).
 - **`/student`** — Mobile-first student portal (minimal header + logout, latest/pinned announcement, weekly schedule, and document downloads via 60-second signed URLs).
 - **Telegram-only login** — Uses the official Telegram OpenID Connect flow (`oauth.telegram.org`) with PKCE (`S256`), `state`, `nonce`, and JWKS verification via `jose`. Only teacher-approved accounts can access the app.
 
@@ -11,9 +11,11 @@ A class-management web app for a high school teacher's part-time class, built wi
 ## 1. Supabase Setup
 
 1. Create a free project at [supabase.com](https://supabase.com).
-2. Open **SQL Editor** and run [`supabase/migrations/0001_init.sql`](supabase/migrations/0001_init.sql).
-   - This creates all 8 tables (`app_users`, `students`, `class_sessions`, `attendance`, `payments`, `documents`, `announcements`, `class_schedule`), enables **Row Level Security** on every table with **no public policies** (deny by default), and creates the private `documents` Storage bucket.
-3. *(Optional)* Run [`supabase/seed.sql`](supabase/seed.sql) in the SQL Editor if you want sample students, attendance, payments, announcements, and schedule rows for testing (all editable/deletable from `/admin`).
+2. Open **SQL Editor** and run the migrations in order:
+   - [`supabase/migrations/0001_init.sql`](supabase/migrations/0001_init.sql) — base tables, RLS (deny by default), and private `documents` Storage bucket.
+   - [`supabase/migrations/0002_content_management.sql`](supabase/migrations/0002_content_management.sql) — categories for documents and announcements.
+   - [`supabase/migrations/0003_partial_payments.sql`](supabase/migrations/0003_partial_payments.sql) — partial payment tracking (`paid_amount` and `'partial'` status).
+3. *(Optional)* Run [`supabase/seed.sql`](supabase/seed.sql) in the SQL Editor if you want sample students, payments, announcements, and schedule rows for testing (all editable/deletable from `/admin`).
 4. In **Project Settings → API**, copy:
    - **Project URL** → `NUXT_SUPABASE_URL`
    - **Service Role / Secret key** → `NUXT_SUPABASE_SERVICE_ROLE_KEY` (server-only; **never** expose to the browser)

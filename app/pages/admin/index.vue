@@ -17,14 +17,20 @@ const { data: summary, pending, error, refresh } = await useFetch<AdminSummaryDT
           Class Summary
         </h1>
         <p class="text-sm text-muted-foreground">
-          Overview of today's attendance, monthly fees, and class updates.
+          Overview of monthly tuition, unpaid alerts, and class updates.
         </p>
       </div>
       <div class="flex flex-wrap gap-2">
         <Button variant="outline" as-child>
-          <NuxtLink to="/admin/attendance">
-            <Icon name="i-lucide-calendar-check-2" class="mr-2 size-4" />
-            Take Attendance
+          <NuxtLink to="/admin/payments?tab=alerts">
+            <Icon name="i-lucide-bell-ring" class="mr-2 size-4" />
+            Unpaid Alerts
+          </NuxtLink>
+        </Button>
+        <Button variant="outline" as-child>
+          <NuxtLink to="/admin/payments">
+            <Icon name="i-lucide-credit-card" class="mr-2 size-4" />
+            Manage Payments
           </NuxtLink>
         </Button>
         <Button as-child>
@@ -62,21 +68,16 @@ const { data: summary, pending, error, refresh } = await useFetch<AdminSummaryDT
       <Card>
         <CardHeader class="flex flex-row items-center justify-between pb-2">
           <CardTitle class="text-sm font-medium">
-            Present Today
+            Collected ({{ summary.currentMonth }})
           </CardTitle>
-          <Icon name="i-lucide-users" class="size-4 text-muted-foreground" />
+          <Icon name="i-lucide-wallet" class="size-4 text-muted-foreground" />
         </CardHeader>
         <CardContent>
           <div class="text-2xl font-bold">
-            {{ summary.presentCount + summary.lateCount }} / {{ summary.totalActiveStudents }}
+            ${{ summary.monthlyTotalPaid }} / ${{ summary.monthlyTotalExpected }}
           </div>
           <p class="text-xs text-muted-foreground">
-            <template v-if="summary.hasSessionToday">
-              {{ summary.presentCount }} present · {{ summary.lateCount }} late · {{ summary.absentCount }} absent
-            </template>
-            <template v-else>
-              No attendance saved yet for {{ summary.todayDate }}
-            </template>
+            {{ summary.paidCount }} paid · {{ summary.partialCount }} partial · {{ summary.unpaidCount }} unpaid
           </p>
         </CardContent>
       </Card>
@@ -84,16 +85,18 @@ const { data: summary, pending, error, refresh } = await useFetch<AdminSummaryDT
       <Card>
         <CardHeader class="flex flex-row items-center justify-between pb-2">
           <CardTitle class="text-sm font-medium">
-            Unpaid This Month
+            Unpaid & Partial Alerts
           </CardTitle>
-          <Icon name="i-lucide-credit-card" class="size-4 text-muted-foreground" />
+          <Icon name="i-lucide-bell-ring" class="size-4 text-amber-500" />
         </CardHeader>
         <CardContent>
           <div class="text-2xl font-bold">
-            {{ summary.unpaidCount }}
+            {{ summary.alertCount }}
           </div>
           <p class="text-xs text-muted-foreground">
-            Active students unpaid for {{ summary.unpaidMonth }} (${{ summary.monthlyTotalPaid }} collected)
+            <NuxtLink to="/admin/payments?tab=alerts" class="underline hover:text-foreground">
+              ${{ summary.monthlyTotalRemaining }} remaining — view alerts
+            </NuxtLink>
           </p>
         </CardContent>
       </Card>
@@ -117,6 +120,45 @@ const { data: summary, pending, error, refresh } = await useFetch<AdminSummaryDT
         </CardContent>
       </Card>
     </div>
+
+    <Card v-if="summary && summary.unpaidAlerts.length > 0">
+      <CardHeader class="flex flex-row items-center justify-between gap-4">
+        <div>
+          <CardTitle class="flex items-center gap-2 text-base">
+            <Icon name="i-lucide-alert-circle" class="size-4 text-destructive" />
+            Students Who Haven't Paid in Full ({{ summary.currentMonth }})
+          </CardTitle>
+          <CardDescription>
+            Showing unpaid and partial balances for active students.
+          </CardDescription>
+        </div>
+        <Button size="sm" variant="outline" as-child>
+          <NuxtLink to="/admin/payments?tab=alerts">
+            Manage in Alerts Tab
+          </NuxtLink>
+        </Button>
+      </CardHeader>
+      <CardContent>
+        <div class="divide-y">
+          <div
+            v-for="alert in summary.unpaidAlerts"
+            :key="alert.studentId"
+            class="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm"
+          >
+            <div>
+              <span class="font-medium">{{ alert.fullName }}</span>
+              <span v-if="alert.contact" class="ml-2 text-xs text-muted-foreground">{{ alert.contact }}</span>
+            </div>
+            <div class="flex items-center gap-3">
+              <span class="text-xs text-muted-foreground">Paid ${{ alert.paidAmount }} / ${{ alert.amount }}</span>
+              <Badge :variant="alert.status === 'partial' ? 'secondary' : 'destructive'" class="capitalize">
+                {{ alert.status }} · ${{ alert.remaining }} left
+              </Badge>
+            </div>
+          </div>
+        </div>
+      </CardContent>
+    </Card>
 
     <Card v-if="summary?.latestAnnouncement">
       <CardHeader class="flex flex-row items-start justify-between gap-4">

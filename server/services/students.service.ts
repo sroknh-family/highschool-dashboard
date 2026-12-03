@@ -1,7 +1,15 @@
 import type { CreateStudentInput, UpdateStudentInput } from '#shared/schemas/students'
-import type { StudentDetailDTO, StudentDTO } from '#shared/types/domain'
+import type { PaymentStatus, StudentDetailDTO, StudentDTO } from '#shared/types/domain'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { createError } from 'h3'
+
+function isMissingColumnError(err: { code?: string, message?: string } | null): boolean {
+  if (!err)
+    return false
+  return err.code === '42703'
+    || err.code === 'PGRST204'
+    || /does not exist|schema cache/i.test(err.message || '')
+}
 
 export async function listStudents(supabase: SupabaseClient, search?: string): Promise<StudentDTO[]> {
   const { data, error } = await supabase
@@ -58,19 +66,15 @@ export async function createStudent(supabase: SupabaseClient, input: CreateStude
 }
 
 export async function getStudentDetail(supabase: SupabaseClient, studentId: string): Promise<StudentDetailDTO> {
-  const [studentRes, attendanceRes, paymentsRes] = await Promise.all([
+  const [studentRes, primaryPayRes] = await Promise.all([
     supabase
       .from('students')
       .select('id, full_name, contact, active, app_user_id, created_at, app_users(id, name, username, status)')
       .eq('id', studentId)
       .maybeSingle(),
     supabase
-      .from('attendance')
-      .select('id, status, class_sessions(id, session_date, topic)')
-      .eq('student_id', studentId),
-    supabase
       .from('payments')
-      .select('id, period, amount, currency, status, paid_at, note')
+      .select('id, period, amount, paid_amount, currency, status, paid_at, note')
       .eq('student_id', studentId)
       .order('period', { ascending: false }),
   ])
@@ -80,21 +84,38 @@ export async function getStudentDetail(supabase: SupabaseClient, studentId: stri
   if (!studentRes.data)
     throw createError({ statusCode: 404, message: 'Student not found' })
 
+  let rawPayments: Array<{
+    id: string
+    period: string
+    amount: number
+    paid_amount?: number | null
+    currency: string
+    status: string
+    paid_at: string | null
+    note: string | null
+  }>
+
+  if (isMissingColumnError(primaryPayRes.error)) {
+    const fallbackPay = await supabase
+      .from('payments')
+      .select('id, period, amount, currency, status, paid_at, note')
+      .eq('student_id', studentId)
+      .order('period', { ascending: false })
+
+    if (fallbackPay.error)
+      throw createError({ statusCode: 500, message: fallbackPay.error.message })
+
+    rawPayments = fallbackPay.data ?? []
+  }
+  else {
+    if (primaryPayRes.error)
+      throw createError({ statusCode: 500, message: primaryPayRes.error.message })
+    rawPayments = primaryPayRes.data ?? []
+  }
+
   const linked = Array.isArray(studentRes.data.app_users)
     ? studentRes.data.app_users[0]
     : studentRes.data.app_users
-
-  const attendanceHistory = (attendanceRes.data ?? [])
-    .map((row) => {
-      const session = Array.isArray(row.class_sessions) ? row.class_sessions[0] : row.class_sessions
-      return {
-        id: row.id,
-        status: row.status,
-        sessionDate: session?.session_date ?? '',
-        topic: session?.topic ?? '',
-      }
-    })
-    .sort((a, b) => b.sessionDate.localeCompare(a.sessionDate))
 
   return {
     student: {
@@ -106,8 +127,25 @@ export async function getStudentDetail(supabase: SupabaseClient, studentId: stri
       created_at: studentRes.data.created_at,
       linkedUser: linked ?? null,
     },
-    attendanceHistory,
-    payments: paymentsRes.data ?? [],
+    payments: rawPayments.map((p) => {
+      const amount = Number(p.amount) || 0
+      const paidAmount
+        = p.paid_amount !== undefined && p.paid_amount !== null
+          ? Number(p.paid_amount) || 0
+          : p.status === 'paid'
+            ? amount
+            : 0
+      return {
+        id: p.id,
+        period: p.period,
+        amount,
+        paid_amount: paidAmount,
+        currency: p.currency,
+        status: (p.status || 'unpaid') as PaymentStatus,
+        paid_at: p.paid_at,
+        note: p.note,
+      }
+    }),
   }
 }
 
