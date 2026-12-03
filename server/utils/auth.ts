@@ -134,17 +134,36 @@ export async function requireUser(
   return { ...session, role: user.role, status: user.status }
 }
 
-/** Basic Origin check for state-mutating requests (POST/PUT/PATCH/DELETE). */
+/** Strict Origin/Referer check for state-mutating requests (POST/PUT/PATCH/DELETE). */
 export function checkOrigin(event: H3Event) {
   const method = event.method
   if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(method))
     return
 
-  const origin = getHeader(event, 'origin') || getHeader(event, 'referer') || ''
   const config = useRuntimeConfig(event)
   const appUrl = normalizeAppUrl(config.appUrl)
+  const allowedOrigins = [appUrl]
 
-  if (!origin.startsWith(appUrl)) {
-    throw createError({ statusCode: 403, message: 'Invalid origin' })
+  // Allow localhost during local development even when NUXT_APP_URL points to production
+  const host = getHeader(event, 'host') || ''
+  if (host.startsWith('localhost:') || host.startsWith('127.0.0.1:') || host === 'localhost' || host === '127.0.0.1') {
+    allowedOrigins.push(`http://${host}`)
   }
+
+  const origin = getHeader(event, 'origin')
+  if (origin) {
+    if (!allowedOrigins.includes(origin)) {
+      throw createError({ statusCode: 403, message: 'Invalid origin' })
+    }
+    return
+  }
+
+  const referer = getHeader(event, 'referer')
+  if (referer) {
+    const allowed = allowedOrigins.some(o => referer === o || referer.startsWith(`${o}/`))
+    if (allowed)
+      return
+  }
+
+  throw createError({ statusCode: 403, message: 'Invalid origin' })
 }

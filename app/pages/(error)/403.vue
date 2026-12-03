@@ -4,6 +4,7 @@ definePageMeta({
 })
 
 const router = useRouter()
+const { logout } = useAuth()
 </script>
 
 <template>
@@ -23,12 +24,15 @@ const router = useRouter()
           You do not have permission to view this page, or your account has not been approved by the teacher.
         </CardDescription>
       </CardHeader>
-      <CardFooter class="flex justify-center gap-3">
+      <CardFooter class="flex flex-wrap justify-center gap-3">
         <Button variant="outline" @click="router.back()">
           Go Back
         </Button>
-        <Button @click="navigateTo('/')">
+        <Button variant="outline" @click="navigateTo('/')">
           Back to Home
+        </Button>
+        <Button @click="logout">
+          Log out / Switch Account
         </Button>
       </CardFooter>
     </Card>

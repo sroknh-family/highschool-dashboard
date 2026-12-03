@@ -14,6 +14,8 @@
  */
 
 export default defineEventHandler(async (event) => {
+  enforceRateLimit(event, 'tg-start', 20, 10 * 60 * 1000)
+
   const config = useRuntimeConfig(event)
   // Nitro parses env vars through destr(), which turns numeric IDs into numbers;
   // coerce back to string before passing to URLSearchParams.

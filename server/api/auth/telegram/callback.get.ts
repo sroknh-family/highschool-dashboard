@@ -50,6 +50,8 @@ function parseTelegramUserId(rawId: unknown): number | null {
 }
 
 export default defineEventHandler(async (event) => {
+  enforceRateLimit(event, 'tg-callback', 20, 10 * 60 * 1000)
+
   const config = useRuntimeConfig(event)
   const query = getQuery(event)
   const appUrl = normalizeAppUrl(config.appUrl)
