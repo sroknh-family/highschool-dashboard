@@ -1,24 +1,10 @@
 <script setup lang="ts">
+import type { AttendanceSessionDTO, AttendanceStatus } from '#shared/types/domain'
 import { toast } from 'vue-sonner'
 
 definePageMeta({
   middleware: 'auth',
 })
-
-type AttendanceStatus = 'present' | 'absent' | 'late'
-
-interface AttendanceResponse {
-  sessionDate: string
-  sessionId: string | null
-  topic: string
-  saved: boolean
-  records: Array<{
-    studentId: string
-    fullName: string
-    active: boolean
-    status: AttendanceStatus
-  }>
-}
 
 const sessionDate = ref(new Date().toISOString().slice(0, 10))
 const topic = ref('')
@@ -26,7 +12,7 @@ const rows = ref<Array<{ studentId: string, fullName: string, status: Attendance
 const isSavedSession = ref(false)
 const saving = ref(false)
 
-const { data, pending, error, refresh } = await useFetch<AttendanceResponse>('/api/attendance', {
+const { data, pending, error, refresh } = await useFetch<AttendanceSessionDTO>('/api/attendance', {
   query: computed(() => ({ date: sessionDate.value })),
 })
 

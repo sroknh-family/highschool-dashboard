@@ -1,0 +1,136 @@
+import type { PatchApprovalInput } from '#shared/schemas/approvals'
+import type { ApprovalsResponseDTO } from '#shared/types/domain'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { createError } from 'h3'
+
+export async function listApprovals(
+  supabase: SupabaseClient,
+  currentUserId: string,
+): Promise<ApprovalsResponseDTO> {
+  const [usersRes, studentsRes] = await Promise.all([
+    supabase
+      .from('app_users')
+      .select('id, telegram_id, name, username, photo_url, role, status, created_at, last_login_at, approved_at')
+      .order('created_at', { ascending: false }),
+    supabase
+      .from('students')
+      .select('id, full_name, active, app_user_id')
+      .order('full_name', { ascending: true }),
+  ])
+
+  if (usersRes.error)
+    throw createError({ statusCode: 500, message: usersRes.error.message })
+  if (studentsRes.error)
+    throw createError({ statusCode: 500, message: studentsRes.error.message })
+
+  const statusOrder: Record<string, number> = { pending: 0, approved: 1, rejected: 2 }
+  const users = [...(usersRes.data ?? [])].sort((a, b) => {
+    const diff = (statusOrder[a.status] ?? 9) - (statusOrder[b.status] ?? 9)
+    if (diff !== 0)
+      return diff
+    return new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+  })
+
+  return {
+    currentUserId,
+    users,
+    students: studentsRes.data ?? [],
+  }
+}
+
+export async function updateApproval(
+  supabase: SupabaseClient,
+  currentUserId: string,
+  targetUserId: string,
+  input: PatchApprovalInput,
+) {
+  if (
+    targetUserId === currentUserId
+    && (input.role === 'student' || (input.status !== undefined && input.status !== 'approved'))
+  ) {
+    throw createError({ statusCode: 400, message: 'You cannot demote or reject your own admin account.' })
+  }
+
+  const updateFields: Record<string, unknown> = {}
+  if (input.role !== undefined)
+    updateFields.role = input.role
+  if (input.status !== undefined) {
+    updateFields.status = input.status
+    if (input.status === 'approved') {
+      updateFields.approved_by = currentUserId
+      updateFields.approved_at = new Date().toISOString()
+    }
+    else {
+      updateFields.approved_by = null
+      updateFields.approved_at = null
+    }
+  }
+
+  if (Object.keys(updateFields).length > 0) {
+    const { data, error } = await supabase
+      .from('app_users')
+      .update(updateFields)
+      .eq('id', targetUserId)
+      .select('id')
+      .maybeSingle()
+
+    if (error)
+      throw createError({ statusCode: 500, message: error.message })
+    if (!data)
+      throw createError({ statusCode: 404, message: 'User not found' })
+  }
+
+  if (input.studentId !== undefined) {
+    const { error: unlinkError } = await supabase
+      .from('students')
+      .update({ app_user_id: null })
+      .eq('app_user_id', targetUserId)
+
+    if (unlinkError)
+      throw createError({ statusCode: 500, message: unlinkError.message })
+
+    if (input.studentId !== null) {
+      const { data: linked, error: linkError } = await supabase
+        .from('students')
+        .update({ app_user_id: targetUserId })
+        .eq('id', input.studentId)
+        .select('id')
+        .maybeSingle()
+
+      if (linkError)
+        throw createError({ statusCode: 500, message: linkError.message })
+      if (!linked)
+        throw createError({ statusCode: 404, message: 'Student record not found' })
+    }
+  }
+
+  return { ok: true }
+}
+
+export async function deleteAppUser(
+  supabase: SupabaseClient,
+  currentUserId: string,
+  targetUserId: string,
+) {
+  if (targetUserId === currentUserId) {
+    throw createError({ statusCode: 400, message: 'You cannot delete your own account.' })
+  }
+
+  await Promise.all([
+    supabase.from('students').update({ app_user_id: null }).eq('app_user_id', targetUserId),
+    supabase.from('app_users').update({ approved_by: null }).eq('approved_by', targetUserId),
+    supabase.from('documents').update({ uploaded_by: null }).eq('uploaded_by', targetUserId),
+    supabase.from('announcements').update({ created_by: null }).eq('created_by', targetUserId),
+  ])
+
+  const { error } = await supabase
+    .from('app_users')
+    .delete()
+    .eq('id', targetUserId)
+
+  if (error) {
+    throw createError({ statusCode: 500, message: error.message })
+  }
+
+  return { ok: true }
+}

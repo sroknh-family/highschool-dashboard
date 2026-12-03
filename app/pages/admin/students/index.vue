@@ -1,24 +1,10 @@
 <script setup lang="ts">
+import type { StudentDTO } from '#shared/types/domain'
 import { toast } from 'vue-sonner'
 
 definePageMeta({
   middleware: 'auth',
 })
-
-interface StudentRow {
-  id: string
-  full_name: string
-  contact: string | null
-  active: boolean
-  app_user_id: string | null
-  created_at: string
-  linkedUser: {
-    id: string
-    name: string | null
-    username: string | null
-    status: string
-  } | null
-}
 
 const search = ref('')
 const showAddDialog = ref(false)
@@ -26,11 +12,11 @@ const newStudentName = ref('')
 const newStudentContact = ref('')
 const saving = ref(false)
 
-const editingStudent = ref<StudentRow | null>(null)
+const editingStudent = ref<StudentDTO | null>(null)
 const editName = ref('')
 const editContact = ref('')
 
-const { data: students, pending, error, refresh } = await useFetch<StudentRow[]>('/api/students')
+const { data: students, pending, error, refresh } = await useFetch<StudentDTO[]>('/api/students')
 
 const filteredStudents = computed(() => {
   const list = students.value ?? []
@@ -70,7 +56,7 @@ async function addStudent() {
   }
 }
 
-function openEdit(student: StudentRow) {
+function openEdit(student: StudentDTO) {
   editingStudent.value = student
   editName.value = student.full_name
   editContact.value = student.contact || ''
@@ -100,7 +86,7 @@ async function saveEdit() {
   }
 }
 
-async function toggleActive(student: StudentRow) {
+async function toggleActive(student: StudentDTO) {
   try {
     await $fetch(`/api/students/${student.id}`, {
       method: 'PATCH',
@@ -114,7 +100,7 @@ async function toggleActive(student: StudentRow) {
   }
 }
 
-async function deleteStudent(student: StudentRow) {
+async function deleteStudent(student: StudentDTO) {
   try {
     await $fetch(`/api/students/${student.id}`, { method: 'DELETE' })
     toast.success(`Deleted ${student.full_name}`)

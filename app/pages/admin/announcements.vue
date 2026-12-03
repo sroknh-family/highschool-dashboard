@@ -1,49 +1,32 @@
 <script setup lang="ts">
+import type { AnnouncementDTO, ScheduleSlotDTO } from '#shared/types/domain'
+import { ANNOUNCEMENT_CATEGORIES, WEEKDAYS } from '#shared/constants/content'
 import { toast } from 'vue-sonner'
 
 definePageMeta({
   middleware: 'auth',
 })
 
-interface AnnouncementRow {
-  id: string
-  title: string
-  body: string
-  pinned: boolean
-  published: boolean
-  created_at: string
-}
-
-interface ScheduleRow {
-  id: string
-  weekday: number
-  start_time: string
-  end_time: string
-  room: string | null
-}
-
-const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+const { formatDate, formatTime, announcementCategoryLabel } = useFormatters()
 
 const {
   data: announcements,
   pending: loadingAnn,
   refresh: refreshAnn,
-} = await useFetch<AnnouncementRow[]>('/api/announcements')
+} = await useFetch<AnnouncementDTO[]>('/api/announcements')
 
 const {
   data: schedule,
   pending: loadingSched,
   refresh: refreshSched,
-} = await useFetch<ScheduleRow[]>('/api/schedule')
+} = await useFetch<ScheduleSlotDTO[]>('/api/schedule')
 
-const newTitle = ref('')
-const newBody = ref('')
-const newPinned = ref(false)
-const savingAnn = ref(false)
+const search = ref('')
+const statusFilter = ref<'all' | 'published' | 'draft' | 'pinned'>('all')
+const categoryFilter = ref('all')
 
-const editingItem = ref<AnnouncementRow | null>(null)
-const editTitle = ref('')
-const editBody = ref('')
+const showDialog = ref(false)
+const editingItem = ref<AnnouncementDTO | null>(null)
 
 const schedWeekday = ref('2')
 const schedStart = ref('18:00')
@@ -51,65 +34,35 @@ const schedEnd = ref('19:30')
 const schedRoom = ref('')
 const savingSched = ref(false)
 
-async function createAnnouncement() {
-  if (!newTitle.value.trim() || !newBody.value.trim())
-    return
-  savingAnn.value = true
-  try {
-    await $fetch('/api/announcements', {
-      method: 'POST',
-      body: {
-        title: newTitle.value.trim(),
-        body: newBody.value.trim(),
-        pinned: newPinned.value,
-        published: true,
-      },
-    })
-    newTitle.value = ''
-    newBody.value = ''
-    newPinned.value = false
-    toast.success('Announcement published')
-    await refreshAnn()
-  }
-  catch (err: any) {
-    toast.error(err?.data?.message || 'Failed to publish announcement')
-  }
-  finally {
-    savingAnn.value = false
-  }
+const filteredAnnouncements = computed(() => {
+  const list = announcements.value ?? []
+  const q = search.value.trim().toLowerCase()
+  return list.filter((item) => {
+    if (statusFilter.value === 'published' && !item.published)
+      return false
+    if (statusFilter.value === 'draft' && item.published)
+      return false
+    if (statusFilter.value === 'pinned' && !item.pinned)
+      return false
+    if (categoryFilter.value !== 'all' && item.category !== categoryFilter.value)
+      return false
+    if (q && !item.title.toLowerCase().includes(q) && !item.body.toLowerCase().includes(q))
+      return false
+    return true
+  })
+})
+
+function openCreate() {
+  editingItem.value = null
+  showDialog.value = true
 }
 
-function openEdit(item: AnnouncementRow) {
+function openEdit(item: AnnouncementDTO) {
   editingItem.value = item
-  editTitle.value = item.title
-  editBody.value = item.body
+  showDialog.value = true
 }
 
-async function saveEdit() {
-  if (!editingItem.value || !editTitle.value.trim() || !editBody.value.trim())
-    return
-  savingAnn.value = true
-  try {
-    await $fetch(`/api/announcements/${editingItem.value.id}`, {
-      method: 'PATCH',
-      body: {
-        title: editTitle.value.trim(),
-        body: editBody.value.trim(),
-      },
-    })
-    editingItem.value = null
-    toast.success('Announcement updated')
-    await refreshAnn()
-  }
-  catch (err: any) {
-    toast.error(err?.data?.message || 'Failed to update announcement')
-  }
-  finally {
-    savingAnn.value = false
-  }
-}
-
-async function togglePin(item: AnnouncementRow) {
+async function togglePin(item: AnnouncementDTO) {
   try {
     await $fetch(`/api/announcements/${item.id}`, {
       method: 'PATCH',
@@ -122,7 +75,7 @@ async function togglePin(item: AnnouncementRow) {
   }
 }
 
-async function togglePublished(item: AnnouncementRow) {
+async function togglePublished(item: AnnouncementDTO) {
   try {
     await $fetch(`/api/announcements/${item.id}`, {
       method: 'PATCH',
@@ -135,7 +88,7 @@ async function togglePublished(item: AnnouncementRow) {
   }
 }
 
-async function deleteAnnouncement(item: AnnouncementRow) {
+async function deleteAnnouncement(item: AnnouncementDTO) {
   try {
     await $fetch(`/api/announcements/${item.id}`, { method: 'DELETE' })
     toast.success('Announcement deleted')
@@ -180,60 +133,77 @@ async function deleteScheduleSlot(id: string) {
     toast.error(err?.data?.message || 'Failed to delete schedule slot')
   }
 }
-
-function formatTime(t: string) {
-  return t.slice(0, 5)
-}
-
-function formatDate(iso: string) {
-  return new Date(iso).toLocaleDateString()
-}
 </script>
 
 <template>
   <div class="flex flex-col gap-6">
-    <div>
-      <h1 class="text-2xl font-bold tracking-tight">
-        Announcements & Schedule
-      </h1>
-      <p class="text-sm text-muted-foreground">
-        Post updates for students and maintain the weekly class schedule.
-      </p>
+    <div class="flex flex-wrap items-center justify-between gap-4">
+      <div>
+        <h1 class="text-2xl font-bold tracking-tight">
+          Announcements & Schedule
+        </h1>
+        <p class="text-sm text-muted-foreground">
+          Publish notices, manage drafts, and maintain the weekly class schedule.
+        </p>
+      </div>
+      <Button @click="openCreate">
+        <Icon name="i-lucide-plus" class="mr-2 size-4" />
+        New Announcement
+      </Button>
     </div>
 
     <div class="grid gap-6 lg:grid-cols-3">
       <div class="space-y-4 lg:col-span-2">
-        <Card>
-          <CardHeader>
-            <CardTitle>New Announcement</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <form class="space-y-3" @submit.prevent="createAnnouncement">
-              <Input v-model="newTitle" placeholder="Announcement title" required />
-              <Textarea v-model="newBody" placeholder="Write message for students..." rows="3" required />
-              <div class="flex flex-wrap items-center justify-between gap-3">
-                <label class="flex items-center gap-2 text-sm">
-                  <Checkbox v-model="newPinned" />
-                  Pin to top
-                </label>
-                <Button type="submit" :disabled="savingAnn">
-                  {{ savingAnn ? 'Publishing...' : 'Publish Announcement' }}
-                </Button>
-              </div>
-            </form>
-          </CardContent>
-        </Card>
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <Input
+            v-model="search"
+            placeholder="Search announcements..."
+            class="sm:max-w-xs"
+          />
+          <div class="flex flex-wrap items-center gap-2">
+            <Button
+              v-for="tab in ([
+                { key: 'all', label: 'All' },
+                { key: 'published', label: 'Published' },
+                { key: 'draft', label: 'Drafts' },
+                { key: 'pinned', label: 'Pinned' },
+              ] as const)"
+              :key="tab.key"
+              size="sm"
+              :variant="statusFilter === tab.key ? 'default' : 'outline'"
+              @click="statusFilter = tab.key"
+            >
+              {{ tab.label }}
+            </Button>
+            <Select v-model="categoryFilter">
+              <SelectTrigger class="h-8 w-36 text-xs">
+                <SelectValue placeholder="Category" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">
+                  All categories
+                </SelectItem>
+                <SelectItem v-for="cat in ANNOUNCEMENT_CATEGORIES" :key="cat.value" :value="cat.value">
+                  {{ cat.label }}
+                </SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
 
         <div v-if="loadingAnn" class="space-y-3">
           <Skeleton class="h-32 w-full" />
         </div>
 
-        <Card v-for="item in (announcements ?? [])" v-else :key="item.id">
+        <Card v-for="item in filteredAnnouncements" v-else :key="item.id">
           <CardHeader class="flex flex-row items-start justify-between gap-4">
             <div class="space-y-1">
               <div class="flex flex-wrap items-center gap-2">
-                <Badge v-if="item.pinned" variant="secondary">
+                <Badge v-if="item.pinned" variant="default">
                   Pinned
+                </Badge>
+                <Badge variant="secondary">
+                  {{ announcementCategoryLabel(item.category) }}
                 </Badge>
                 <Badge v-if="!item.published" variant="outline">
                   Draft
@@ -266,9 +236,9 @@ function formatDate(iso: string) {
           </CardContent>
         </Card>
 
-        <Card v-if="!loadingAnn && (announcements?.length ?? 0) === 0">
+        <Card v-if="!loadingAnn && filteredAnnouncements.length === 0">
           <CardContent class="py-8 text-center text-sm text-muted-foreground">
-            No announcements yet.
+            {{ search || statusFilter !== 'all' || categoryFilter !== 'all' ? 'No announcements match your filter.' : 'No announcements yet.' }}
           </CardContent>
         </Card>
       </div>
@@ -348,30 +318,10 @@ function formatDate(iso: string) {
       </Card>
     </div>
 
-    <Dialog :open="Boolean(editingItem)" @update:open="val => { if (!val) editingItem = null }">
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Edit Announcement</DialogTitle>
-        </DialogHeader>
-        <form class="space-y-4" @submit.prevent="saveEdit">
-          <div class="space-y-2">
-            <Label for="edit-ann-title">Title</Label>
-            <Input id="edit-ann-title" v-model="editTitle" required />
-          </div>
-          <div class="space-y-2">
-            <Label for="edit-ann-body">Body</Label>
-            <Textarea id="edit-ann-body" v-model="editBody" rows="4" required />
-          </div>
-          <DialogFooter>
-            <Button type="button" variant="outline" @click="editingItem = null">
-              Cancel
-            </Button>
-            <Button type="submit" :disabled="savingAnn">
-              Save Changes
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+    <ContentAnnouncementDialog
+      v-model:open="showDialog"
+      :announcement="editingItem"
+      @saved="refreshAnn()"
+    />
   </div>
 </template>

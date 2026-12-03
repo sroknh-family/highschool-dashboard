@@ -1,46 +1,15 @@
 <script setup lang="ts">
+import type { StudentDetailDTO } from '#shared/types/domain'
 import { toast } from 'vue-sonner'
 
 definePageMeta({
   middleware: 'auth',
 })
 
-interface StudentDetailResponse {
-  student: {
-    id: string
-    full_name: string
-    contact: string | null
-    active: boolean
-    app_user_id: string | null
-    created_at: string
-    linkedUser: {
-      id: string
-      name: string | null
-      username: string | null
-      status: string
-    } | null
-  }
-  attendanceHistory: Array<{
-    id: string
-    status: string
-    sessionDate: string
-    topic: string
-  }>
-  payments: Array<{
-    id: string
-    period: string
-    amount: number
-    currency: string
-    status: string
-    paid_at: string | null
-    note: string | null
-  }>
-}
-
 const route = useRoute()
 const studentId = computed(() => String(route.params.id))
 
-const { data, pending, error, refresh } = await useFetch<StudentDetailResponse>(() => `/api/students/${studentId.value}`)
+const { data, pending, error, refresh } = await useFetch<StudentDetailDTO>(() => `/api/students/${studentId.value}`)
 
 const showEdit = ref(false)
 const editName = ref('')

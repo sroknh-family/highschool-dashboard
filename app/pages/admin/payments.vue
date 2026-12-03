@@ -1,40 +1,23 @@
 <script setup lang="ts">
+import type { PaymentItemDTO, PaymentsMonthDTO } from '#shared/types/domain'
 import { toast } from 'vue-sonner'
 
 definePageMeta({
   middleware: 'auth',
 })
 
-interface PaymentItem {
-  paymentId: string | null
-  studentId: string
-  fullName: string
-  amount: number
-  currency: string
-  status: 'paid' | 'unpaid'
-  paidAt: string | null
-  note: string
-}
-
-interface PaymentsResponse {
-  month: string
-  period: string
-  monthlyTotalPaid: number
-  items: PaymentItem[]
-}
-
 const selectedMonth = ref(new Date().toISOString().slice(0, 7))
-const { data, pending, error, refresh } = await useFetch<PaymentsResponse>('/api/payments', {
+const { data, pending, error, refresh } = await useFetch<PaymentsMonthDTO>('/api/payments', {
   query: computed(() => ({ month: selectedMonth.value })),
 })
 
-const editingItem = ref<PaymentItem | null>(null)
+const editingItem = ref<PaymentItemDTO | null>(null)
 const editAmount = ref(80)
 const editNote = ref('')
 const editStatus = ref<'paid' | 'unpaid'>('paid')
 const saving = ref(false)
 
-async function togglePaid(item: PaymentItem) {
+async function togglePaid(item: PaymentItemDTO) {
   const nextStatus = item.status === 'paid' ? 'unpaid' : 'paid'
   try {
     await $fetch('/api/payments', {
@@ -56,7 +39,7 @@ async function togglePaid(item: PaymentItem) {
   }
 }
 
-function openEdit(item: PaymentItem) {
+function openEdit(item: PaymentItemDTO) {
   editingItem.value = item
   editAmount.value = item.amount
   editNote.value = item.note || ''
@@ -91,7 +74,7 @@ async function saveEdit() {
   }
 }
 
-async function deletePayment(item: PaymentItem) {
+async function deletePayment(item: PaymentItemDTO) {
   if (!item.paymentId)
     return
   try {

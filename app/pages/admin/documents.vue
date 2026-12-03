@@ -1,76 +1,34 @@
 <script setup lang="ts">
+import type { DocumentDTO } from '#shared/types/domain'
+import { DOCUMENT_CATEGORIES } from '#shared/constants/content'
 import { toast } from 'vue-sonner'
 
 definePageMeta({
   middleware: 'auth',
 })
 
-interface DocumentRow {
-  id: string
-  title: string
-  description: string | null
-  mime_type: string | null
-  size_bytes: number | null
-  created_at: string
-}
+const { formatBytes, formatDate, documentFileIcon, documentCategoryLabel } = useFormatters()
 
-const { data: documents, pending, error, refresh } = await useFetch<DocumentRow[]>('/api/documents')
-
+const search = ref('')
+const selectedCategory = ref('all')
 const showUpload = ref(false)
-const uploadTitle = ref('')
-const uploadDescription = ref('')
-const selectedFile = ref<File | null>(null)
-const uploading = ref(false)
+const editingDoc = ref<DocumentDTO | null>(null)
 
-function onFileChange(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0] || null
-  selectedFile.value = file
-  if (file && !uploadTitle.value.trim()) {
-    uploadTitle.value = file.name
-  }
-}
+const { data: documents, pending, error, refresh } = await useFetch<DocumentDTO[]>('/api/documents')
 
-async function uploadDocument() {
-  if (!selectedFile.value) {
-    toast.error('Please choose a file first')
-    return
-  }
-  if (selectedFile.value.size > 20 * 1024 * 1024) {
-    toast.error('File exceeds the 20 MB limit')
-    return
-  }
+const filteredDocuments = computed(() => {
+  const list = documents.value ?? []
+  const q = search.value.trim().toLowerCase()
+  return list.filter((doc) => {
+    const matchesCat = selectedCategory.value === 'all' || doc.category === selectedCategory.value
+    const matchesQuery = !q
+      || doc.title.toLowerCase().includes(q)
+      || (doc.description || '').toLowerCase().includes(q)
+    return matchesCat && matchesQuery
+  })
+})
 
-  uploading.value = true
-  try {
-    const formData = new FormData()
-    formData.append('file', selectedFile.value)
-    if (uploadTitle.value.trim())
-      formData.append('title', uploadTitle.value.trim())
-    if (uploadDescription.value.trim())
-      formData.append('description', uploadDescription.value.trim())
-
-    await $fetch('/api/documents', {
-      method: 'POST',
-      body: formData,
-    })
-
-    uploadTitle.value = ''
-    uploadDescription.value = ''
-    selectedFile.value = null
-    showUpload.value = false
-    toast.success('Document uploaded')
-    await refresh()
-  }
-  catch (err: any) {
-    toast.error(err?.data?.message || 'Upload failed')
-  }
-  finally {
-    uploading.value = false
-  }
-}
-
-async function downloadDoc(doc: DocumentRow) {
+async function downloadDoc(doc: DocumentDTO) {
   try {
     const res = await $fetch<{ url: string }>(`/api/documents/${doc.id}/download`)
     window.open(res.url, '_blank', 'noopener,noreferrer')
@@ -80,29 +38,15 @@ async function downloadDoc(doc: DocumentRow) {
   }
 }
 
-async function removeDoc(doc: DocumentRow) {
+async function removeDoc(doc: DocumentDTO) {
   try {
     await $fetch(`/api/documents/${doc.id}`, { method: 'DELETE' })
-    toast.success('Document deleted')
+    toast.success(`Deleted "${doc.title}"`)
     await refresh()
   }
   catch (err: any) {
     toast.error(err?.data?.message || 'Failed to delete document')
   }
-}
-
-function formatBytes(bytes: number | null) {
-  if (!bytes)
-    return '—'
-  if (bytes < 1024)
-    return `${bytes} B`
-  if (bytes < 1024 * 1024)
-    return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-}
-
-function formatDate(iso: string) {
-  return new Date(iso).toLocaleDateString()
 }
 </script>
 
@@ -114,13 +58,39 @@ function formatDate(iso: string) {
           Documents
         </h1>
         <p class="text-sm text-muted-foreground">
-          Upload study materials to private storage (max 20 MB: PDF, images, Office, TXT/CSV).
+          Organize study materials by category in private storage (max 20 MB).
         </p>
       </div>
       <Button @click="showUpload = true">
         <Icon name="i-lucide-upload" class="mr-2 size-4" />
         Upload File
       </Button>
+    </div>
+
+    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <Input
+        v-model="search"
+        placeholder="Search documents by title or description..."
+        class="max-w-sm"
+      />
+      <div class="flex flex-wrap gap-1.5">
+        <Button
+          size="sm"
+          :variant="selectedCategory === 'all' ? 'default' : 'outline'"
+          @click="selectedCategory = 'all'"
+        >
+          All
+        </Button>
+        <Button
+          v-for="cat in DOCUMENT_CATEGORIES"
+          :key="cat.value"
+          size="sm"
+          :variant="selectedCategory === cat.value ? 'default' : 'outline'"
+          @click="selectedCategory = cat.value"
+        >
+          {{ cat.label }}
+        </Button>
+      </div>
     </div>
 
     <Alert v-if="error" variant="destructive">
@@ -131,8 +101,8 @@ function formatDate(iso: string) {
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead>Title</TableHead>
-            <TableHead>Description</TableHead>
+            <TableHead>Document</TableHead>
+            <TableHead>Category</TableHead>
             <TableHead>Size</TableHead>
             <TableHead>Uploaded</TableHead>
             <TableHead class="text-right">
@@ -146,19 +116,34 @@ function formatDate(iso: string) {
               Loading documents...
             </TableCell>
           </TableRow>
-          <TableRow v-for="doc in (documents ?? [])" v-else :key="doc.id">
-            <TableCell class="font-medium">
-              {{ doc.title }}
+          <TableRow v-for="doc in filteredDocuments" v-else :key="doc.id">
+            <TableCell>
+              <div class="flex items-start gap-2.5">
+                <Icon :name="documentFileIcon(doc.mime_type, doc.title)" class="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                <div>
+                  <p class="font-medium leading-snug">
+                    {{ doc.title }}
+                  </p>
+                  <p v-if="doc.description" class="text-xs text-muted-foreground">
+                    {{ doc.description }}
+                  </p>
+                </div>
+              </div>
             </TableCell>
-            <TableCell class="text-muted-foreground">
-              {{ doc.description || '—' }}
+            <TableCell>
+              <Badge variant="secondary">
+                {{ documentCategoryLabel(doc.category) }}
+              </Badge>
             </TableCell>
             <TableCell>{{ formatBytes(doc.size_bytes) }}</TableCell>
             <TableCell>{{ formatDate(doc.created_at) }}</TableCell>
             <TableCell class="text-right">
-              <div class="flex justify-end gap-2">
+              <div class="flex flex-wrap justify-end gap-1.5">
                 <Button variant="outline" size="sm" @click="downloadDoc(doc)">
                   Download
+                </Button>
+                <Button variant="ghost" size="sm" @click="editingDoc = doc">
+                  Edit
                 </Button>
                 <Button variant="ghost" size="sm" class="text-destructive" @click="removeDoc(doc)">
                   Delete
@@ -166,52 +151,16 @@ function formatDate(iso: string) {
               </div>
             </TableCell>
           </TableRow>
-          <TableRow v-if="!pending && (documents?.length ?? 0) === 0">
+          <TableRow v-if="!pending && filteredDocuments.length === 0">
             <TableCell colspan="5" class="py-8 text-center text-muted-foreground">
-              No documents uploaded yet.
+              {{ search || selectedCategory !== 'all' ? 'No documents match your filter.' : 'No documents uploaded yet.' }}
             </TableCell>
           </TableRow>
         </TableBody>
       </Table>
     </Card>
 
-    <Dialog v-model:open="showUpload">
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Upload Document</DialogTitle>
-          <DialogDescription>
-            Files are stored privately and shared via 60-second signed links.
-          </DialogDescription>
-        </DialogHeader>
-        <form class="space-y-4" @submit.prevent="uploadDocument">
-          <div class="space-y-2">
-            <Label for="doc-file">File (max 20 MB)</Label>
-            <Input
-              id="doc-file"
-              type="file"
-              accept=".pdf,.png,.jpg,.jpeg,.webp,.gif,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv"
-              required
-              @change="onFileChange"
-            />
-          </div>
-          <div class="space-y-2">
-            <Label for="doc-title">Title</Label>
-            <Input id="doc-title" v-model="uploadTitle" placeholder="e.g. Week 6 Worksheet" />
-          </div>
-          <div class="space-y-2">
-            <Label for="doc-desc">Description (optional)</Label>
-            <Textarea id="doc-desc" v-model="uploadDescription" placeholder="Short summary for students..." rows="2" />
-          </div>
-          <DialogFooter>
-            <Button type="button" variant="outline" @click="showUpload = false">
-              Cancel
-            </Button>
-            <Button type="submit" :disabled="uploading || !selectedFile">
-              {{ uploading ? 'Uploading...' : 'Upload' }}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+    <ContentDocumentUploadDialog v-model:open="showUpload" @uploaded="refresh()" />
+    <ContentDocumentEditDialog :document="editingDoc" @close="editingDoc = null" @updated="refresh()" />
   </div>
 </template>

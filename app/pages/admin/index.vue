@@ -1,37 +1,12 @@
 <script setup lang="ts">
+import type { AdminSummaryDTO } from '#shared/types/domain'
+
 definePageMeta({
   middleware: 'auth',
 })
 
-interface SummaryResponse {
-  todayDate: string
-  hasSessionToday: boolean
-  presentCount: number
-  lateCount: number
-  absentCount: number
-  totalActiveStudents: number
-  unpaidCount: number
-  unpaidMonth: string
-  monthlyTotalPaid: number
-  pendingApprovals: number
-  latestAnnouncement: {
-    id: string
-    title: string
-    body: string
-    pinned: boolean
-    created_at: string
-  } | null
-}
-
-const { data: summary, pending, error, refresh } = await useFetch<SummaryResponse>('/api/admin/summary')
-
-function formatDate(iso: string) {
-  return new Date(iso).toLocaleDateString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  })
-}
+const { formatDate } = useFormatters()
+const { data: summary, pending, error, refresh } = await useFetch<AdminSummaryDTO>('/api/admin/summary')
 </script>
 
 <template>

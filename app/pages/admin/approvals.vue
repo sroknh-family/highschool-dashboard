@@ -1,36 +1,13 @@
 <script setup lang="ts">
+import type { ApprovalsResponseDTO, AppUserDTO } from '#shared/types/domain'
 import { toast } from 'vue-sonner'
 
 definePageMeta({
   middleware: 'auth',
 })
 
-interface AppUserRow {
-  id: string
-  telegram_id: number
-  name: string | null
-  username: string | null
-  photo_url: string | null
-  role: 'admin' | 'student'
-  status: 'pending' | 'approved' | 'rejected'
-  created_at: string
-  last_login_at: string | null
-}
-
-interface StudentLinkOption {
-  id: string
-  full_name: string
-  active: boolean
-  app_user_id: string | null
-}
-
-interface ApprovalsResponse {
-  currentUserId: string
-  users: AppUserRow[]
-  students: StudentLinkOption[]
-}
-
-const { data, pending, error, refresh } = await useFetch<ApprovalsResponse>('/api/approvals')
+const { formatDateTime } = useFormatters()
+const { data, pending, error, refresh } = await useFetch<ApprovalsResponseDTO>('/api/approvals')
 const busyId = ref<string | null>(null)
 
 const pendingUsers = computed(() => (data.value?.users ?? []).filter(u => u.status === 'pending'))
@@ -69,7 +46,7 @@ async function handleLinkChange(userId: string, value: unknown) {
   await updateUser(userId, { studentId }, studentId ? 'Linked to student record' : 'Unlinked student record')
 }
 
-async function deleteUser(user: AppUserRow) {
+async function deleteUser(user: AppUserDTO) {
   busyId.value = user.id
   try {
     await $fetch(`/api/approvals/${user.id}`, { method: 'DELETE' })
@@ -82,17 +59,6 @@ async function deleteUser(user: AppUserRow) {
   finally {
     busyId.value = null
   }
-}
-
-function formatDate(iso: string | null) {
-  if (!iso)
-    return '—'
-  return new Date(iso).toLocaleString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
 }
 </script>
 
@@ -175,7 +141,7 @@ function formatDate(iso: string | null) {
               </Select>
             </TableCell>
             <TableCell class="text-muted-foreground">
-              {{ formatDate(u.created_at) }}
+              {{ formatDateTime(u.created_at) }}
             </TableCell>
             <TableCell class="text-right">
               <div class="flex flex-wrap justify-end gap-2">
@@ -281,7 +247,7 @@ function formatDate(iso: string | null) {
               </Select>
             </TableCell>
             <TableCell class="text-muted-foreground">
-              {{ formatDate(u.last_login_at) }}
+              {{ formatDateTime(u.last_login_at) }}
             </TableCell>
             <TableCell class="text-right">
               <div v-if="u.id !== data?.currentUserId" class="flex flex-wrap justify-end gap-2">

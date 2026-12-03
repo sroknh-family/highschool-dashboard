@@ -4,7 +4,6 @@
  * Shared Zod validation helpers for server API routes.
  */
 import type { H3Event } from 'h3'
-import type { ZodSchema } from 'zod'
 import { createError, getRouterParam, readBody } from 'h3'
 import { z } from 'zod'
 
@@ -22,7 +21,10 @@ export function parseUuidParam(event: H3Event, name = 'id'): string {
   return parsed.data
 }
 
-export async function parseBody<T>(event: H3Event, schema: ZodSchema<T>): Promise<T> {
+export async function parseBody<S extends z.ZodTypeAny>(
+  event: H3Event,
+  schema: S,
+): Promise<z.output<S>> {
   const raw = await readBody(event).catch(() => null)
   const parsed = schema.safeParse(raw)
   if (!parsed.success) {
