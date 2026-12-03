@@ -9,24 +9,46 @@
  * re-fetched from the database on every protected request so that revoking
  * access takes effect immediately.
  */
-import { SignJWT, jwtVerify, type JWTPayload } from 'jose'
-import { createError, deleteCookie, getCookie, setCookie } from 'h3'
 import type { H3Event } from 'h3'
+import type { JWTPayload } from 'jose'
+import { createError, deleteCookie, getCookie, getHeader, getRequestProtocol, setCookie } from 'h3'
+import { jwtVerify, SignJWT } from 'jose'
+import { createSupabaseAdmin } from './supabase'
 
 export interface SessionPayload extends JWTPayload {
-  userId: string   // app_users.id (UUID)
-  role: string     // 'admin' | 'student'
-  status: string   // 'approved' | 'pending' | 'rejected'
-  tgId: number     // Telegram numeric user id
+  userId: string // app_users.id (UUID)
+  role: string // 'admin' | 'student'
+  status: string // 'approved' | 'pending' | 'rejected'
+  tgId: number // Telegram numeric user id
 }
 
 const COOKIE_NAME = 'session'
-const COOKIE_MAX_AGE = 60 * 60 * 24 * 7  // 7 days in seconds
+const COOKIE_MAX_AGE = 60 * 60 * 24 * 7 // 7 days in seconds
+
+/** Normalize the configured public origin before constructing callback URLs. */
+export function normalizeAppUrl(appUrl: unknown): string {
+  return String(appUrl || 'http://localhost:3000').trim().replace(/\/+$/, '')
+}
+
+/** Determine whether cookies should carry the Secure flag (HTTPS in production). */
+export function isSecureCookie(event: H3Event): boolean {
+  const config = useRuntimeConfig(event)
+  return normalizeAppUrl(config.appUrl).startsWith('https://') || getRequestProtocol(event) === 'https'
+}
+
+/** Coerce and validate the HS256 session secret from runtimeConfig. */
+export function getSessionSecretBytes(event: H3Event): Uint8Array {
+  const config = useRuntimeConfig(event)
+  const secret = String(config.sessionSecret ?? '').trim()
+  if (!secret) {
+    throw createError({ statusCode: 500, message: 'SESSION_SECRET not configured' })
+  }
+  return new TextEncoder().encode(secret)
+}
 
 /** Sign a new session JWT and set the httpOnly cookie. */
 export async function setSession(event: H3Event, payload: Omit<SessionPayload, keyof JWTPayload>) {
-  const config = useRuntimeConfig(event)
-  const secret = new TextEncoder().encode(config.sessionSecret)
+  const secret = getSessionSecretBytes(event)
 
   const token = await new SignJWT(payload)
     .setProtectedHeader({ alg: 'HS256' })
@@ -34,11 +56,11 @@ export async function setSession(event: H3Event, payload: Omit<SessionPayload, k
     .setExpirationTime('7d')
     .sign(secret)
 
-  // httpOnly so JS cannot read it, Secure in prod, SameSite=Lax to allow
+  // httpOnly so JS cannot read it, Secure over HTTPS, SameSite=Lax to allow
   // the redirect from Telegram back to our callback URL
   setCookie(event, COOKIE_NAME, token, {
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
+    secure: isSecureCookie(event),
     sameSite: 'lax',
     maxAge: COOKIE_MAX_AGE,
     path: '/',
@@ -47,13 +69,12 @@ export async function setSession(event: H3Event, payload: Omit<SessionPayload, k
 
 /** Verify the session cookie and return the payload, or null. */
 export async function getSession(event: H3Event): Promise<SessionPayload | null> {
-  const config = useRuntimeConfig(event)
   const token = getCookie(event, COOKIE_NAME)
   if (!token)
     return null
 
   try {
-    const secret = new TextEncoder().encode(config.sessionSecret)
+    const secret = getSessionSecretBytes(event)
     const { payload } = await jwtVerify(token, secret)
     return payload as SessionPayload
   }
@@ -67,7 +88,7 @@ export async function getSession(event: H3Event): Promise<SessionPayload | null>
 export function clearSession(event: H3Event) {
   deleteCookie(event, COOKIE_NAME, {
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
+    secure: isSecureCookie(event),
     sameSite: 'lax',
     path: '/',
   })
@@ -91,7 +112,6 @@ export async function requireUser(
   }
 
   // Re-verify status/role from DB on every request (security: immediate effect)
-  const { createSupabaseAdmin } = await import('./supabase')
   const supabase = createSupabaseAdmin(event)
   const { data: user, error } = await supabase
     .from('app_users')
@@ -122,7 +142,7 @@ export function checkOrigin(event: H3Event) {
 
   const origin = getHeader(event, 'origin') || getHeader(event, 'referer') || ''
   const config = useRuntimeConfig(event)
-  const appUrl = config.appUrl || 'http://localhost:3000'
+  const appUrl = normalizeAppUrl(config.appUrl)
 
   if (!origin.startsWith(appUrl)) {
     throw createError({ statusCode: 403, message: 'Invalid origin' })

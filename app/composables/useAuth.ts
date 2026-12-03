@@ -4,8 +4,7 @@
  * Fetches the current user from the server (/api/auth/me) and exposes
  * a reactive `user` ref and a `logout()` function used throughout the app.
  *
- * Data is fetched server-side on first render (useAsyncData) so there's
- * no flash of "logged out" state on page load.
+ * Uses `useRequestFetch()` so SSR forwards the browser's session cookie.
  */
 export interface AuthUser {
   id: string
@@ -17,9 +16,11 @@ export interface AuthUser {
 }
 
 export function useAuth() {
+  const requestFetch = useRequestFetch()
+
   const { data: user, refresh } = useAsyncData<AuthUser | null>(
     'auth-me',
-    () => $fetch<AuthUser>('/api/auth/me').catch(() => null),
+    () => requestFetch<AuthUser>('/api/auth/me').catch(() => null),
     { server: true },
   )
 

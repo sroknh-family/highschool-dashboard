@@ -8,7 +8,7 @@
  * 3. Validates the `id_token` JWT using jose + Telegram's public JWKS:
  *    - Signature must be valid (RS256 by default)
  *    - `iss` must be `https://oauth.telegram.org`
- *    - `aud` must match our bot client ID
+ *    - `aud` must match our bot client ID (string)
  *    - Token must not be expired (`exp`)
  *    - `nonce` must match (replay attack prevention)
  * 4. Applies the allowlist logic using `app_users`.
@@ -16,16 +16,16 @@
  *
  * All helpers are auto-imported by Nitro from server/utils/*.ts
  */
-import { createRemoteJWKSet, jwtVerify } from 'jose'
 import type { JWTPayload } from 'jose'
+import { createRemoteJWKSet, jwtVerify } from 'jose'
 
 /** Claims we expect from Telegram's id_token */
 interface TelegramClaims extends JWTPayload {
-  id?: number                     // Present when the profile scope is granted
-  sub?: string                    // OIDC subject, present with the openid scope
-  name?: string                   // display name
-  preferred_username?: string     // @username (may be absent)
-  picture?: string                // profile photo URL
+  id?: number | string // Present when the profile scope is granted
+  sub?: string // OIDC subject, present with the openid scope
+  name?: string // display name
+  preferred_username?: string // @username (may be absent)
+  picture?: string // profile photo URL
 }
 
 /** Telegram's public JWKS endpoint – fetched and cached by jose */
@@ -35,15 +35,40 @@ const TELEGRAM_JWKS = createRemoteJWKSet(
 
 const TELEGRAM_ISSUER = 'https://oauth.telegram.org'
 
+/** Parse the numeric Telegram user id from `claims.id` (never from @username or sub). */
+function parseTelegramUserId(rawId: unknown): number | null {
+  if (typeof rawId === 'number' && Number.isSafeInteger(rawId) && rawId > 0) {
+    return rawId
+  }
+  if (typeof rawId === 'string' && /^\d+$/.test(rawId)) {
+    const parsed = Number(rawId)
+    if (Number.isSafeInteger(parsed) && parsed > 0) {
+      return parsed
+    }
+  }
+  return null
+}
+
 export default defineEventHandler(async (event) => {
   const config = useRuntimeConfig(event)
   const query = getQuery(event)
-  const appUrl = config.appUrl || 'http://localhost:3000'
+  const appUrl = normalizeAppUrl(config.appUrl)
   const redirectUri = `${appUrl}/api/auth/telegram/callback`
+
+  // Nitro parses env vars through destr(), which turns numeric strings like
+  // NUXT_TELEGRAM_CLIENT_ID into numbers; coerce all config values to strings.
+  const telegramClientId = String(config.telegramClientId ?? '').trim()
+  const telegramClientSecret = String(config.telegramClientSecret ?? '').trim()
+  const telegramBotToken = String(config.telegramBotToken ?? '').trim()
+  const initialAdminTelegramId = String(config.initialAdminTelegramId ?? '').trim()
+
+  if (!telegramClientId || !telegramClientSecret) {
+    throw createError({ statusCode: 500, message: 'Telegram OIDC credentials not configured' })
+  }
 
   // ── 1. CSRF: verify state matches cookie ──────────────────────────────────
   const oauthState = await getOAuthState(event)
-  clearOAuthState(event)  // consume immediately (one-time use)
+  clearOAuthState(event) // consume immediately (one-time use)
 
   if (!oauthState || !query.state || query.state !== oauthState.state) {
     throw createError({ statusCode: 400, message: 'Invalid or expired OAuth state. Please try logging in again.' })
@@ -60,7 +85,7 @@ export default defineEventHandler(async (event) => {
 
   // ── 2. Exchange code for tokens (server-side, never exposed to browser) ───
   // Telegram requires HTTP Basic auth: base64(client_id:client_secret)
-  const credentials = btoa(`${config.telegramClientId}:${config.telegramClientSecret}`)
+  const credentials = btoa(`${telegramClientId}:${telegramClientSecret}`)
 
   const tokenRes = await fetch('https://oauth.telegram.org/token', {
     method: 'POST',
@@ -72,7 +97,7 @@ export default defineEventHandler(async (event) => {
       grant_type: 'authorization_code',
       code,
       redirect_uri: redirectUri,
-      client_id: config.telegramClientId,
+      client_id: telegramClientId,
       code_verifier: oauthState.codeVerifier,
     }),
   })
@@ -97,7 +122,7 @@ export default defineEventHandler(async (event) => {
   try {
     const { payload } = await jwtVerify<TelegramClaims>(idToken, TELEGRAM_JWKS, {
       issuer: TELEGRAM_ISSUER,
-      audience: config.telegramClientId,  // aud must equal our bot ID string
+      audience: telegramClientId, // MUST be a string (Nitro destr coerces numeric env vars to numbers)
     })
     claims = payload
   }
@@ -109,7 +134,7 @@ export default defineEventHandler(async (event) => {
     try {
       // Decode only the untrusted header for diagnostics; verification above is
       // still required before any token claims are used.
-      const header = JSON.parse(atob(idToken.split('.')[0].replace(/-/g, '+').replace(/_/g, '/'))) as Record<string, unknown>
+      const header = JSON.parse(atob((idToken.split('.')[0] || '').replace(/-/g, '+').replace(/_/g, '/'))) as Record<string, unknown>
       tokenHeader = {
         alg: typeof header.alg === 'string' ? header.alg : undefined,
         kid: typeof header.kid === 'string' ? header.kid : undefined,
@@ -130,23 +155,34 @@ export default defineEventHandler(async (event) => {
 
   // Verify nonce to prevent replay attacks
   if (!claims.nonce || claims.nonce !== oauthState.nonce) {
+    console.error('[telegram/callback] nonce check failed', {
+      hasNonce: typeof claims.nonce === 'string',
+    })
     throw createError({ statusCode: 401, message: 'Nonce mismatch – possible replay attack' })
   }
 
   // The user's identity is their numeric Telegram id – never use @username
-  const telegramId = claims.id
-  if (!telegramId || typeof telegramId !== 'number') {
+  const telegramId = parseTelegramUserId(claims.id)
+  if (!telegramId) {
     throw createError({ statusCode: 401, message: 'Missing Telegram user id in token' })
   }
 
   // ── 4. Allowlist logic (app_users table) ──────────────────────────────────
   const supabase = createSupabaseAdmin(event)
 
-  const { data: existingUser } = await supabase
+  const { data: existingUser, error: lookupError } = await supabase
     .from('app_users')
     .select('id, role, status')
     .eq('telegram_id', telegramId)
-    .single()
+    .maybeSingle()
+
+  if (lookupError) {
+    console.error('[telegram/callback] database lookup failed:', lookupError.message)
+    throw createError({
+      statusCode: 500,
+      message: 'Database lookup failed. Check Supabase migration and service role key.',
+    })
+  }
 
   let userId: string
   let role: string
@@ -168,8 +204,8 @@ export default defineEventHandler(async (event) => {
   else {
     // New user: check bootstrap condition for first admin
     const isBootstrapCandidate
-      = !!config.initialAdminTelegramId
-      && String(telegramId) === String(config.initialAdminTelegramId)
+      = !!initialAdminTelegramId
+        && String(telegramId) === initialAdminTelegramId
 
     let isFirstAdmin = false
     if (isBootstrapCandidate) {
@@ -209,7 +245,7 @@ export default defineEventHandler(async (event) => {
 
     // Best-effort: notify admins about the new pending user
     if (status === 'pending') {
-      void notifyAdminsPending(config.telegramBotToken, supabase, {
+      void notifyAdminsPending(telegramBotToken, supabase, {
         name: claims.name,
         username: claims.preferred_username,
         telegramId,
@@ -241,7 +277,7 @@ export default defineEventHandler(async (event) => {
 async function notifyAdminsPending(
   botToken: string | undefined,
   supabase: ReturnType<typeof createSupabaseAdmin>,
-  user: { name?: string; username?: string; telegramId: number },
+  user: { name?: string, username?: string, telegramId: number },
 ) {
   if (!botToken)
     return
@@ -258,10 +294,10 @@ async function notifyAdminsPending(
   const name = user.name || user.username || `ID ${user.telegramId}`
   const text
     = `🔔 *New login request*\n\n`
-    + `Name: *${name}*\n`
-    + `Username: @${user.username || '—'}\n`
-    + `Telegram ID: \`${user.telegramId}\`\n\n`
-    + `Review at: /admin/approvals`
+      + `Name: *${name}*\n`
+      + `Username: @${user.username || '—'}\n`
+      + `Telegram ID: \`${user.telegramId}\`\n\n`
+      + `Review at: /admin/approvals`
 
   await Promise.allSettled(
     admins.map(admin =>

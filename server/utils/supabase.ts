@@ -1,3 +1,4 @@
+import type { H3Event } from 'h3'
 /**
  * server/utils/supabase.ts
  *
@@ -6,7 +7,6 @@
  * Never import this in client-side code.
  */
 import { createClient } from '@supabase/supabase-js'
-import type { H3Event } from 'h3'
 
 export function createSupabaseAdmin(event: H3Event) {
   const config = useRuntimeConfig(event)

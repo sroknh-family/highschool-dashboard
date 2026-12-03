@@ -3,6 +3,7 @@ import { toast } from 'vue-sonner'
 
 definePageMeta({
   layout: 'student',
+  middleware: 'auth',
 })
 
 const pinnedAnnouncement = {

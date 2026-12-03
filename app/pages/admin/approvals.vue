@@ -1,6 +1,7 @@
 <script setup lang="ts">
-definePageMeta({ middleware: 'auth' })
 import { toast } from 'vue-sonner'
+
+definePageMeta({ middleware: 'auth' })
 
 const pendingUsers = ref([
   {

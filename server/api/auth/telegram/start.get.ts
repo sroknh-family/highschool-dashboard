@@ -9,18 +9,21 @@
  *
  * Docs: https://core.telegram.org/bots/telegram-login (Manual Implementation section)
  *
- * Note: generateCodeVerifier, generateCodeChallenge, generateRandom, and setOAuthState
- * are auto-imported by Nitro from server/utils/*.ts
+ * Note: generateCodeVerifier, generateCodeChallenge, generateRandom, normalizeAppUrl,
+ * and setOAuthState are auto-imported by Nitro from server/utils/*.ts
  */
 
 export default defineEventHandler(async (event) => {
   const config = useRuntimeConfig(event)
+  // Nitro parses env vars through destr(), which turns numeric IDs into numbers;
+  // coerce back to string before passing to URLSearchParams.
+  const telegramClientId = String(config.telegramClientId ?? '').trim()
 
-  if (!config.telegramClientId) {
+  if (!telegramClientId) {
     throw createError({ statusCode: 500, message: 'TELEGRAM_CLIENT_ID not configured' })
   }
 
-  const appUrl = config.appUrl || 'http://localhost:3000'
+  const appUrl = normalizeAppUrl(config.appUrl)
   const redirectUri = `${appUrl}/api/auth/telegram/callback`
 
   // Generate PKCE pair using Web Crypto (Cloudflare Workers compatible)
@@ -36,7 +39,7 @@ export default defineEventHandler(async (event) => {
 
   // Build the authorization URL per Telegram's OIDC docs
   const params = new URLSearchParams({
-    client_id: config.telegramClientId,
+    client_id: telegramClientId,
     redirect_uri: redirectUri,
     response_type: 'code',
     scope: 'openid profile',
