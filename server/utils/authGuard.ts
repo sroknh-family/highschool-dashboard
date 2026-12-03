@@ -99,3 +99,24 @@ export function isAllowedOrigin(
 
   return false
 }
+
+/** Extract a Bearer token from an Authorization header, or return null. */
+export function extractBearerToken(authHeader: string | undefined): string | null {
+  if (!authHeader)
+    return null
+  const match = authHeader.trim().match(/^Bearer\s+(\S+)$/i)
+  return match?.[1] || null
+}
+
+/**
+ * Non-browser Bearer clients (e.g., Flutter mobile app) have no Origin header
+ * and no session cookie, so CSRF Origin checks can be bypassed safely only when
+ * both Origin and session cookie are absent and a Bearer token is present.
+ */
+export function canBypassOriginForBearer(
+  authHeader: string | undefined,
+  origin: string | undefined,
+  hasSessionCookie: boolean,
+): boolean {
+  return extractBearerToken(authHeader) !== null && !origin && !hasSessionCookie
+}

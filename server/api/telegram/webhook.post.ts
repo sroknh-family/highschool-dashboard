@@ -1,11 +1,19 @@
 /**
  * POST /api/telegram/webhook
  *
- * Handles Telegram bot callback_query button presses for pending user approvals.
+ * Handles:
+ * 1. `/app` and `/login` bot commands to issue one-time Android Admin login codes.
+ * 2. `callback_query` button presses for pending user approvals.
+ *
  * Verifies the `X-Telegram-Bot-Api-Secret-Token` header and ensures ONLY
- * approved admins can approve or reject users.
+ * approved admins can request codes or approve/reject users.
  */
 interface TelegramUpdate {
+  message?: {
+    chat?: { id?: number }
+    from?: { id?: number }
+    text?: string
+  }
   callback_query?: {
     id?: string
     from?: {
@@ -47,12 +55,47 @@ export default defineEventHandler(async (event) => {
   }
 
   const update = await readBody<TelegramUpdate>(event).catch(() => null)
+  const supabase = createSupabaseAdmin(event)
+
+  // Handle `/app` or `/login` command for approved admins
+  const incomingText = update?.message?.text?.trim() || ''
+  if (/^\/(?:app|login)(?:@\w+)?\b/i.test(incomingText) && update?.message?.from?.id && update.message.chat?.id) {
+    const { data: adminUser } = await supabase
+      .from('app_users')
+      .select('id, role, status')
+      .eq('telegram_id', update.message.from.id)
+      .maybeSingle()
+
+    if (!adminUser || adminUser.role !== 'admin' || adminUser.status !== 'approved') {
+      await telegramBotCall(botToken, 'sendMessage', {
+        chat_id: update.message.chat.id,
+        text: 'Unauthorized: only approved admins can request an Android app login code.',
+      })
+      return { ok: true }
+    }
+
+    const secret = String(config.sessionSecret ?? '').trim()
+    if (!secret) {
+      await telegramBotCall(botToken, 'sendMessage', {
+        chat_id: update.message.chat.id,
+        text: 'Server configuration error: SESSION_SECRET is not set.',
+      })
+      return { ok: true }
+    }
+
+    const { code } = await generateMobileLoginCode(secret, adminUser.id)
+    await telegramBotCall(botToken, 'sendMessage', {
+      chat_id: update.message.chat.id,
+      parse_mode: 'Markdown',
+      text: `Your Android Admin App login code (valid ~5 min):\n\n\`${code}\`\n\nTap the code to copy, then paste it into Class Admin.`,
+    })
+    return { ok: true }
+  }
+
   const cq = update?.callback_query
   if (!cq?.id || !cq.from?.id || !cq.data) {
     return { ok: true }
   }
-
-  const supabase = createSupabaseAdmin(event)
 
   // Verify the button presser is an approved admin in app_users
   const { data: adminUser } = await supabase

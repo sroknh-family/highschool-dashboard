@@ -1,6 +1,6 @@
 import { SignJWT } from 'jose'
 import { describe, expect, it } from 'vitest'
-import { assertUserAccess, isAllowedOrigin, verifySessionToken } from '../server/utils/authGuard'
+import { assertUserAccess, canBypassOriginForBearer, extractBearerToken, isAllowedOrigin, verifySessionToken } from '../server/utils/authGuard'
 
 const SECRET = 'super-secret-test-key-at-least-32-bytes'
 
@@ -79,5 +79,17 @@ describe('session token verification & role guard', () => {
     expect(isAllowedOrigin('POST', undefined, undefined, appUrl)).toBe(false)
     expect(isAllowedOrigin('POST', undefined, `${appUrl}/admin/students`, appUrl)).toBe(true)
     expect(isAllowedOrigin('POST', 'http://localhost:3000', undefined, appUrl, 'localhost:3000')).toBe(true)
+  })
+
+  it('extracts Bearer tokens and bypasses Origin check only for cookie-less Bearer requests', () => {
+    expect(extractBearerToken(undefined)).toBeNull()
+    expect(extractBearerToken('Basic abc')).toBeNull()
+    expect(extractBearerToken('Bearer my.jwt.token')).toBe('my.jwt.token')
+    expect(extractBearerToken('bearer   tok123  ')).toBe('tok123')
+
+    expect(canBypassOriginForBearer('Bearer tok', undefined, false)).toBe(true)
+    expect(canBypassOriginForBearer('Bearer tok', 'https://evil.example', false)).toBe(false)
+    expect(canBypassOriginForBearer('Bearer tok', undefined, true)).toBe(false)
+    expect(canBypassOriginForBearer(undefined, undefined, false)).toBe(false)
   })
 })

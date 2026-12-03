@@ -80,7 +80,34 @@ export async function updateApproval(
       throw createError({ statusCode: 404, message: 'User not found' })
   }
 
-  if (input.studentId !== undefined) {
+  let createdStudent: Record<string, unknown> | null = null
+
+  if (input.createStudent !== undefined) {
+    const { error: unlinkError } = await supabase
+      .from('students')
+      .update({ app_user_id: null })
+      .eq('app_user_id', targetUserId)
+
+    if (unlinkError)
+      throw createError({ statusCode: 500, message: unlinkError.message })
+
+    const { data: insertedStudent, error: insertError } = await supabase
+      .from('students')
+      .insert({
+        full_name: input.createStudent.full_name,
+        contact: input.createStudent.contact || null,
+        active: true,
+        app_user_id: targetUserId,
+      })
+      .select('id, full_name, contact, active, app_user_id')
+      .single()
+
+    if (insertError)
+      throw createError({ statusCode: 500, message: insertError.message })
+
+    createdStudent = insertedStudent
+  }
+  else if (input.studentId !== undefined) {
     const { error: unlinkError } = await supabase
       .from('students')
       .update({ app_user_id: null })
@@ -104,7 +131,7 @@ export async function updateApproval(
     }
   }
 
-  return { ok: true }
+  return createdStudent ? { ok: true, student: createdStudent } : { ok: true }
 }
 
 export async function deleteAppUser(

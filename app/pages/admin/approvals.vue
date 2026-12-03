@@ -10,6 +10,16 @@ const { formatDateTime } = useFormatters()
 const { data, pending, error, refresh } = await useFetch<ApprovalsResponseDTO>('/api/approvals')
 const busyId = ref<string | null>(null)
 
+const mobileCodeDialogOpen = ref(false)
+const mobileCodeLoading = ref(false)
+const mobileCode = ref('')
+const mobileCodeExpiresAt = ref('')
+
+const fillApproveUser = ref<AppUserDTO | null>(null)
+const fillFullName = ref('')
+const fillContact = ref('')
+const fillSaving = ref(false)
+
 const pendingUsers = computed(() => (data.value?.users ?? []).filter(u => u.status === 'pending'))
 const otherUsers = computed(() => (data.value?.users ?? []).filter(u => u.status !== 'pending'))
 
@@ -60,6 +70,71 @@ async function deleteUser(user: AppUserDTO) {
     busyId.value = null
   }
 }
+
+async function requestMobileCode() {
+  mobileCodeLoading.value = true
+  mobileCodeDialogOpen.value = true
+  try {
+    const res = await $fetch<{ code: string, expiresAt: string }>('/api/auth/mobile-code/request', {
+      method: 'POST',
+    })
+    mobileCode.value = res.code
+    mobileCodeExpiresAt.value = res.expiresAt
+  }
+  catch (err: any) {
+    toast.error(err?.data?.message || 'Failed to generate login code')
+    mobileCodeDialogOpen.value = false
+  }
+  finally {
+    mobileCodeLoading.value = false
+  }
+}
+
+async function copyMobileCode() {
+  if (!mobileCode.value)
+    return
+  try {
+    await navigator.clipboard.writeText(mobileCode.value)
+    toast.success('Login code copied')
+  }
+  catch {
+    toast.error('Unable to copy automatically — please select and copy the code')
+  }
+}
+
+function openFillAndApprove(user: AppUserDTO) {
+  fillApproveUser.value = user
+  fillFullName.value = user.name || (user.username ? `@${user.username}` : '')
+  fillContact.value = user.username ? `@${user.username}` : ''
+}
+
+async function submitFillAndApprove() {
+  if (!fillApproveUser.value || !fillFullName.value.trim())
+    return
+  fillSaving.value = true
+  try {
+    await $fetch(`/api/approvals/${fillApproveUser.value.id}`, {
+      method: 'PATCH',
+      body: {
+        status: 'approved',
+        role: 'student',
+        createStudent: {
+          full_name: fillFullName.value.trim(),
+          contact: fillContact.value.trim() || null,
+        },
+      },
+    })
+    toast.success(`Created student "${fillFullName.value.trim()}" & approved account`)
+    fillApproveUser.value = null
+    await refresh()
+  }
+  catch (err: any) {
+    toast.error(err?.data?.message || 'Failed to create student and approve user')
+  }
+  finally {
+    fillSaving.value = false
+  }
+}
 </script>
 
 <template>
@@ -73,10 +148,16 @@ async function deleteUser(user: AppUserDTO) {
           Approve or reject Telegram accounts and link student users to their student record.
         </p>
       </div>
-      <Button variant="outline" size="sm" @click="refresh()">
-        <Icon name="i-lucide-refresh-cw" class="mr-2 size-4" />
-        Refresh
-      </Button>
+      <div class="flex flex-wrap items-center gap-2">
+        <Button variant="outline" size="sm" class="pressable" @click="requestMobileCode">
+          <Icon name="i-lucide-smartphone" class="mr-2 size-4" />
+          Android App Code
+        </Button>
+        <Button variant="outline" size="sm" class="pressable" @click="refresh()">
+          <Icon name="i-lucide-refresh-cw" class="mr-2 size-4" />
+          Refresh
+        </Button>
+      </div>
     </div>
 
     <Alert v-if="error" variant="destructive">
@@ -157,6 +238,15 @@ async function deleteUser(user: AppUserDTO) {
               <div class="flex flex-wrap justify-end gap-2">
                 <Button
                   size="sm"
+                  class="pressable"
+                  :disabled="busyId === u.id"
+                  @click="openFillAndApprove(u)"
+                >
+                  Fill Info & Approve
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
                   class="pressable"
                   :disabled="busyId === u.id"
                   @click="updateUser(u.id, { status: 'approved', role: 'student' }, 'Approved as student')"
@@ -317,5 +407,65 @@ async function deleteUser(user: AppUserDTO) {
         </TableBody>
       </Table>
     </Card>
+
+    <Dialog v-model:open="mobileCodeDialogOpen">
+      <DialogContent class="sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle>Android Admin App Code</DialogTitle>
+          <DialogDescription>
+            Enter this code in the Class Admin Android app (or send /app to your Telegram bot). Valid for ~5–10 minutes.
+          </DialogDescription>
+        </DialogHeader>
+        <div class="flex flex-col items-center gap-3 py-2">
+          <Skeleton v-if="mobileCodeLoading" class="h-12 w-48" />
+          <template v-else>
+            <div class="rounded-lg border bg-muted px-5 py-3 font-mono text-2xl font-bold tracking-widest">
+              {{ mobileCode }}
+            </div>
+            <p v-if="mobileCodeExpiresAt" class="text-xs text-muted-foreground">
+              Expires {{ formatDateTime(mobileCodeExpiresAt) }}
+            </p>
+          </template>
+        </div>
+        <DialogFooter>
+          <Button type="button" variant="outline" @click="mobileCodeDialogOpen = false">
+            Close
+          </Button>
+          <Button type="button" :disabled="mobileCodeLoading || !mobileCode" @click="copyMobileCode">
+            <Icon name="i-lucide-copy" class="mr-2 size-4" />
+            Copy Code
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+
+    <Dialog :open="Boolean(fillApproveUser)" @update:open="val => { if (!val) fillApproveUser = null }">
+      <DialogContent class="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Fill Student Info & Approve</DialogTitle>
+          <DialogDescription>
+            Create a student record for {{ fillApproveUser?.name || fillApproveUser?.username || fillApproveUser?.telegram_id }} and approve their account in one step.
+          </DialogDescription>
+        </DialogHeader>
+        <form class="space-y-4" @submit.prevent="submitFillAndApprove">
+          <div class="space-y-2">
+            <Label for="fill-student-name">Student Full Name</Label>
+            <Input id="fill-student-name" v-model="fillFullName" placeholder="e.g. Sokha Dara" required />
+          </div>
+          <div class="space-y-2">
+            <Label for="fill-student-contact">Contact (optional)</Label>
+            <Input id="fill-student-contact" v-model="fillContact" placeholder="Phone number or @username" />
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" @click="fillApproveUser = null">
+              Cancel
+            </Button>
+            <Button type="submit" :disabled="fillSaving">
+              {{ fillSaving ? 'Saving...' : 'Create & Approve' }}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   </div>
 </template>

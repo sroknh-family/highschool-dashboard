@@ -14,7 +14,7 @@ import type { JWTPayload } from 'jose'
 import type { SessionPayload } from './authGuard'
 import { createError, deleteCookie, getCookie, getHeader, getRequestProtocol, setCookie } from 'h3'
 import { SignJWT } from 'jose'
-import { assertUserAccess, AuthGuardError, isAllowedOrigin, normalizeAppUrl, verifySessionToken } from './authGuard'
+import { assertUserAccess, AuthGuardError, canBypassOriginForBearer, extractBearerToken, isAllowedOrigin, normalizeAppUrl, verifySessionToken } from './authGuard'
 import { createSupabaseAdmin } from './supabase'
 
 const COOKIE_NAME = 'session'
@@ -36,15 +36,23 @@ export function getSessionSecretBytes(event: H3Event): Uint8Array {
   return new TextEncoder().encode(secret)
 }
 
-/** Sign a new session JWT and set the httpOnly cookie. */
-export async function setSession(event: H3Event, payload: Omit<SessionPayload, keyof JWTPayload>) {
+/** Sign a session JWT token with configurable expiry (default 7d). */
+export async function signSessionToken(
+  event: H3Event,
+  payload: Omit<SessionPayload, keyof JWTPayload>,
+  expiresIn = '7d',
+): Promise<string> {
   const secret = getSessionSecretBytes(event)
-
-  const token = await new SignJWT(payload)
+  return new SignJWT(payload)
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
-    .setExpirationTime('7d')
+    .setExpirationTime(expiresIn)
     .sign(secret)
+}
+
+/** Sign a new session JWT and set the httpOnly cookie. */
+export async function setSession(event: H3Event, payload: Omit<SessionPayload, keyof JWTPayload>) {
+  const token = await signSessionToken(event, payload, '7d')
 
   // httpOnly so JS cannot read it, Secure over HTTPS, SameSite=Lax to allow
   // the redirect from Telegram back to our callback URL
@@ -57,9 +65,10 @@ export async function setSession(event: H3Event, payload: Omit<SessionPayload, k
   })
 }
 
-/** Verify the session cookie and return the payload, or null. */
+/** Verify the Bearer token or session cookie and return the payload, or null. */
 export async function getSession(event: H3Event): Promise<SessionPayload | null> {
-  const token = getCookie(event, COOKIE_NAME)
+  const bearer = extractBearerToken(getHeader(event, 'authorization'))
+  const token = bearer || getCookie(event, COOKIE_NAME)
   if (!token)
     return null
 
@@ -120,6 +129,14 @@ export async function requireUser(
 
 /** Strict Origin/Referer check for state-mutating requests (POST/PUT/PATCH/DELETE). */
 export function checkOrigin(event: H3Event) {
+  if (canBypassOriginForBearer(
+    getHeader(event, 'authorization'),
+    getHeader(event, 'origin'),
+    Boolean(getCookie(event, COOKIE_NAME)),
+  )) {
+    return
+  }
+
   const config = useRuntimeConfig(event)
   const allowed = isAllowedOrigin(
     event.method,
