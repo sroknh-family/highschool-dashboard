@@ -11,24 +11,14 @@
  */
 import type { H3Event } from 'h3'
 import type { JWTPayload } from 'jose'
+import type { SessionPayload } from './authGuard'
 import { createError, deleteCookie, getCookie, getHeader, getRequestProtocol, setCookie } from 'h3'
-import { jwtVerify, SignJWT } from 'jose'
+import { SignJWT } from 'jose'
+import { assertUserAccess, AuthGuardError, isAllowedOrigin, normalizeAppUrl, verifySessionToken } from './authGuard'
 import { createSupabaseAdmin } from './supabase'
-
-export interface SessionPayload extends JWTPayload {
-  userId: string // app_users.id (UUID)
-  role: string // 'admin' | 'student'
-  status: string // 'approved' | 'pending' | 'rejected'
-  tgId: number // Telegram numeric user id
-}
 
 const COOKIE_NAME = 'session'
 const COOKIE_MAX_AGE = 60 * 60 * 24 * 7 // 7 days in seconds
-
-/** Normalize the configured public origin before constructing callback URLs. */
-export function normalizeAppUrl(appUrl: unknown): string {
-  return String(appUrl || 'http://localhost:3000').trim().replace(/\/+$/, '')
-}
 
 /** Determine whether cookies should carry the Secure flag (HTTPS in production). */
 export function isSecureCookie(event: H3Event): boolean {
@@ -73,15 +63,8 @@ export async function getSession(event: H3Event): Promise<SessionPayload | null>
   if (!token)
     return null
 
-  try {
-    const secret = getSessionSecretBytes(event)
-    const { payload } = await jwtVerify(token, secret)
-    return payload as SessionPayload
-  }
-  catch {
-    // Expired or tampered – treat as unauthenticated
-    return null
-  }
+  const secret = getSessionSecretBytes(event)
+  return verifySessionToken(token, secret)
 }
 
 /** Clear the session cookie (logout). */
@@ -117,53 +100,36 @@ export async function requireUser(
     .from('app_users')
     .select('id, role, status')
     .eq('id', session.userId)
-    .single()
+    .maybeSingle()
 
-  if (error || !user) {
-    throw createError({ statusCode: 401, message: 'User not found' })
+  if (error) {
+    throw createError({ statusCode: 500, message: 'Failed to verify user session' })
   }
 
-  if (user.status !== 'approved') {
-    throw createError({ statusCode: 403, message: 'Account not approved' })
+  try {
+    const checked = assertUserAccess(user, opts.roles)
+    return { ...session, role: checked.role, status: checked.status }
   }
-
-  if (opts.roles && !opts.roles.includes(user.role)) {
-    throw createError({ statusCode: 403, message: 'Insufficient permissions' })
+  catch (err) {
+    if (err instanceof AuthGuardError) {
+      throw createError({ statusCode: err.statusCode, message: err.message })
+    }
+    throw err
   }
-
-  return { ...session, role: user.role, status: user.status }
 }
 
 /** Strict Origin/Referer check for state-mutating requests (POST/PUT/PATCH/DELETE). */
 export function checkOrigin(event: H3Event) {
-  const method = event.method
-  if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(method))
-    return
-
   const config = useRuntimeConfig(event)
-  const appUrl = normalizeAppUrl(config.appUrl)
-  const allowedOrigins = [appUrl]
+  const allowed = isAllowedOrigin(
+    event.method,
+    getHeader(event, 'origin'),
+    getHeader(event, 'referer'),
+    config.appUrl,
+    getHeader(event, 'host') || '',
+  )
 
-  // Allow localhost during local development even when NUXT_APP_URL points to production
-  const host = getHeader(event, 'host') || ''
-  if (host.startsWith('localhost:') || host.startsWith('127.0.0.1:') || host === 'localhost' || host === '127.0.0.1') {
-    allowedOrigins.push(`http://${host}`)
+  if (!allowed) {
+    throw createError({ statusCode: 403, message: 'Invalid origin' })
   }
-
-  const origin = getHeader(event, 'origin')
-  if (origin) {
-    if (!allowedOrigins.includes(origin)) {
-      throw createError({ statusCode: 403, message: 'Invalid origin' })
-    }
-    return
-  }
-
-  const referer = getHeader(event, 'referer')
-  if (referer) {
-    const allowed = allowedOrigins.some(o => referer === o || referer.startsWith(`${o}/`))
-    if (allowed)
-      return
-  }
-
-  throw createError({ statusCode: 403, message: 'Invalid origin' })
 }

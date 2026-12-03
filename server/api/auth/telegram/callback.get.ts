@@ -5,7 +5,7 @@
  *
  * 1. Verifies the `state` parameter matches the signed cookie (CSRF protection).
  * 2. Exchanges the `code` for tokens via a server-side POST to Telegram.
- * 3. Validates the `id_token` JWT using jose + Telegram's public JWKS:
+ * 3. Validates the `id_token` JWT using jose + Telegram's public JWKS via `verifyTelegramIdToken`:
  *    - Signature must be valid (RS256 by default)
  *    - `iss` must be `https://oauth.telegram.org`
  *    - `aud` must match our bot client ID (string)
@@ -16,38 +16,13 @@
  *
  * All helpers are auto-imported by Nitro from server/utils/*.ts
  */
-import type { JWTPayload } from 'jose'
-import { createRemoteJWKSet, jwtVerify } from 'jose'
-
-/** Claims we expect from Telegram's id_token */
-interface TelegramClaims extends JWTPayload {
-  id?: number | string // Present when the profile scope is granted
-  sub?: string // OIDC subject, present with the openid scope
-  name?: string // display name
-  preferred_username?: string // @username (may be absent)
-  picture?: string // profile photo URL
-}
+import type { TelegramClaims } from '../../../utils/telegramOidc'
+import { createRemoteJWKSet } from 'jose'
 
 /** Telegram's public JWKS endpoint – fetched and cached by jose */
 const TELEGRAM_JWKS = createRemoteJWKSet(
   new URL('https://oauth.telegram.org/.well-known/jwks.json'),
 )
-
-const TELEGRAM_ISSUER = 'https://oauth.telegram.org'
-
-/** Parse the numeric Telegram user id from `claims.id` (never from @username or sub). */
-function parseTelegramUserId(rawId: unknown): number | null {
-  if (typeof rawId === 'number' && Number.isSafeInteger(rawId) && rawId > 0) {
-    return rawId
-  }
-  if (typeof rawId === 'string' && /^\d+$/.test(rawId)) {
-    const parsed = Number(rawId)
-    if (Number.isSafeInteger(parsed) && parsed > 0) {
-      return parsed
-    }
-  }
-  return null
-}
 
 export default defineEventHandler(async (event) => {
   enforceRateLimit(event, 'tg-callback', 20, 10 * 60 * 1000)
@@ -118,24 +93,20 @@ export default defineEventHandler(async (event) => {
   }
 
   // ── 3. Validate the id_token ──────────────────────────────────────────────
-  // jose verifies signature, exp, iss, aud. Its key-aware defaults accept only
-  // algorithms supported by the fetched Telegram key and the deployed runtime.
   let claims: TelegramClaims
+  let telegramId: number
   try {
-    const { payload } = await jwtVerify<TelegramClaims>(idToken, TELEGRAM_JWKS, {
-      issuer: TELEGRAM_ISSUER,
-      audience: telegramClientId, // MUST be a string (Nitro destr coerces numeric env vars to numbers)
+    const verified = await verifyTelegramIdToken(idToken, TELEGRAM_JWKS, {
+      clientId: telegramClientId,
+      expectedNonce: oauthState.nonce,
     })
-    claims = payload
+    claims = verified.claims
+    telegramId = verified.telegramId
   }
   catch (err: unknown) {
-    // jose errors include a stable code (for example ERR_JWT_CLAIM_VALIDATION_FAILED)
-    // and a useful message. Log only that diagnostic; never log the token or claims.
     const error = err instanceof Error ? err as Error & { code?: string } : undefined
     let tokenHeader: { alg?: string, kid?: string, typ?: string } = {}
     try {
-      // Decode only the untrusted header for diagnostics; verification above is
-      // still required before any token claims are used.
       const header = JSON.parse(atob((idToken.split('.')[0] || '').replace(/-/g, '+').replace(/_/g, '/'))) as Record<string, unknown>
       tokenHeader = {
         alg: typeof header.alg === 'string' ? header.alg : undefined,
@@ -144,7 +115,7 @@ export default defineEventHandler(async (event) => {
       }
     }
     catch {
-      // Malformed headers are already reported by jose; don't include raw data.
+      // Malformed header already reported by jose
     }
     console.error('[telegram/callback] id_token validation failed', {
       name: error?.name ?? 'UnknownError',
@@ -153,20 +124,6 @@ export default defineEventHandler(async (event) => {
       tokenHeader,
     })
     throw createError({ statusCode: 401, message: 'ID token validation failed' })
-  }
-
-  // Verify nonce to prevent replay attacks
-  if (!claims.nonce || claims.nonce !== oauthState.nonce) {
-    console.error('[telegram/callback] nonce check failed', {
-      hasNonce: typeof claims.nonce === 'string',
-    })
-    throw createError({ statusCode: 401, message: 'Nonce mismatch – possible replay attack' })
-  }
-
-  // The user's identity is their numeric Telegram id – never use @username
-  const telegramId = parseTelegramUserId(claims.id)
-  if (!telegramId) {
-    throw createError({ statusCode: 401, message: 'Missing Telegram user id in token' })
   }
 
   // ── 4. Allowlist logic (app_users table) ──────────────────────────────────
@@ -245,9 +202,10 @@ export default defineEventHandler(async (event) => {
     role = newUser.role
     status = newUser.status
 
-    // Best-effort: notify admins about the new pending user
+    // Best-effort: notify admins with Approve / Reject inline buttons
     if (status === 'pending') {
       void notifyAdminsPending(telegramBotToken, supabase, {
+        userId,
         name: claims.name,
         username: claims.preferred_username,
         telegramId,
@@ -272,14 +230,13 @@ export default defineEventHandler(async (event) => {
 })
 
 /**
- * Best-effort Telegram bot notification to all approved admins.
- * Errors are intentionally swallowed so a bot misconfiguration never
- * blocks the login flow.
+ * Best-effort Telegram bot notification to all approved admins with inline
+ * Approve Student / Approve Admin / Reject buttons.
  */
 async function notifyAdminsPending(
   botToken: string | undefined,
   supabase: ReturnType<typeof createSupabaseAdmin>,
-  user: { name?: string, username?: string, telegramId: number },
+  user: { userId: string, name?: string, username?: string, telegramId: number },
 ) {
   if (!botToken)
     return
@@ -295,11 +252,11 @@ async function notifyAdminsPending(
 
   const name = user.name || user.username || `ID ${user.telegramId}`
   const text
-    = `🔔 *New login request*\n\n`
-      + `Name: *${name}*\n`
+    = `🔔 New login request\n\n`
+      + `Name: ${name}\n`
       + `Username: @${user.username || '—'}\n`
-      + `Telegram ID: \`${user.telegramId}\`\n\n`
-      + `Review at: /admin/approvals`
+      + `Telegram ID: ${user.telegramId}\n\n`
+      + `Choose an action below or open /admin/approvals.`
 
   await Promise.allSettled(
     admins.map(admin =>
@@ -309,7 +266,7 @@ async function notifyAdminsPending(
         body: JSON.stringify({
           chat_id: admin.telegram_id,
           text,
-          parse_mode: 'Markdown',
+          reply_markup: buildPendingApprovalKeyboard(user.userId),
         }),
       }),
     ),

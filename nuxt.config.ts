@@ -8,6 +8,7 @@ export default defineNuxtConfig({
     telegramClientId: '', // NUXT_TELEGRAM_CLIENT_ID
     telegramClientSecret: '', // NUXT_TELEGRAM_CLIENT_SECRET
     telegramBotToken: '', // NUXT_TELEGRAM_BOT_TOKEN
+    telegramWebhookSecret: '', // NUXT_TELEGRAM_WEBHOOK_SECRET
     sessionSecret: '', // NUXT_SESSION_SECRET
     appUrl: '', // NUXT_APP_URL
     initialAdminTelegramId: '', // NUXT_INITIAL_ADMIN_TELEGRAM_ID
