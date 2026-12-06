@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { StudentDetailDTO } from '#shared/types/domain'
+import type { ClassDTO, StudentDetailDTO } from '#shared/types/domain'
 import { toast } from 'vue-sonner'
 
 definePageMeta({
@@ -8,6 +8,7 @@ definePageMeta({
 
 const route = useRoute()
 const studentId = computed(() => String(route.params.id))
+const { formatPrice } = useFormatters()
 
 const { data, pending, error, refresh } = useInstantFetch<StudentDetailDTO>(
   () => `/api/students/${studentId.value}`,
@@ -16,8 +17,14 @@ const { data, pending, error, refresh } = useInstantFetch<StudentDetailDTO>(
     watch: [studentId],
   },
 )
+const { data: classes, refresh: refreshClasses } = useInstantFetch<ClassDTO[]>('/api/classes', {
+  key: 'admin-classes',
+})
 
-useLiveTopics(['students', 'payments'], () => refresh())
+useLiveTopics(['students', 'payments', 'classes'], () => {
+  void refresh()
+  void refreshClasses()
+})
 
 const showEdit = ref(false)
 const saving = ref(false)
@@ -31,7 +38,8 @@ function openEdit() {
   showEdit.value = true
 }
 
-async function saveEdit(payload: { fullName: string, contact: string | null }) {
+async function saveEdit(payload: { fullName: string, contact: string | null, classId: string | null }) {
+  markLocalMutation()
   saving.value = true
   try {
     await $fetch(`/api/students/${studentId.value}`, {
@@ -39,13 +47,15 @@ async function saveEdit(payload: { fullName: string, contact: string | null }) {
       body: {
         full_name: payload.fullName,
         contact: payload.contact,
+        class_id: payload.classId,
       },
     })
     showEdit.value = false
     invalidateFetchCache('admin-students')
     invalidateFetchCache('admin-summary')
     invalidateFetchCache('payments-')
-    notifyLiveChange(['students'])
+    invalidateFetchCache('admin-approvals')
+    notifyLiveChange(['students', 'payments'])
     toast.success('Student updated')
     await refresh()
   }
@@ -137,9 +147,14 @@ async function confirmDeleteStudent() {
           </Button>
         </template>
         <template #badge>
-          <Badge :variant="data.student.active ? 'default' : 'secondary'">
-            {{ data.student.active ? 'Active' : 'Inactive' }}
-          </Badge>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <Badge :variant="data.student.active ? 'default' : 'secondary'">
+              {{ data.student.active ? 'Active' : 'Inactive' }}
+            </Badge>
+            <Badge v-if="data.student.classInfo" variant="outline">
+              {{ data.student.classInfo.subject }} · {{ formatPrice(data.student.classInfo.price, data.student.classInfo.currency) }}
+            </Badge>
+          </div>
         </template>
         <template #description>
           {{ data.student.contact || 'No contact on file' }}
@@ -231,6 +246,7 @@ async function confirmDeleteStudent() {
     <StudentsStudentFormDialog
       v-model:open="showEdit"
       :student="data?.student"
+      :classes="classes ?? []"
       :saving="saving"
       @submit="saveEdit"
     />

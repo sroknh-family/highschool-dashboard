@@ -19,7 +19,7 @@ export async function getAdminSummary(supabase: SupabaseClient): Promise<AdminSu
   ])
 
   const unpaidAlerts = monthPayments.items
-    .filter(item => item.status === 'unpaid' || item.status === 'partial')
+    .filter(item => (item.status === 'unpaid' || item.status === 'partial') && item.remaining > 0)
     .sort((a, b) => {
       if (a.status !== b.status)
         return a.status === 'unpaid' ? -1 : 1
@@ -29,6 +29,8 @@ export async function getAdminSummary(supabase: SupabaseClient): Promise<AdminSu
       studentId: item.studentId,
       fullName: item.fullName,
       contact: item.contact,
+      classInfo: item.classInfo,
+      currency: item.currency,
       amount: item.amount,
       paidAmount: item.paidAmount,
       remaining: item.remaining,

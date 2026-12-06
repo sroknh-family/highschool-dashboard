@@ -27,3 +27,8 @@ alter table public.documents
   add column if not exists class_id uuid references public.classes(id) on delete set null;
 
 create index if not exists documents_class_id_idx on public.documents(class_id);
+
+alter table public.students
+  add column if not exists class_id uuid references public.classes(id) on delete set null;
+
+create index if not exists students_class_id_idx on public.students(class_id);

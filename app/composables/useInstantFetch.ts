@@ -25,10 +25,16 @@ function getPrefetchTargets(path: string): Array<{ key: string, url: string }> {
     case '/admin/classes':
       return [{ key: 'admin-classes', url: '/api/classes' }]
     case '/admin/students':
-      return [{ key: 'admin-students', url: '/api/students' }]
+      return [
+        { key: 'admin-students', url: '/api/students' },
+        { key: 'admin-classes', url: '/api/classes' },
+      ]
     case '/admin/payments': {
       const month = new Date().toISOString().slice(0, 7)
-      return [{ key: `payments-${month}`, url: `/api/payments?month=${month}` }]
+      return [
+        { key: `payments-${month}`, url: `/api/payments?month=${month}` },
+        { key: 'admin-classes', url: '/api/classes' },
+      ]
     }
     case '/admin/documents':
       return [
@@ -41,7 +47,10 @@ function getPrefetchTargets(path: string): Array<{ key: string, url: string }> {
         { key: 'admin-schedule', url: '/api/schedule' },
       ]
     case '/admin/approvals':
-      return [{ key: 'admin-approvals', url: '/api/approvals' }]
+      return [
+        { key: 'admin-approvals', url: '/api/approvals' },
+        { key: 'admin-classes', url: '/api/classes' },
+      ]
     default:
       return []
   }

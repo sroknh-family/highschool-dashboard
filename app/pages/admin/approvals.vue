@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ApprovalsResponseDTO, AppUserDTO } from '#shared/types/domain'
+import type { ApprovalsResponseDTO, AppUserDTO, ClassDTO } from '#shared/types/domain'
 import { toast } from 'vue-sonner'
 
 definePageMeta({
@@ -10,8 +10,14 @@ const { formatDateTime } = useFormatters()
 const { data, pending, error, refresh } = useInstantFetch<ApprovalsResponseDTO>('/api/approvals', {
   key: 'admin-approvals',
 })
+const { data: classes, refresh: refreshClasses } = useInstantFetch<ClassDTO[]>('/api/classes', {
+  key: 'admin-classes',
+})
 
-useLiveTopics(['approvals', 'students'], () => refresh())
+useLiveTopics(['approvals', 'students', 'classes'], () => {
+  void refresh()
+  void refreshClasses()
+})
 const busyId = ref<string | null>(null)
 
 const mobileCodeDialogOpen = ref(false)
@@ -191,7 +197,7 @@ function openFillAndApprove(user: AppUserDTO) {
   fillApproveUser.value = user
 }
 
-async function submitFillAndApprove(payload: { userId: string, fullName: string, contact: string | null }) {
+async function submitFillAndApprove(payload: { userId: string, fullName: string, contact: string | null, classId: string | null }) {
   markLocalMutation()
   fillSaving.value = true
   try {
@@ -203,6 +209,7 @@ async function submitFillAndApprove(payload: { userId: string, fullName: string,
         createStudent: {
           full_name: payload.fullName,
           contact: payload.contact,
+          class_id: payload.classId,
         },
       },
     })
@@ -212,7 +219,7 @@ async function submitFillAndApprove(payload: { userId: string, fullName: string,
     invalidateFetchCache('admin-summary')
     invalidateFetchCache('admin-students')
     invalidateFetchCache('payments-')
-    notifyLiveChange(['approvals', 'students'])
+    notifyLiveChange(['approvals', 'students', 'payments'])
     await refresh()
   }
   catch (err: any) {
@@ -296,7 +303,7 @@ async function submitFillAndApprove(payload: { userId: string, fullName: string,
                       :key="st.id"
                       :value="st.id"
                     >
-                      {{ st.full_name }}
+                      {{ st.classInfo ? `${st.full_name} (${st.classInfo.subject})` : st.full_name }}
                     </SelectItem>
                   </SelectContent>
                 </Select>
@@ -397,7 +404,7 @@ async function submitFillAndApprove(payload: { userId: string, fullName: string,
                       :key="st.id"
                       :value="st.id"
                     >
-                      {{ st.full_name }}
+                      {{ st.classInfo ? `${st.full_name} (${st.classInfo.subject})` : st.full_name }}
                     </SelectItem>
                   </SelectContent>
                 </Select>
@@ -522,7 +529,7 @@ async function submitFillAndApprove(payload: { userId: string, fullName: string,
                       :key="st.id"
                       :value="st.id"
                     >
-                      {{ st.full_name }}
+                      {{ st.classInfo ? `${st.full_name} (${st.classInfo.subject})` : st.full_name }}
                     </SelectItem>
                   </SelectContent>
                 </Select>
@@ -640,7 +647,7 @@ async function submitFillAndApprove(payload: { userId: string, fullName: string,
                       :key="st.id"
                       :value="st.id"
                     >
-                      {{ st.full_name }}
+                      {{ st.classInfo ? `${st.full_name} (${st.classInfo.subject})` : st.full_name }}
                     </SelectItem>
                   </SelectContent>
                 </Select>
@@ -713,6 +720,7 @@ async function submitFillAndApprove(payload: { userId: string, fullName: string,
 
     <ApprovalsFillApproveDialog
       :user="fillApproveUser"
+      :classes="classes ?? []"
       :saving="fillSaving"
       @close="fillApproveUser = null"
       @submit="submitFillAndApprove"

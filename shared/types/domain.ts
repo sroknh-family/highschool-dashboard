@@ -24,6 +24,8 @@ export interface StudentDTO {
   contact: string | null
   active: boolean
   app_user_id: string | null
+  class_id: string | null
+  classInfo: ClassSummaryDTO | null
   created_at: string
   linkedUser: LinkedUserSummary | null
 }
@@ -47,6 +49,9 @@ export interface PaymentItemDTO {
   studentId: string
   fullName: string
   contact: string | null
+  classId: string | null
+  classInfo: ClassSummaryDTO | null
+  hasLinkedUser: boolean
   amount: number
   paidAmount: number
   remaining: number
@@ -134,6 +139,8 @@ export interface StudentLinkOptionDTO {
   full_name: string
   active: boolean
   app_user_id: string | null
+  class_id: string | null
+  classInfo: ClassSummaryDTO | null
 }
 
 export interface ApprovalsResponseDTO {
@@ -146,6 +153,8 @@ export interface PaymentAlertItemDTO {
   studentId: string
   fullName: string
   contact: string | null
+  classInfo: ClassSummaryDTO | null
+  currency: string
   amount: number
   paidAmount: number
   remaining: number

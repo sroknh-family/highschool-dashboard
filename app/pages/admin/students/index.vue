@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import type { StudentDTO } from '#shared/types/domain'
+import type { ClassDTO, StudentDTO } from '#shared/types/domain'
 import { toast } from 'vue-sonner'
 
 definePageMeta({
   middleware: 'auth',
 })
 
+const { formatPrice } = useFormatters()
 const search = ref('')
 const showAddDialog = ref(false)
 const editingStudent = ref<StudentDTO | null>(null)
@@ -18,8 +19,14 @@ const deleting = ref(false)
 const { data: students, pending, error, refresh } = useInstantFetch<StudentDTO[]>('/api/students', {
   key: 'admin-students',
 })
+const { data: classes, refresh: refreshClasses } = useInstantFetch<ClassDTO[]>('/api/classes', {
+  key: 'admin-classes',
+})
 
-useLiveTopics(['students', 'approvals'], () => refresh())
+useLiveTopics(['students', 'approvals', 'classes'], () => {
+  void refresh()
+  void refreshClasses()
+})
 
 const filteredStudents = computed(() => {
   const list = students.value ?? []
@@ -29,11 +36,13 @@ const filteredStudents = computed(() => {
   return list.filter(s =>
     s.full_name.toLowerCase().includes(q)
     || (s.contact || '').toLowerCase().includes(q)
-    || (s.linkedUser?.username || '').toLowerCase().includes(q),
+    || (s.linkedUser?.username || '').toLowerCase().includes(q)
+    || (s.classInfo?.subject || '').toLowerCase().includes(q),
   )
 })
 
-async function addStudent(payload: { fullName: string, contact: string | null }) {
+async function addStudent(payload: { fullName: string, contact: string | null, classId: string | null }) {
+  markLocalMutation()
   saving.value = true
   try {
     await $fetch('/api/students', {
@@ -41,13 +50,15 @@ async function addStudent(payload: { fullName: string, contact: string | null })
       body: {
         full_name: payload.fullName,
         contact: payload.contact,
+        class_id: payload.classId,
       },
     })
     showAddDialog.value = false
+    invalidateFetchCache('admin-students')
     invalidateFetchCache('admin-summary')
     invalidateFetchCache('payments-')
     invalidateFetchCache('admin-approvals')
-    notifyLiveChange(['students'])
+    notifyLiveChange(['students', 'payments'])
     toast.success('Student added')
     await refresh()
   }
@@ -63,9 +74,10 @@ function openEdit(student: StudentDTO) {
   editingStudent.value = student
 }
 
-async function saveEdit(payload: { fullName: string, contact: string | null }) {
+async function saveEdit(payload: { fullName: string, contact: string | null, classId: string | null }) {
   if (!editingStudent.value)
     return
+  markLocalMutation()
   saving.value = true
   try {
     await $fetch(`/api/students/${editingStudent.value.id}`, {
@@ -73,12 +85,15 @@ async function saveEdit(payload: { fullName: string, contact: string | null }) {
       body: {
         full_name: payload.fullName,
         contact: payload.contact,
+        class_id: payload.classId,
       },
     })
+    invalidateFetchCache('admin-students')
     invalidateFetchCache(`student-${editingStudent.value.id}`)
     invalidateFetchCache('admin-summary')
     invalidateFetchCache('payments-')
-    notifyLiveChange(['students'])
+    invalidateFetchCache('admin-approvals')
+    notifyLiveChange(['students', 'payments'])
     editingStudent.value = null
     toast.success('Student updated')
     await refresh()
@@ -209,6 +224,11 @@ async function confirmDeleteStudent() {
                     · {{ student.linkedUser.username ? `@${student.linkedUser.username}` : student.linkedUser.name || 'Linked' }}
                   </template>
                 </p>
+                <div v-if="student.classInfo" class="mt-1">
+                  <Badge variant="outline" class="text-[11px] font-normal">
+                    {{ student.classInfo.subject }} · {{ formatPrice(student.classInfo.price, student.classInfo.currency) }}
+                  </Badge>
+                </div>
               </div>
               <Badge :variant="student.active ? 'default' : 'secondary'" class="shrink-0">
                 {{ student.active ? 'Active' : 'Inactive' }}
@@ -248,6 +268,7 @@ async function confirmDeleteStudent() {
           <TableHeader>
             <TableRow>
               <TableHead>Name</TableHead>
+              <TableHead>Class</TableHead>
               <TableHead>Contact</TableHead>
               <TableHead>Telegram</TableHead>
               <TableHead>Status</TableHead>
@@ -256,7 +277,7 @@ async function confirmDeleteStudent() {
               </TableHead>
             </TableRow>
           </TableHeader>
-          <MotionTableSkeleton v-if="pending && !students" :columns="5" :rows="4" />
+          <MotionTableSkeleton v-if="pending && !students" :columns="6" :rows="4" />
           <TransitionGroup
             v-else
             tag="tbody"
@@ -269,6 +290,12 @@ async function confirmDeleteStudent() {
                 <NuxtLink :to="`/admin/students/${student.id}`" class="hover:underline">
                   {{ student.full_name }}
                 </NuxtLink>
+              </TableCell>
+              <TableCell>
+                <Badge v-if="student.classInfo" variant="outline" class="font-normal">
+                  {{ student.classInfo.subject }} · {{ formatPrice(student.classInfo.price, student.classInfo.currency) }}
+                </Badge>
+                <span v-else class="text-muted-foreground">—</span>
               </TableCell>
               <TableCell class="text-muted-foreground">
                 {{ student.contact || '—' }}
@@ -306,7 +333,7 @@ async function confirmDeleteStudent() {
               </TableCell>
             </TableRow>
             <TableRow v-if="filteredStudents.length === 0" key="empty-students-desktop">
-              <TableCell colspan="5">
+              <TableCell colspan="6">
                 <MotionEmptyState
                   illustration="empty-students"
                   :description="search ? 'No students match your search.' : 'No students yet. Click Add Student to create one.'"
@@ -320,6 +347,7 @@ async function confirmDeleteStudent() {
 
     <StudentsStudentFormDialog
       v-model:open="showAddDialog"
+      :classes="classes ?? []"
       :saving="saving"
       @submit="addStudent"
     />
@@ -327,6 +355,7 @@ async function confirmDeleteStudent() {
     <StudentsStudentFormDialog
       :open="Boolean(editingStudent)"
       :student="editingStudent"
+      :classes="classes ?? []"
       :saving="saving"
       @update:open="val => { if (!val) editingStudent = null }"
       @submit="saveEdit"

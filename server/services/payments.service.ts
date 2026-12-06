@@ -3,6 +3,7 @@ import type { PaymentsMonthDTO, PaymentStatus } from '#shared/types/domain'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { resolvePaymentState } from '#shared/schemas/payments'
 import { createError } from 'h3'
+import { isMissingClassesSchemaError, listClassSummariesMap } from './classes.service'
 
 function isMissingColumnError(err: { code?: string, message?: string } | null): boolean {
   if (!err)
@@ -22,20 +23,46 @@ export async function getPaymentsByMonth(
 ): Promise<PaymentsMonthDTO> {
   const period = `${month}-01`
 
-  const [studentsRes, primaryPaymentsRes] = await Promise.all([
+  const [primaryStudentsRes, primaryPaymentsRes, classMap] = await Promise.all([
     supabase
       .from('students')
-      .select('id, full_name, contact, active')
+      .select('id, full_name, contact, active, app_user_id, class_id')
       .eq('active', true)
       .order('full_name', { ascending: true }),
     supabase
       .from('payments')
       .select('id, student_id, amount, paid_amount, currency, status, paid_at, note')
       .eq('period', period),
+    listClassSummariesMap(supabase),
   ])
 
-  if (studentsRes.error)
-    throw createError({ statusCode: 500, message: studentsRes.error.message })
+  let rawStudents: Array<{
+    id: string
+    full_name: string
+    contact: string | null
+    active: boolean
+    app_user_id: string | null
+    class_id?: string | null
+  }>
+
+  if (isMissingClassesSchemaError(primaryStudentsRes.error)) {
+    const fallbackStudentsRes = await supabase
+      .from('students')
+      .select('id, full_name, contact, active, app_user_id')
+      .eq('active', true)
+      .order('full_name', { ascending: true })
+
+    if (fallbackStudentsRes.error)
+      throw createError({ statusCode: 500, message: fallbackStudentsRes.error.message })
+
+    rawStudents = fallbackStudentsRes.data ?? []
+  }
+  else {
+    if (primaryStudentsRes.error)
+      throw createError({ statusCode: 500, message: primaryStudentsRes.error.message })
+
+    rawStudents = primaryStudentsRes.data ?? []
+  }
 
   let rawPayments: Array<{
     id: string
@@ -74,10 +101,14 @@ export async function getPaymentsByMonth(
   let partialCount = 0
   let unpaidCount = 0
 
-  const items = (studentsRes.data ?? []).map((student) => {
+  const items = rawStudents.map((student) => {
     const existing = byStudent.get(student.id)
-    const rawAmount = existing ? Number(existing.amount) : 80
-    const amount = Number.isFinite(rawAmount) ? rawAmount : 80
+    const classId = student.class_id ?? null
+    const classInfo = classId ? (classMap.get(classId) ?? null) : null
+    const defaultAmount = classInfo ? classInfo.price : 0
+    const rawAmount = existing ? Number(existing.amount) : defaultAmount
+    const amount = Number.isFinite(rawAmount) ? rawAmount : defaultAmount
+    const currency = existing?.currency || classInfo?.currency || 'USD'
 
     const rawPaid
       = existing && existing.paid_amount !== undefined && existing.paid_amount !== null
@@ -109,10 +140,13 @@ export async function getPaymentsByMonth(
       studentId: student.id,
       fullName: student.full_name,
       contact: student.contact ?? null,
+      classId,
+      classInfo,
+      hasLinkedUser: Boolean(student.app_user_id),
       amount: derived.amount,
       paidAmount: derived.paidAmount,
       remaining: derived.remaining,
-      currency: existing?.currency || 'USD',
+      currency,
       status: derived.status,
       paidAt: existing?.paid_at ?? null,
       note: existing?.note ?? '',

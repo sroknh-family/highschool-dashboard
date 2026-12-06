@@ -1,27 +1,65 @@
 import type { PatchApprovalInput } from '#shared/schemas/approvals'
-import type { ApprovalsResponseDTO } from '#shared/types/domain'
+import type { ApprovalsResponseDTO, StudentLinkOptionDTO } from '#shared/types/domain'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { createError } from 'h3'
+import { isMissingClassesSchemaError, listClassSummariesMap } from './classes.service'
+
+const CLASS_MIGRATION_HINT = 'Assigning a class requires running supabase/migrations/0004_classes.sql in Supabase SQL Editor first.'
 
 export async function listApprovals(
   supabase: SupabaseClient,
   currentUserId: string,
 ): Promise<ApprovalsResponseDTO> {
-  const [usersRes, studentsRes] = await Promise.all([
+  const [usersRes, primaryStudentsRes, classMap] = await Promise.all([
     supabase
       .from('app_users')
       .select('id, telegram_id, name, username, photo_url, role, status, created_at, last_login_at, approved_at')
       .order('created_at', { ascending: false }),
     supabase
       .from('students')
-      .select('id, full_name, active, app_user_id')
+      .select('id, full_name, active, app_user_id, class_id')
       .order('full_name', { ascending: true }),
+    listClassSummariesMap(supabase),
   ])
 
   if (usersRes.error)
     throw createError({ statusCode: 500, message: usersRes.error.message })
-  if (studentsRes.error)
-    throw createError({ statusCode: 500, message: studentsRes.error.message })
+
+  let rawStudents: Array<{
+    id: string
+    full_name: string
+    active: boolean
+    app_user_id: string | null
+    class_id?: string | null
+  }>
+
+  if (isMissingClassesSchemaError(primaryStudentsRes.error)) {
+    const fallbackStudentsRes = await supabase
+      .from('students')
+      .select('id, full_name, active, app_user_id')
+      .order('full_name', { ascending: true })
+
+    if (fallbackStudentsRes.error)
+      throw createError({ statusCode: 500, message: fallbackStudentsRes.error.message })
+    rawStudents = fallbackStudentsRes.data ?? []
+  }
+  else {
+    if (primaryStudentsRes.error)
+      throw createError({ statusCode: 500, message: primaryStudentsRes.error.message })
+    rawStudents = primaryStudentsRes.data ?? []
+  }
+
+  const students: StudentLinkOptionDTO[] = rawStudents.map((s) => {
+    const classId = s.class_id ?? null
+    return {
+      id: s.id,
+      full_name: s.full_name,
+      active: s.active,
+      app_user_id: s.app_user_id,
+      class_id: classId,
+      classInfo: classId ? (classMap.get(classId) ?? null) : null,
+    }
+  })
 
   const statusOrder: Record<string, number> = { pending: 0, approved: 1, rejected: 2 }
   const users = [...(usersRes.data ?? [])].sort((a, b) => {
@@ -34,7 +72,7 @@ export async function listApprovals(
   return {
     currentUserId,
     users,
-    students: studentsRes.data ?? [],
+    students,
   }
 }
 
@@ -125,14 +163,40 @@ export async function updateApproval(
         contact: input.createStudent.contact || null,
         active: true,
         app_user_id: targetUserId,
+        class_id: input.createStudent.class_id ?? null,
       })
-      .select('id, full_name, contact, active, app_user_id')
+      .select('id, full_name, contact, active, app_user_id, class_id')
       .single()
 
-    if (insertError)
-      throw createError({ statusCode: 500, message: insertError.message })
+    if (isMissingClassesSchemaError(insertError)) {
+      if (input.createStudent.class_id)
+        throw createError({ statusCode: 400, message: CLASS_MIGRATION_HINT })
 
-    createdStudent = insertedStudent
+      const fallbackInsert = await supabase
+        .from('students')
+        .insert({
+          full_name: input.createStudent.full_name,
+          contact: input.createStudent.contact || null,
+          active: true,
+          app_user_id: targetUserId,
+        })
+        .select('id, full_name, contact, active, app_user_id')
+        .single()
+
+      if (fallbackInsert.error)
+        throw createError({ statusCode: 500, message: fallbackInsert.error.message })
+
+      createdStudent = {
+        ...fallbackInsert.data,
+        class_id: null,
+      }
+    }
+    else {
+      if (insertError)
+        throw createError({ statusCode: 500, message: insertError.message })
+
+      createdStudent = insertedStudent
+    }
   }
   else if (input.studentId !== undefined && input.studentId !== null) {
     const { data: linked, error: linkError } = await supabase

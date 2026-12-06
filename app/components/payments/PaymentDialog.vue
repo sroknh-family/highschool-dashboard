@@ -13,7 +13,8 @@ const emit = defineEmits<{
   saved: []
 }>()
 
-const feeAmount = ref(80)
+const { formatPrice } = useFormatters()
+const feeAmount = ref(0)
 const paidAmount = ref(0)
 const addAmount = ref<number | undefined>(undefined)
 const note = ref('')
@@ -76,6 +77,9 @@ async function handleSave() {
       <DialogHeader>
         <DialogTitle>Record Payment — {{ item?.fullName }}</DialogTitle>
         <DialogDescription>
+          <template v-if="item?.classInfo">
+            Class: {{ item.classInfo.subject }} ({{ formatPrice(item.classInfo.price, item.classInfo.currency) }}) ·
+          </template>
           Month: {{ month }} · Enter a partial or full payment amount.
         </DialogDescription>
       </DialogHeader>
@@ -83,11 +87,11 @@ async function handleSave() {
       <form class="space-y-4" @submit.prevent="handleSave">
         <div class="grid grid-cols-2 gap-3">
           <div class="space-y-1.5">
-            <Label for="pay-fee">Monthly Fee (USD)</Label>
+            <Label for="pay-fee">Monthly Fee ({{ item?.currency || 'USD' }})</Label>
             <Input id="pay-fee" v-model.number="feeAmount" type="number" min="0" step="0.01" required />
           </div>
           <div class="space-y-1.5">
-            <Label for="pay-paid">Paid So Far (USD)</Label>
+            <Label for="pay-paid">Paid So Far ({{ item?.currency || 'USD' }})</Label>
             <Input id="pay-paid" v-model.number="paidAmount" type="number" min="0" step="0.01" required />
           </div>
         </div>
@@ -111,10 +115,10 @@ async function handleSave() {
           </div>
           <div class="flex flex-wrap gap-2 pt-1">
             <Button type="button" variant="outline" size="sm" @click="paidAmount = feeAmount">
-              Set Full (${{ feeAmount }})
+              Set Full ({{ formatPrice(feeAmount, item?.currency) }})
             </Button>
             <Button type="button" variant="outline" size="sm" @click="paidAmount = 0">
-              Reset to $0
+              Reset to {{ formatPrice(0, item?.currency) }}
             </Button>
           </div>
         </div>

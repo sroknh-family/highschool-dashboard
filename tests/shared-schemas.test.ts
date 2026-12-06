@@ -4,15 +4,21 @@ import { createClassSchema, updateClassSchema } from '#shared/schemas/classes'
 import { updateDocumentSchema } from '#shared/schemas/documents'
 import { resolvePaymentState, upsertPaymentSchema } from '#shared/schemas/payments'
 import { createScheduleSchema } from '#shared/schemas/schedule'
-import { createStudentSchema } from '#shared/schemas/students'
+import { createStudentSchema, updateStudentSchema } from '#shared/schemas/students'
 import { describe, expect, it } from 'vitest'
 
 const VALID_UUID = '11111111-2222-3333-4444-555555555555'
 
 describe('shared Zod validation schemas', () => {
-  it('validates students input', () => {
-    expect(createStudentSchema.safeParse({ full_name: 'Alice Nguyen', contact: '555-0101' }).success).toBe(true)
+  it('validates students input and optional class_id', () => {
+    expect(createStudentSchema.safeParse({ full_name: 'Alice Nguyen', contact: '555-0101', class_id: VALID_UUID }).success).toBe(true)
+    expect(createStudentSchema.safeParse({ full_name: 'Alice Nguyen', class_id: null }).success).toBe(true)
+    expect(createStudentSchema.safeParse({ full_name: 'Alice Nguyen', class_id: 'bad-id' }).success).toBe(false)
     expect(createStudentSchema.safeParse({ full_name: '   ' }).success).toBe(false)
+
+    expect(updateStudentSchema.safeParse({ class_id: VALID_UUID }).success).toBe(true)
+    expect(updateStudentSchema.safeParse({ class_id: null }).success).toBe(true)
+    expect(updateStudentSchema.safeParse({ class_id: 'bad-id' }).success).toBe(false)
   })
 
   it('validates payments input and resolves partial, paid, and unpaid states', () => {
@@ -124,5 +130,33 @@ describe('shared Zod validation schemas', () => {
       role: 'student',
       studentId: null,
     }).success).toBe(true)
+
+    expect(patchApprovalSchema.safeParse({
+      status: 'approved',
+      role: 'student',
+      createStudent: {
+        full_name: 'Ah joy',
+        contact: '092828882',
+        class_id: VALID_UUID,
+      },
+    }).success).toBe(true)
+
+    expect(patchApprovalSchema.safeParse({
+      status: 'approved',
+      role: 'student',
+      createStudent: {
+        full_name: 'Ah joy',
+        class_id: null,
+      },
+    }).success).toBe(true)
+
+    expect(patchApprovalSchema.safeParse({
+      status: 'approved',
+      role: 'student',
+      createStudent: {
+        full_name: 'Ah joy',
+        class_id: 'bad-id',
+      },
+    }).success).toBe(false)
   })
 })

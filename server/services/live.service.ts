@@ -97,15 +97,27 @@ async function fetchApprovalsRevision(supabase: SupabaseClient): Promise<string>
 }
 
 async function fetchStudentsRevision(supabase: SupabaseClient): Promise<string> {
-  const { data, error } = await supabase
+  const primary = await supabase
     .from('students')
-    .select('id, full_name, contact, active, app_user_id')
+    .select('id, full_name, contact, active, app_user_id, class_id')
     .order('id', { ascending: true })
 
-  if (error)
-    throw createError({ statusCode: 500, message: error.message })
+  if (isMissingSchemaError(primary.error)) {
+    const fallback = await supabase
+      .from('students')
+      .select('id, full_name, contact, active, app_user_id')
+      .order('id', { ascending: true })
 
-  return computeRevisionHash(data ?? [])
+    if (fallback.error)
+      throw createError({ statusCode: 500, message: fallback.error.message })
+
+    return computeRevisionHash(fallback.data ?? [])
+  }
+
+  if (primary.error)
+    throw createError({ statusCode: 500, message: primary.error.message })
+
+  return computeRevisionHash(primary.data ?? [])
 }
 
 async function fetchPaymentsRevision(supabase: SupabaseClient): Promise<string> {

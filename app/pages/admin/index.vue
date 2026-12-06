@@ -5,7 +5,7 @@ definePageMeta({
   middleware: 'auth',
 })
 
-const { formatDate } = useFormatters()
+const { formatDate, formatPrice } = useFormatters()
 const { data: summary, pending, error, refresh } = useInstantFetch<AdminSummaryDTO>('/api/admin/summary', {
   key: 'admin-summary',
 })
@@ -139,14 +139,19 @@ useLiveTopics(['payments', 'students', 'approvals', 'announcements'], () => refr
                 :key="alert.studentId"
                 class="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm"
               >
-                <div>
+                <div class="flex flex-wrap items-center gap-2">
                   <span class="font-medium">{{ alert.fullName }}</span>
-                  <span v-if="alert.contact" class="ml-2 text-xs text-muted-foreground">{{ alert.contact }}</span>
+                  <Badge v-if="alert.classInfo" variant="outline" class="text-[11px] font-normal">
+                    {{ alert.classInfo.subject }}
+                  </Badge>
+                  <span v-if="alert.contact" class="text-xs text-muted-foreground">{{ alert.contact }}</span>
                 </div>
                 <div class="flex items-center gap-3">
-                  <span class="text-xs text-muted-foreground tabular-nums">Paid ${{ alert.paidAmount }} / ${{ alert.amount }}</span>
+                  <span class="text-xs text-muted-foreground tabular-nums">
+                    Paid {{ formatPrice(alert.paidAmount, alert.currency) }} / {{ formatPrice(alert.amount, alert.currency) }}
+                  </span>
                   <Badge :variant="alert.status === 'partial' ? 'secondary' : 'destructive'" class="capitalize tabular-nums">
-                    {{ alert.status }} · ${{ alert.remaining }} left
+                    {{ alert.status }} · {{ formatPrice(alert.remaining, alert.currency) }} left
                   </Badge>
                 </div>
               </div>

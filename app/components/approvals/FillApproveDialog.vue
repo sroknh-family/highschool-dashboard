@@ -1,26 +1,33 @@
 <script setup lang="ts">
-import type { AppUserDTO } from '#shared/types/domain'
+import type { AppUserDTO, ClassDTO } from '#shared/types/domain'
 
 const props = withDefaults(defineProps<{
   user: AppUserDTO | null
+  classes?: ClassDTO[]
   saving?: boolean
 }>(), {
+  classes: () => [],
   saving: false,
 })
 
 const emit = defineEmits<{
   close: []
-  submit: [payload: { userId: string, fullName: string, contact: string | null }]
+  submit: [payload: { userId: string, fullName: string, contact: string | null, classId: string | null }]
 }>()
 
+const { formatPrice } = useFormatters()
 const fullName = ref('')
 const contact = ref('')
+const classId = ref('__none__')
+
+const activeClasses = computed(() => (props.classes ?? []).filter(c => c.active))
 
 watch(() => props.user, (u) => {
   if (!u)
     return
   fullName.value = u.name || (u.username ? `@${u.username}` : '')
   contact.value = u.username ? `@${u.username}` : ''
+  classId.value = '__none__'
 })
 
 function handleSubmit() {
@@ -30,6 +37,7 @@ function handleSubmit() {
     userId: props.user.id,
     fullName: fullName.value.trim(),
     contact: contact.value.trim() || null,
+    classId: classId.value === '__none__' ? null : classId.value,
   })
 }
 </script>
@@ -51,6 +59,29 @@ function handleSubmit() {
         <div class="space-y-2">
           <Label for="fill-student-contact">Contact (optional)</Label>
           <Input id="fill-student-contact" v-model="contact" placeholder="Phone number or @username" />
+        </div>
+        <div class="space-y-2">
+          <Label for="fill-student-class">Class (sets monthly fee)</Label>
+          <Select v-model="classId">
+            <SelectTrigger id="fill-student-class" class="w-full">
+              <SelectValue placeholder="No class (assign later)" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__none__">
+                No class (assign later)
+              </SelectItem>
+              <SelectItem
+                v-for="cls in activeClasses"
+                :key="cls.id"
+                :value="cls.id"
+              >
+                {{ cls.subject }} · {{ formatPrice(cls.price, cls.currency) }} ({{ cls.schedule_time }})
+              </SelectItem>
+            </SelectContent>
+          </Select>
+          <p v-if="activeClasses.length === 0" class="text-xs text-muted-foreground">
+            No classes yet — create a class in Classes to set monthly fees automatically.
+          </p>
         </div>
         <DialogFooter>
           <Button type="button" variant="outline" class="pressable" @click="$emit('close')">
