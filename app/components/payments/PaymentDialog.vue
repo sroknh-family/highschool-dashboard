@@ -13,7 +13,7 @@ const emit = defineEmits<{
   saved: []
 }>()
 
-const { formatPrice } = useFormatters()
+const { formatPrice, formatClassLabel } = useFormatters()
 const feeAmount = ref(0)
 const paidAmount = ref(0)
 const addAmount = ref<number | undefined>(undefined)
@@ -78,7 +78,7 @@ async function handleSave() {
         <DialogTitle>Record Payment — {{ item?.fullName }}</DialogTitle>
         <DialogDescription>
           <template v-if="item?.classInfo">
-            Class: {{ item.classInfo.subject }} ({{ formatPrice(item.classInfo.price, item.classInfo.currency) }}) ·
+            Class: {{ formatClassLabel(item.classInfo) }} ({{ formatPrice(item.classInfo.price, item.classInfo.currency) }}) ·
           </template>
           Month: {{ month }} · Enter a partial or full payment amount.
         </DialogDescription>

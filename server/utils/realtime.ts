@@ -1,0 +1,224 @@
+import type { LiveTopic, UserRole, UserStatus, WsServerMessage } from '#shared/types/domain'
+import type { H3Event } from 'h3'
+
+export const REALTIME_CHANNEL = 'class-manager-sync'
+export const REALTIME_EVENT = 'topics_changed'
+
+const STUDENT_SAFE_TOPICS: ReadonlySet<LiveTopic> = new Set([
+  'announcements',
+  'documents',
+  'schedule',
+  'classes',
+])
+
+export interface RealtimeBroadcastPayload {
+  id: string
+  topics: LiveTopic[]
+  targetUserId?: string | null
+  ts: number
+}
+
+export interface WsPeerLike {
+  id: string
+  send: (data: string) => unknown
+  close?: (code?: number, reason?: string) => unknown
+}
+
+export interface LocalPeerEntry {
+  peer: WsPeerLike
+  userId: string
+  role: UserRole
+  status: UserStatus
+  seenIds: Set<string>
+}
+
+const localPeers = new Map<string, LocalPeerEntry>()
+
+export function parseCookieValue(cookieHeader: string | null | undefined, name: string): string | null {
+  if (!cookieHeader || !name)
+    return null
+
+  const parts = cookieHeader.split(';')
+  for (const part of parts) {
+    const idx = part.indexOf('=')
+    if (idx === -1)
+      continue
+    const key = part.slice(0, idx).trim()
+    if (key !== name)
+      continue
+    const rawVal = part.slice(idx + 1).trim()
+    if (!rawVal)
+      return null
+    try {
+      return decodeURIComponent(rawVal)
+    }
+    catch {
+      return rawVal
+    }
+  }
+  return null
+}
+
+export function filterTopicsForUser(
+  topics: LiveTopic[],
+  role: UserRole,
+  status: UserStatus,
+): LiveTopic[] {
+  if (status !== 'approved')
+    return []
+
+  const unique = [...new Set(topics)]
+  if (role === 'admin')
+    return unique
+
+  if (role === 'student')
+    return unique.filter(topic => STUDENT_SAFE_TOPICS.has(topic))
+
+  return []
+}
+
+export function extractBroadcastFromPhoenixFrame(raw: string): RealtimeBroadcastPayload | null {
+  try {
+    const parsed = JSON.parse(raw) as {
+      event?: string
+      payload?: {
+        event?: string
+        payload?: Partial<RealtimeBroadcastPayload>
+      }
+    }
+    if (parsed?.event !== 'broadcast' || parsed?.payload?.event !== REALTIME_EVENT)
+      return null
+
+    const inner = parsed.payload?.payload
+    if (!inner || !Array.isArray(inner.topics))
+      return null
+
+    return {
+      id: typeof inner.id === 'string' && inner.id ? inner.id : '',
+      topics: inner.topics as LiveTopic[],
+      targetUserId: typeof inner.targetUserId === 'string' ? inner.targetUserId : null,
+      ts: typeof inner.ts === 'number' && Number.isFinite(inner.ts) ? inner.ts : Date.now(),
+    }
+  }
+  catch {
+    return null
+  }
+}
+
+export function registerLocalPeer(
+  peer: WsPeerLike,
+  meta: { userId: string, role: UserRole, status: UserStatus },
+): LocalPeerEntry {
+  const entry: LocalPeerEntry = {
+    peer,
+    userId: meta.userId,
+    role: meta.role,
+    status: meta.status,
+    seenIds: new Set<string>(),
+  }
+  localPeers.set(peer.id, entry)
+  return entry
+}
+
+export function unregisterLocalPeer(peerId: string) {
+  localPeers.delete(peerId)
+}
+
+export function deliverEventToPeer(entry: LocalPeerEntry, payload: RealtimeBroadcastPayload) {
+  if (payload.id) {
+    if (entry.seenIds.has(payload.id))
+      return
+    entry.seenIds.add(payload.id)
+    if (entry.seenIds.size > 100) {
+      const oldest = entry.seenIds.values().next().value
+      if (oldest)
+        entry.seenIds.delete(oldest)
+    }
+  }
+
+  const filtered = filterTopicsForUser(payload.topics, entry.role, entry.status)
+  let msg: WsServerMessage | null = null
+
+  if (payload.targetUserId && payload.targetUserId === entry.userId) {
+    msg = { type: 'auth_changed', topics: filtered, ts: payload.ts }
+  }
+  else if (filtered.length > 0) {
+    msg = { type: 'topics', topics: filtered, ts: payload.ts }
+  }
+
+  if (!msg)
+    return
+
+  try {
+    entry.peer.send(JSON.stringify(msg))
+  }
+  catch {
+    localPeers.delete(entry.peer.id)
+  }
+}
+
+function fanOutToLocalPeers(payload: RealtimeBroadcastPayload) {
+  for (const entry of localPeers.values()) {
+    deliverEventToPeer(entry, payload)
+  }
+}
+
+/**
+ * Push real-time topic updates to local WebSocket peers immediately and
+ * broadcast via Supabase Realtime REST so all Cloudflare Workers isolates update.
+ */
+export function publishRealtimeTopics(
+  event: H3Event,
+  topics: LiveTopic[],
+  opts: { targetUserId?: string | null } = {},
+) {
+  const uniqueTopics = [...new Set(topics)]
+  if (uniqueTopics.length === 0 && !opts.targetUserId)
+    return
+
+  const payload: RealtimeBroadcastPayload = {
+    id: crypto.randomUUID(),
+    topics: uniqueTopics,
+    targetUserId: opts.targetUserId ?? null,
+    ts: Date.now(),
+  }
+
+  fanOutToLocalPeers(payload)
+
+  let supabaseUrl = ''
+  let serviceKey = ''
+  try {
+    const config = useRuntimeConfig(event)
+    supabaseUrl = String(config.supabaseUrl || '').trim()
+    serviceKey = String(config.supabaseServiceRoleKey || '').trim()
+  }
+  catch {
+    return
+  }
+
+  if (!supabaseUrl || !serviceKey)
+    return
+
+  const broadcastPromise = fetch(`${supabaseUrl.replace(/\/+$/, '')}/realtime/v1/api/broadcast`, {
+    method: 'POST',
+    headers: {
+      'apikey': serviceKey,
+      'Authorization': `Bearer ${serviceKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      messages: [
+        {
+          topic: REALTIME_CHANNEL,
+          event: REALTIME_EVENT,
+          payload,
+        },
+      ],
+    }),
+  }).catch(() => {})
+
+  const maybeWaitUntil = (event as unknown as { waitUntil?: (p: Promise<unknown>) => void }).waitUntil
+  if (typeof maybeWaitUntil === 'function') {
+    maybeWaitUntil.call(event, broadcastPromise)
+  }
+}

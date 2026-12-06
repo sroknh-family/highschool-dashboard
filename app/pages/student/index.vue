@@ -1,25 +1,32 @@
 <script setup lang="ts">
 import type { AnnouncementDTO, ClassDTO, DocumentDTO, ScheduleSlotDTO } from '#shared/types/domain'
-import { DOCUMENT_CATEGORIES, WEEKDAYS_SHORT } from '#shared/constants/content'
+import { CLASS_GRADES, CLASS_SUBJECTS, DOCUMENT_CATEGORIES, normalizeClassSubject, WEEKDAYS_SHORT } from '#shared/constants/content'
 
 definePageMeta({
   layout: 'student',
   middleware: 'auth',
 })
 
-const { formatBytes, formatDate, formatTime, formatPrice, documentFileIcon, documentCategoryLabel, announcementCategoryLabel } = useFormatters()
+const { formatBytes, formatDate, formatTime, formatPrice, formatClassLabel, documentFileIcon, documentCategoryLabel, announcementCategoryLabel } = useFormatters()
 
-const { data: announcements, pending: loadingAnn } = useInstantFetch<AnnouncementDTO[]>('/api/announcements', {
+const { data: announcements, pending: loadingAnn, refresh: refreshAnnouncements } = useInstantFetch<AnnouncementDTO[]>('/api/announcements', {
   key: 'student-announcements',
 })
-const { data: documents, pending: loadingDocs } = useInstantFetch<DocumentDTO[]>('/api/documents', {
+const { data: documents, pending: loadingDocs, refresh: refreshDocuments } = useInstantFetch<DocumentDTO[]>('/api/documents', {
   key: 'student-documents',
 })
-const { data: schedule } = useInstantFetch<ScheduleSlotDTO[]>('/api/schedule', {
+const { data: schedule, refresh: refreshSchedule } = useInstantFetch<ScheduleSlotDTO[]>('/api/schedule', {
   key: 'student-schedule',
 })
-const { data: classes } = useInstantFetch<ClassDTO[]>('/api/classes', {
+const { data: classes, refresh: refreshClasses } = useInstantFetch<ClassDTO[]>('/api/classes', {
   key: 'student-classes',
+})
+
+useLiveTopics(['announcements', 'documents', 'schedule', 'classes'], () => {
+  void refreshAnnouncements()
+  void refreshDocuments()
+  void refreshSchedule()
+  void refreshClasses()
 })
 
 const latestAnnouncement = computed(() => announcements.value?.[0] ?? null)
@@ -28,7 +35,30 @@ const showAllAnnouncements = ref(false)
 
 const docSearch = ref('')
 const docCategory = ref('all')
+const selectedSubject = ref<'all' | 'Chemistry' | 'Mathematic'>('all')
+const selectedGrade = ref<string>('all')
 const selectedClass = ref('all')
+
+const subjectOptions: ReadonlyArray<{ value: 'all' | 'Chemistry' | 'Mathematic', label: string }> = [
+  { value: 'all', label: 'All Subjects' },
+  ...CLASS_SUBJECTS,
+]
+
+const availableGrades = computed(() => {
+  const existing = new Set((classes.value ?? []).map(c => c.grade).filter((g): g is string => Boolean(g)))
+  return CLASS_GRADES.filter(g => existing.has(g.value))
+})
+
+const filteredClasses = computed(() => {
+  return (classes.value ?? []).filter((cls) => {
+    if (selectedSubject.value !== 'all' && normalizeClassSubject(cls.subject) !== selectedSubject.value)
+      return false
+    if (selectedGrade.value !== 'all' && cls.grade !== selectedGrade.value)
+      return false
+    return true
+  })
+})
+
 const docCategoryOptions = computed(() => [
   { value: 'all', label: 'All' },
   ...DOCUMENT_CATEGORIES.map(c => ({ value: c.value, label: c.label })),
@@ -40,11 +70,15 @@ const filteredDocuments = computed(() => {
   return list.filter((doc) => {
     const matchesCat = docCategory.value === 'all' || doc.category === docCategory.value
     const matchesClass = selectedClass.value === 'all' || doc.class_id === selectedClass.value
+    const matchesSubject = selectedSubject.value === 'all'
+      || normalizeClassSubject(doc.classInfo?.subject) === selectedSubject.value
+    const matchesGrade = selectedGrade.value === 'all' || doc.classInfo?.grade === selectedGrade.value
     const matchesQuery = !q
       || doc.title.toLowerCase().includes(q)
       || (doc.description || '').toLowerCase().includes(q)
       || (doc.classInfo?.subject || '').toLowerCase().includes(q)
-    return matchesCat && matchesClass && matchesQuery
+      || (doc.classInfo?.grade || '').toLowerCase().includes(q)
+    return matchesCat && matchesClass && matchesSubject && matchesGrade && matchesQuery
   })
 })
 
@@ -139,23 +173,41 @@ function toggleClassFilter(classId: string) {
     </MotionReveal>
 
     <MotionReveal v-if="(classes?.length ?? 0) > 0" as="section" :delay="100" class="space-y-3">
-      <div class="flex items-center justify-between gap-2">
+      <div class="flex flex-wrap items-center justify-between gap-2">
         <h2 class="text-sm font-semibold tracking-wide text-muted-foreground uppercase">
           Classes
         </h2>
         <Button
-          v-if="selectedClass !== 'all'"
+          v-if="selectedClass !== 'all' || selectedSubject !== 'all' || selectedGrade !== 'all'"
           variant="ghost"
           size="sm"
           class="pressable h-7 px-2 text-xs"
-          @click="selectedClass = 'all'"
+          @click="selectedClass = 'all'; selectedSubject = 'all'; selectedGrade = 'all'"
         >
           Show All Classes
         </Button>
       </div>
+
+      <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <MotionFilterPills v-model="selectedSubject" :options="subjectOptions" button-class="min-h-9" />
+        <Select v-if="availableGrades.length > 0" v-model="selectedGrade">
+          <SelectTrigger class="sm:w-40">
+            <SelectValue placeholder="All Grades" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">
+              All Grades
+            </SelectItem>
+            <SelectItem v-for="g in availableGrades" :key="g.value" :value="g.value">
+              {{ g.label }}
+            </SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+
       <div class="grid gap-3 sm:grid-cols-2">
         <button
-          v-for="cls in classes"
+          v-for="cls in filteredClasses"
           :key="cls.id"
           type="button"
           class="text-left"
@@ -167,9 +219,14 @@ function toggleClassFilter(classId: string) {
           >
             <CardContent class="space-y-2 p-4">
               <div class="flex items-start justify-between gap-2">
-                <p class="font-semibold leading-snug">
-                  {{ cls.subject }}
-                </p>
+                <div class="min-w-0 space-y-1">
+                  <p class="font-semibold leading-snug">
+                    {{ cls.subject }}
+                  </p>
+                  <Badge v-if="cls.grade" variant="outline" class="text-[11px]">
+                    {{ cls.grade }}
+                  </Badge>
+                </div>
                 <Badge variant="secondary" class="shrink-0 tabular-nums">
                   {{ formatPrice(cls.price, cls.currency) }}
                 </Badge>
@@ -224,7 +281,7 @@ function toggleClassFilter(classId: string) {
                     {{ doc.title }}
                   </p>
                   <Badge v-if="doc.classInfo" variant="outline" class="text-xs">
-                    {{ doc.classInfo.subject }}
+                    {{ formatClassLabel(doc.classInfo) }}
                   </Badge>
                   <Badge variant="secondary" class="text-xs">
                     {{ documentCategoryLabel(doc.category) }}
@@ -271,7 +328,7 @@ function toggleClassFilter(classId: string) {
         v-else
         illustration="empty-docs"
         card
-        :description="docSearch || docCategory !== 'all' || selectedClass !== 'all' ? 'No documents match your filter.' : 'No class documents have been uploaded yet.'"
+        :description="docSearch || docCategory !== 'all' || selectedClass !== 'all' || selectedSubject !== 'all' || selectedGrade !== 'all' ? 'No documents match your filter.' : 'No class documents have been uploaded yet.'"
       />
     </MotionReveal>
   </div>

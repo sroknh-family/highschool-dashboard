@@ -8,7 +8,7 @@ definePageMeta({
 
 const route = useRoute()
 const router = useRouter()
-const { formatPrice } = useFormatters()
+const { formatPrice, formatClassLabel } = useFormatters()
 
 const selectedMonth = ref(new Date().toISOString().slice(0, 7))
 const activeTab = ref<'all' | 'alerts'>(route.query.tab === 'alerts' ? 'alerts' : 'all')
@@ -93,6 +93,7 @@ const filteredItems = computed(() => {
       && !item.fullName.toLowerCase().includes(q)
       && !(item.note || '').toLowerCase().includes(q)
       && !(item.classInfo?.subject || '').toLowerCase().includes(q)
+      && !(item.classInfo?.grade || '').toLowerCase().includes(q)
     ) {
       return false
     }
@@ -493,7 +494,7 @@ async function confirmRemoveStudent() {
                     :key="cls.id"
                     :value="cls.id"
                   >
-                    {{ cls.subject }}
+                    {{ formatClassLabel(cls) }}
                   </SelectItem>
                   <SelectItem value="none">
                     No Class
@@ -578,7 +579,7 @@ async function confirmRemoveStudent() {
                       :class="item.classInfo ? 'border-border text-foreground' : 'border-dashed border-muted-foreground/40 text-muted-foreground'"
                       @click="openAssignClass(item)"
                     >
-                      <span>{{ item.classInfo ? item.classInfo.subject : 'Set class' }}</span>
+                      <span>{{ item.classInfo ? formatClassLabel(item.classInfo) : 'Set class' }}</span>
                     </button>
                   </TableCell>
                   <TableCell class="tabular-nums">
@@ -746,7 +747,7 @@ async function confirmRemoveStudent() {
                       <TableCell class="font-medium">
                         <div>{{ item.fullName }}</div>
                         <Badge v-if="item.classInfo" variant="outline" class="mt-1 text-[11px] font-normal">
-                          {{ item.classInfo.subject }}
+                          {{ formatClassLabel(item.classInfo) }}
                         </Badge>
                       </TableCell>
                       <TableCell class="text-muted-foreground">
@@ -837,7 +838,7 @@ async function confirmRemoveStudent() {
                   :key="cls.id"
                   :value="cls.id"
                 >
-                  {{ cls.subject }} · {{ formatPrice(cls.price, cls.currency) }} ({{ cls.schedule_time }})
+                  {{ formatClassLabel(cls) }} · {{ formatPrice(cls.price, cls.currency) }} ({{ cls.schedule_time }})
                 </SelectItem>
               </SelectContent>
             </Select>

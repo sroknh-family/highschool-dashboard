@@ -5,5 +5,7 @@ export default defineEventHandler(async (event) => {
   checkOrigin(event)
   await requireUser(event, { roles: ['admin'] })
   const body = await parseBody(event, createScheduleSchema)
-  return createScheduleSlot(createSupabaseAdmin(event), body)
+  const res = await createScheduleSlot(createSupabaseAdmin(event), body)
+  publishRealtimeTopics(event, ['schedule'])
+  return res
 })

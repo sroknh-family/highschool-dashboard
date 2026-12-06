@@ -43,7 +43,7 @@ export default defineEventHandler(async (event) => {
     classId = parsedClass.data
   }
 
-  return uploadDocument(createSupabaseAdmin(event), {
+  const res = await uploadDocument(createSupabaseAdmin(event), {
     filename: filePart.filename,
     reportedMime: filePart.type || '',
     data: new Uint8Array(filePart.data),
@@ -53,4 +53,6 @@ export default defineEventHandler(async (event) => {
     classId,
     uploadedBy: user.userId,
   })
+  publishRealtimeTopics(event, ['documents', 'classes'])
+  return res
 })

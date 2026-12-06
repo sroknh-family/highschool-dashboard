@@ -17,7 +17,7 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{ uploaded: [] }>()
 const open = defineModel<boolean>('open', { default: false })
-const { formatBytes } = useFormatters()
+const { formatBytes, formatClassLabel } = useFormatters()
 
 const title = ref('')
 const description = ref('')
@@ -181,7 +181,7 @@ async function handleSubmit() {
                   General (All Students)
                 </SelectItem>
                 <SelectItem v-for="cls in classes" :key="cls.id" :value="cls.id">
-                  {{ cls.subject }} · {{ cls.teacher_name }}
+                  {{ formatClassLabel(cls) }} · {{ cls.teacher_name }}
                 </SelectItem>
               </SelectContent>
             </Select>

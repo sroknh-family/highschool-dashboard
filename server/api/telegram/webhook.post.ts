@@ -154,6 +154,8 @@ export default defineEventHandler(async (event) => {
     return { ok: true }
   }
 
+  publishRealtimeTopics(event, ['approvals', 'students', 'payments'], { targetUserId: targetUser.id })
+
   const decisionLabel
     = parsed.action === 'approve_student'
       ? 'Approved as Student'

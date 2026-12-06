@@ -5,7 +5,7 @@ definePageMeta({
   middleware: 'auth',
 })
 
-const { formatDate, formatPrice } = useFormatters()
+const { formatDate, formatPrice, formatClassLabel } = useFormatters()
 const { data: summary, pending, error, refresh } = useInstantFetch<AdminSummaryDTO>('/api/admin/summary', {
   key: 'admin-summary',
 })
@@ -142,7 +142,7 @@ useLiveTopics(['payments', 'students', 'approvals', 'announcements'], () => refr
                 <div class="flex flex-wrap items-center gap-2">
                   <span class="font-medium">{{ alert.fullName }}</span>
                   <Badge v-if="alert.classInfo" variant="outline" class="text-[11px] font-normal">
-                    {{ alert.classInfo.subject }}
+                    {{ formatClassLabel(alert.classInfo) }}
                   </Badge>
                   <span v-if="alert.contact" class="text-xs text-muted-foreground">{{ alert.contact }}</span>
                 </div>

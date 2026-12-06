@@ -8,6 +8,7 @@
 create table if not exists public.classes (
   id            uuid primary key default gen_random_uuid(),
   subject       text not null,
+  grade         text,
   teacher_name  text not null,
   schedule_time text not null,
   price         numeric(10, 2) not null default 0 check (price >= 0),

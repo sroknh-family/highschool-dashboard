@@ -21,7 +21,7 @@ defineEmits<{
   editClass: [item: PaymentItemDTO]
 }>()
 
-const { formatPrice } = useFormatters()
+const { formatPrice, formatClassLabel } = useFormatters()
 
 function statusBadgeVariant(status: PaymentStatus): 'default' | 'secondary' | 'destructive' {
   if (status === 'paid')
@@ -60,7 +60,7 @@ const barTone = computed(() => {
             >
               <Icon name="i-lucide-book-open" class="size-3 shrink-0" />
               <span>
-                {{ item.classInfo ? `${item.classInfo.subject} · ${formatPrice(item.classInfo.price, item.classInfo.currency)}` : 'Set class' }}
+                {{ item.classInfo ? `${formatClassLabel(item.classInfo)} · ${formatPrice(item.classInfo.price, item.classInfo.currency)}` : 'Set class' }}
               </span>
             </button>
           </div>

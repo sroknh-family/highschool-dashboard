@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { ClassDTO } from '#shared/types/domain'
+import { CLASS_GRADES, CLASS_SUBJECTS, normalizeClassSubject } from '#shared/constants/content'
 
 const props = withDefaults(defineProps<{
   open: boolean
@@ -14,6 +15,7 @@ const emit = defineEmits<{
   'update:open': [value: boolean]
   'submit': [payload: {
     subject: string
+    grade: string | null
     teacher_name: string
     schedule_time: string
     price: number
@@ -23,7 +25,8 @@ const emit = defineEmits<{
   }]
 }>()
 
-const subject = ref('')
+const subject = ref<string>('Chemistry')
+const grade = ref<string>('Grade 12')
 const teacherName = ref('')
 const scheduleTime = ref('')
 const price = ref<string>('80')
@@ -34,7 +37,16 @@ const active = ref(true)
 watch([() => props.open, () => props.classItem], ([isOpen, item]) => {
   if (!isOpen)
     return
-  subject.value = item?.subject ?? ''
+  if (item) {
+    const normalized = normalizeClassSubject(item.subject)
+    const isKnown = CLASS_SUBJECTS.some(s => s.value === normalized)
+    subject.value = isKnown ? normalized : 'Chemistry'
+    grade.value = item.grade ?? '__none__'
+  }
+  else {
+    subject.value = 'Chemistry'
+    grade.value = 'Grade 12'
+  }
   teacherName.value = item?.teacher_name ?? ''
   scheduleTime.value = item?.schedule_time ?? ''
   price.value = item ? String(item.price) : '80'
@@ -51,7 +63,8 @@ function handleSubmit() {
 
   const numericPrice = Number(price.value)
   emit('submit', {
-    subject: subject.value.trim(),
+    subject: subject.value,
+    grade: grade.value === '__none__' ? null : grade.value,
     teacher_name: teacherName.value.trim(),
     schedule_time: scheduleTime.value.trim(),
     price: Number.isFinite(numericPrice) && numericPrice >= 0 ? numericPrice : 0,
@@ -68,20 +81,49 @@ function handleSubmit() {
       <DialogHeader>
         <DialogTitle>{{ isEditing ? 'Edit Class' : 'Create Class' }}</DialogTitle>
         <DialogDescription>
-          {{ isEditing ? 'Update class subject, teacher, time, or monthly price.' : 'Set subject, teacher name, class time, and tuition price so documents can be organized by class.' }}
+          {{ isEditing ? 'Update class subject, grade, teacher, time, or monthly price.' : 'Choose a subject and grade, then set teacher name, class time, and tuition price.' }}
         </DialogDescription>
       </DialogHeader>
 
       <form class="space-y-4" @submit.prevent="handleSubmit">
         <div class="grid gap-4 sm:grid-cols-2">
-          <div class="space-y-2 sm:col-span-2">
+          <div class="space-y-2">
             <Label for="class-subject">Subject</Label>
-            <Input
-              id="class-subject"
-              v-model="subject"
-              placeholder="e.g. HTML & CSS, Mathematics Grade 10"
-              required
-            />
+            <Select v-model="subject">
+              <SelectTrigger id="class-subject" class="w-full">
+                <SelectValue placeholder="Select subject" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem
+                  v-for="sub in CLASS_SUBJECTS"
+                  :key="sub.value"
+                  :value="sub.value"
+                >
+                  {{ sub.label }}
+                </SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div class="space-y-2">
+            <Label for="class-grade">Grade</Label>
+            <Select v-model="grade">
+              <SelectTrigger id="class-grade" class="w-full">
+                <SelectValue placeholder="Select grade" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__none__">
+                  No grade
+                </SelectItem>
+                <SelectItem
+                  v-for="g in CLASS_GRADES"
+                  :key="g.value"
+                  :value="g.value"
+                >
+                  {{ g.label }}
+                </SelectItem>
+              </SelectContent>
+            </Select>
           </div>
 
           <div class="space-y-2">
@@ -89,7 +131,7 @@ function handleSubmit() {
             <Input
               id="class-teacher"
               v-model="teacherName"
-              placeholder="e.g. Teacher Sros"
+              placeholder="e.g. Chan Vesna"
               required
             />
           </div>
@@ -99,7 +141,7 @@ function handleSubmit() {
             <Input
               id="class-time"
               v-model="scheduleTime"
-              placeholder="e.g. Mon & Wed 18:00–19:30"
+              placeholder="e.g. Mon–Fri 4–5pm"
               required
             />
           </div>

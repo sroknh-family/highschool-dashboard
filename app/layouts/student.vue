@@ -1,8 +1,27 @@
 <script setup lang="ts">
 /**
- * student layout – minimal header with real logout.
+ * student layout – minimal header with real logout and background auth sync.
  */
-const { logout } = useAuth()
+const { user, refresh, logout } = useAuth()
+
+useLiveAuthChanged(async () => {
+  await refresh()
+  if (!user.value) {
+    await navigateTo('/login')
+    return
+  }
+  if (user.value.status === 'rejected') {
+    await navigateTo('/403')
+    return
+  }
+  if (user.value.status === 'pending') {
+    await navigateTo('/pending')
+    return
+  }
+  if (user.value.role === 'admin') {
+    await navigateTo('/admin')
+  }
+})
 </script>
 
 <template>

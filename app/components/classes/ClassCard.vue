@@ -25,9 +25,14 @@ const { formatPrice } = useFormatters()
           <CardTitle class="truncate text-lg leading-snug">
             {{ item.subject }}
           </CardTitle>
-          <Badge :variant="item.active ? 'default' : 'secondary'">
-            {{ item.active ? 'Active' : 'Archived' }}
-          </Badge>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <Badge v-if="item.grade" variant="outline">
+              {{ item.grade }}
+            </Badge>
+            <Badge :variant="item.active ? 'default' : 'secondary'">
+              {{ item.active ? 'Active' : 'Archived' }}
+            </Badge>
+          </div>
         </div>
         <span class="shrink-0 rounded-full bg-primary/10 px-3 py-1 text-sm font-bold text-primary tabular-nums">
           {{ formatPrice(item.price, item.currency) }}

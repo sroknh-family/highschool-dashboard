@@ -8,7 +8,7 @@ definePageMeta({
 })
 
 const route = useRoute()
-const { formatBytes, formatDate, formatPrice, documentFileIcon, documentCategoryLabel } = useFormatters()
+const { formatBytes, formatDate, formatPrice, formatClassLabel, documentFileIcon, documentCategoryLabel } = useFormatters()
 
 const search = ref('')
 const selectedCategory = ref('all')
@@ -40,7 +40,7 @@ const classFilterOptions = computed(() => {
   const list = classes.value ?? []
   const opts = [{ value: 'all', label: 'All Classes' }]
   for (const cls of list) {
-    opts.push({ value: cls.id, label: cls.subject })
+    opts.push({ value: cls.id, label: formatClassLabel(cls) })
   }
   if (list.length > 0) {
     opts.push({ value: 'unassigned', label: 'General (No Class)' })
@@ -66,6 +66,7 @@ const filteredDocuments = computed(() => {
       || doc.title.toLowerCase().includes(q)
       || (doc.description || '').toLowerCase().includes(q)
       || (doc.classInfo?.subject || '').toLowerCase().includes(q)
+      || (doc.classInfo?.grade || '').toLowerCase().includes(q)
       || (doc.classInfo?.teacher_name || '').toLowerCase().includes(q)
     return matchesCat && matchesClass && matchesQuery
   })
@@ -173,7 +174,7 @@ function handleDocumentsChanged() {
               </div>
               <div class="flex flex-wrap justify-end gap-1">
                 <Badge v-if="doc.classInfo" variant="outline" class="shrink-0">
-                  {{ doc.classInfo.subject }}
+                  {{ formatClassLabel(doc.classInfo) }}
                 </Badge>
                 <Badge variant="secondary" class="shrink-0">
                   {{ documentCategoryLabel(doc.category) }}
@@ -257,7 +258,7 @@ function handleDocumentsChanged() {
               <TableCell>
                 <div v-if="doc.classInfo" class="space-y-0.5">
                   <Badge variant="outline">
-                    {{ doc.classInfo.subject }}
+                    {{ formatClassLabel(doc.classInfo) }}
                   </Badge>
                   <p class="text-xs text-muted-foreground">
                     {{ doc.classInfo.teacher_name }} · {{ doc.classInfo.schedule_time }}

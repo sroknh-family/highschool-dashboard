@@ -247,6 +247,7 @@ export default defineEventHandler(async (event) => {
   }
 
   // ── 5. Handle rejected accounts ───────────────────────────────────────────
+  publishRealtimeTopics(event, ['approvals'])
   if (status === 'rejected') {
     return sendRedirect(event, '/403', 302)
   }

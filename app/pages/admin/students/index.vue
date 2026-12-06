@@ -6,7 +6,7 @@ definePageMeta({
   middleware: 'auth',
 })
 
-const { formatPrice } = useFormatters()
+const { formatPrice, formatClassLabel } = useFormatters()
 const search = ref('')
 const showAddDialog = ref(false)
 const editingStudent = ref<StudentDTO | null>(null)
@@ -37,7 +37,8 @@ const filteredStudents = computed(() => {
     s.full_name.toLowerCase().includes(q)
     || (s.contact || '').toLowerCase().includes(q)
     || (s.linkedUser?.username || '').toLowerCase().includes(q)
-    || (s.classInfo?.subject || '').toLowerCase().includes(q),
+    || (s.classInfo?.subject || '').toLowerCase().includes(q)
+    || (s.classInfo?.grade || '').toLowerCase().includes(q),
   )
 })
 
@@ -226,7 +227,7 @@ async function confirmDeleteStudent() {
                 </p>
                 <div v-if="student.classInfo" class="mt-1">
                   <Badge variant="outline" class="text-[11px] font-normal">
-                    {{ student.classInfo.subject }} · {{ formatPrice(student.classInfo.price, student.classInfo.currency) }}
+                    {{ formatClassLabel(student.classInfo) }} · {{ formatPrice(student.classInfo.price, student.classInfo.currency) }}
                   </Badge>
                 </div>
               </div>
@@ -293,7 +294,7 @@ async function confirmDeleteStudent() {
               </TableCell>
               <TableCell>
                 <Badge v-if="student.classInfo" variant="outline" class="font-normal">
-                  {{ student.classInfo.subject }} · {{ formatPrice(student.classInfo.price, student.classInfo.currency) }}
+                  {{ formatClassLabel(student.classInfo) }} · {{ formatPrice(student.classInfo.price, student.classInfo.currency) }}
                 </Badge>
                 <span v-else class="text-muted-foreground">—</span>
               </TableCell>

@@ -15,6 +15,8 @@ definePageMeta({
 const { user, refresh, logout } = useAuth()
 const checking = ref(false)
 
+useLiveAuthChanged(() => checkStatus(true))
+
 async function checkStatus(silent = false) {
   if (checking.value)
     return
@@ -49,7 +51,7 @@ async function checkStatus(silent = false) {
             Waiting for approval
           </CardTitle>
           <CardDescription>
-            Your Telegram account has been registered and is waiting for your teacher to approve access. Once your teacher approves your account, tap Check Approval Status to enter.
+            Your Telegram account has been registered and is waiting for your teacher to approve access. This page opens automatically once approved, or tap Check Approval Status.
           </CardDescription>
         </CardHeader>
         <CardFooter class="flex flex-wrap justify-center gap-3">

@@ -11,6 +11,12 @@ export interface LivePulseDTO {
   serverTime: string
 }
 
+export type WsServerMessage
+  = | { type: 'ready', role: UserRole, status: UserStatus, serverTime: string }
+    | { type: 'topics', topics: LiveTopic[], ts: number }
+    | { type: 'auth_changed', topics?: LiveTopic[], ts: number }
+    | { type: 'pong', ts: number }
+
 export interface LinkedUserSummary {
   id: string
   name: string | null
@@ -76,6 +82,7 @@ export interface PaymentsMonthDTO {
 export interface ClassSummaryDTO {
   id: string
   subject: string
+  grade: string | null
   teacher_name: string
   schedule_time: string
   price: number

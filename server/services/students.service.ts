@@ -336,9 +336,11 @@ export async function deleteStudent(
     throw createError({ statusCode: 500, message: stuDelError.message })
   }
 
+  let deletedUserId: string | null = null
   if (opts.deleteLinkedUser && existing.app_user_id && existing.app_user_id !== opts.currentUserId) {
     await deleteAppUser(supabase, opts.currentUserId || '', existing.app_user_id, { deleteLinkedStudent: false })
+    deletedUserId = existing.app_user_id
   }
 
-  return { ok: true, deletedId: studentId }
+  return { ok: true, deletedId: studentId, deletedUserId }
 }

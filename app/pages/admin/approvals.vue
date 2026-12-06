@@ -6,7 +6,7 @@ definePageMeta({
   middleware: 'auth',
 })
 
-const { formatDateTime } = useFormatters()
+const { formatDateTime, formatClassLabel } = useFormatters()
 const { data, pending, error, refresh } = useInstantFetch<ApprovalsResponseDTO>('/api/approvals', {
   key: 'admin-approvals',
 })
@@ -303,7 +303,7 @@ async function submitFillAndApprove(payload: { userId: string, fullName: string,
                       :key="st.id"
                       :value="st.id"
                     >
-                      {{ st.classInfo ? `${st.full_name} (${st.classInfo.subject})` : st.full_name }}
+                      {{ st.classInfo ? `${st.full_name} (${formatClassLabel(st.classInfo)})` : st.full_name }}
                     </SelectItem>
                   </SelectContent>
                 </Select>
@@ -404,7 +404,7 @@ async function submitFillAndApprove(payload: { userId: string, fullName: string,
                       :key="st.id"
                       :value="st.id"
                     >
-                      {{ st.classInfo ? `${st.full_name} (${st.classInfo.subject})` : st.full_name }}
+                      {{ st.classInfo ? `${st.full_name} (${formatClassLabel(st.classInfo)})` : st.full_name }}
                     </SelectItem>
                   </SelectContent>
                 </Select>
@@ -529,7 +529,7 @@ async function submitFillAndApprove(payload: { userId: string, fullName: string,
                       :key="st.id"
                       :value="st.id"
                     >
-                      {{ st.classInfo ? `${st.full_name} (${st.classInfo.subject})` : st.full_name }}
+                      {{ st.classInfo ? `${st.full_name} (${formatClassLabel(st.classInfo)})` : st.full_name }}
                     </SelectItem>
                   </SelectContent>
                 </Select>
@@ -647,7 +647,7 @@ async function submitFillAndApprove(payload: { userId: string, fullName: string,
                       :key="st.id"
                       :value="st.id"
                     >
-                      {{ st.classInfo ? `${st.full_name} (${st.classInfo.subject})` : st.full_name }}
+                      {{ st.classInfo ? `${st.full_name} (${formatClassLabel(st.classInfo)})` : st.full_name }}
                     </SelectItem>
                   </SelectContent>
                 </Select>

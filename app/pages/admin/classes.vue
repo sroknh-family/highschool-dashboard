@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { ClassDTO } from '#shared/types/domain'
+import { CLASS_GRADES, CLASS_SUBJECTS, normalizeClassSubject } from '#shared/constants/content'
 import { toast } from 'vue-sonner'
 
 definePageMeta({
@@ -13,6 +14,12 @@ const { data: classes, pending, error, refresh } = useInstantFetch<ClassDTO[]>('
 useLiveTopics(['classes', 'documents'], () => refresh())
 
 const search = ref('')
+const subjectFilter = ref<'all' | 'Chemistry' | 'Mathematic'>('all')
+const subjectOptions: ReadonlyArray<{ value: 'all' | 'Chemistry' | 'Mathematic', label: string }> = [
+  { value: 'all', label: 'All Subjects' },
+  ...CLASS_SUBJECTS,
+]
+const gradeFilter = ref<string>('all')
 const statusFilter = ref<'all' | 'active' | 'archived'>('all')
 const statusOptions: ReadonlyArray<{ value: 'all' | 'active' | 'archived', label: string }> = [
   { value: 'all', label: 'All' },
@@ -29,6 +36,10 @@ const totalClasses = computed(() => classes.value?.length ?? 0)
 const activeClassesCount = computed(() => (classes.value ?? []).filter(c => c.active).length)
 const assignedDocsCount = computed(() => (classes.value ?? []).reduce((sum, c) => sum + c.documentCount, 0))
 
+const hasActiveFilter = computed(() =>
+  Boolean(search.value.trim()) || subjectFilter.value !== 'all' || gradeFilter.value !== 'all' || statusFilter.value !== 'all',
+)
+
 const filteredClasses = computed(() => {
   const list = classes.value ?? []
   const q = search.value.trim().toLowerCase()
@@ -37,8 +48,15 @@ const filteredClasses = computed(() => {
       return false
     if (statusFilter.value === 'archived' && c.active)
       return false
+    if (subjectFilter.value !== 'all' && normalizeClassSubject(c.subject) !== subjectFilter.value)
+      return false
+    if (gradeFilter.value === 'none' && c.grade)
+      return false
+    if (gradeFilter.value !== 'all' && gradeFilter.value !== 'none' && c.grade !== gradeFilter.value)
+      return false
     if (q) {
       const matches = c.subject.toLowerCase().includes(q)
+        || (c.grade || '').toLowerCase().includes(q)
         || c.teacher_name.toLowerCase().includes(q)
         || c.schedule_time.toLowerCase().includes(q)
         || (c.description || '').toLowerCase().includes(q)
@@ -63,11 +81,16 @@ function syncCachesAfterClassChange() {
   invalidateFetchCache('student-classes')
   invalidateFetchCache('admin-documents')
   invalidateFetchCache('student-documents')
-  notifyLiveChange(['classes', 'documents'])
+  invalidateFetchCache('admin-students')
+  invalidateFetchCache('payments-')
+  invalidateFetchCache('admin-summary')
+  invalidateFetchCache('admin-approvals')
+  notifyLiveChange(['classes', 'documents', 'students', 'payments'])
 }
 
 async function handleSaveClass(payload: {
   subject: string
+  grade: string | null
   teacher_name: string
   schedule_time: string
   price: number
@@ -218,13 +241,40 @@ async function deleteClassItem(item: ClassDTO) {
       </MotionStatCard>
     </div>
 
-    <MotionReveal :delay="160" class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-      <Input
-        v-model="search"
-        placeholder="Search subject, teacher, or time..."
-        class="sm:max-w-xs"
-      />
-      <MotionFilterPills v-model="statusFilter" :options="statusOptions" />
+    <MotionReveal :delay="160" class="flex flex-col gap-3">
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <Input
+            v-model="search"
+            placeholder="Search subject, grade, teacher, or time..."
+            class="sm:w-64"
+          />
+          <Select v-model="gradeFilter">
+            <SelectTrigger class="sm:w-40">
+              <SelectValue placeholder="All Grades" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">
+                All Grades
+              </SelectItem>
+              <SelectItem
+                v-for="g in CLASS_GRADES"
+                :key="g.value"
+                :value="g.value"
+              >
+                {{ g.label }}
+              </SelectItem>
+              <SelectItem value="none">
+                No Grade
+              </SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <MotionFilterPills v-model="subjectFilter" :options="subjectOptions" />
+          <MotionFilterPills v-model="statusFilter" :options="statusOptions" />
+        </div>
+      </div>
     </MotionReveal>
 
     <MotionReveal :delay="190">
@@ -255,10 +305,10 @@ async function deleteClassItem(item: ClassDTO) {
         v-else
         illustration="empty-docs"
         card
-        :title="search || statusFilter !== 'all' ? 'No matching classes' : 'No classes created yet'"
-        :description="search || statusFilter !== 'all' ? 'Try clearing your search or status filter.' : 'Create your first class with subject, teacher, schedule time, and price.'"
+        :title="hasActiveFilter ? 'No matching classes' : 'No classes created yet'"
+        :description="hasActiveFilter ? 'Try clearing your search, subject, grade, or status filter.' : 'Create your first Chemistry or Mathematic class with grade, teacher, schedule time, and price.'"
       >
-        <template v-if="!search && statusFilter === 'all'" #action>
+        <template v-if="!hasActiveFilter" #action>
           <Button class="pressable" @click="openCreate">
             <Icon name="i-lucide-plus" class="mr-2 size-4" />
             Create First Class

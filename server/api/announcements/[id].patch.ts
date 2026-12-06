@@ -6,5 +6,7 @@ export default defineEventHandler(async (event) => {
   await requireUser(event, { roles: ['admin'] })
   const id = parseUuidParam(event, 'id')
   const body = await parseBody(event, updateAnnouncementSchema)
-  return updateAnnouncement(createSupabaseAdmin(event), id, body)
+  const res = await updateAnnouncement(createSupabaseAdmin(event), id, body)
+  publishRealtimeTopics(event, ['announcements'])
+  return res
 })

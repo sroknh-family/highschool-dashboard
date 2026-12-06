@@ -1,3 +1,30 @@
+export const CLASS_SUBJECTS = [
+  { value: 'Chemistry', label: 'Chemistry' },
+  { value: 'Mathematic', label: 'Mathematic' },
+] as const
+
+export const CLASS_GRADES = [
+  { value: 'Grade 7', label: 'Grade 7' },
+  { value: 'Grade 8', label: 'Grade 8' },
+  { value: 'Grade 9', label: 'Grade 9' },
+  { value: 'Grade 10', label: 'Grade 10' },
+  { value: 'Grade 11', label: 'Grade 11' },
+  { value: 'Grade 12', label: 'Grade 12' },
+] as const
+
+export type ClassSubject = (typeof CLASS_SUBJECTS)[number]['value']
+export type ClassGrade = (typeof CLASS_GRADES)[number]['value']
+
+export function normalizeClassSubject(raw: string | null | undefined): string {
+  const trimmed = String(raw || '').trim()
+  const lower = trimmed.toLowerCase()
+  if (lower === 'chemistry')
+    return 'Chemistry'
+  if (lower === 'mathematic' || lower === 'mathematics' || lower === 'math')
+    return 'Mathematic'
+  return trimmed
+}
+
 export const DOCUMENT_CATEGORIES = [
   { value: 'general', label: 'General', icon: 'i-lucide-folder' },
   { value: 'notes', label: 'Lesson Notes', icon: 'i-lucide-book-open' },

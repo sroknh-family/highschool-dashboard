@@ -4,5 +4,7 @@ export default defineEventHandler(async (event) => {
   checkOrigin(event)
   await requireUser(event, { roles: ['admin'] })
   const id = parseUuidParam(event, 'id')
-  return deleteDocument(createSupabaseAdmin(event), id)
+  const res = await deleteDocument(createSupabaseAdmin(event), id)
+  publishRealtimeTopics(event, ['documents', 'classes'])
+  return res
 })

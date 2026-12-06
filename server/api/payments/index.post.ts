@@ -5,5 +5,7 @@ export default defineEventHandler(async (event) => {
   checkOrigin(event)
   await requireUser(event, { roles: ['admin'] })
   const body = await parseBody(event, upsertPaymentSchema)
-  return upsertPayment(createSupabaseAdmin(event), body)
+  const res = await upsertPayment(createSupabaseAdmin(event), body)
+  publishRealtimeTopics(event, ['payments'])
+  return res
 })

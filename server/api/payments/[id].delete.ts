@@ -4,5 +4,7 @@ export default defineEventHandler(async (event) => {
   checkOrigin(event)
   await requireUser(event, { roles: ['admin'] })
   const paymentId = parseUuidParam(event, 'id')
-  return deletePayment(createSupabaseAdmin(event), paymentId)
+  const res = await deletePayment(createSupabaseAdmin(event), paymentId)
+  publishRealtimeTopics(event, ['payments'])
+  return res
 })

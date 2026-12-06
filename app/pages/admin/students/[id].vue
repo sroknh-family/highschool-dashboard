@@ -8,7 +8,7 @@ definePageMeta({
 
 const route = useRoute()
 const studentId = computed(() => String(route.params.id))
-const { formatPrice } = useFormatters()
+const { formatPrice, formatClassLabel } = useFormatters()
 
 const { data, pending, error, refresh } = useInstantFetch<StudentDetailDTO>(
   () => `/api/students/${studentId.value}`,
@@ -152,7 +152,7 @@ async function confirmDeleteStudent() {
               {{ data.student.active ? 'Active' : 'Inactive' }}
             </Badge>
             <Badge v-if="data.student.classInfo" variant="outline">
-              {{ data.student.classInfo.subject }} · {{ formatPrice(data.student.classInfo.price, data.student.classInfo.currency) }}
+              {{ formatClassLabel(data.student.classInfo) }} · {{ formatPrice(data.student.classInfo.price, data.student.classInfo.currency) }}
             </Badge>
           </div>
         </template>

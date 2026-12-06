@@ -17,7 +17,7 @@ const emit = defineEmits<{
   'submit': [payload: { fullName: string, contact: string | null, classId: string | null }]
 }>()
 
-const { formatPrice } = useFormatters()
+const { formatPrice, formatClassLabel } = useFormatters()
 const fullName = ref('')
 const contact = ref('')
 const classId = ref('__none__')
@@ -81,7 +81,7 @@ function handleSubmit() {
                 :key="cls.id"
                 :value="cls.id"
               >
-                {{ cls.subject }} · {{ formatPrice(cls.price, cls.currency) }} ({{ cls.schedule_time }}){{ cls.active ? '' : ' [Inactive]' }}
+                {{ formatClassLabel(cls) }} · {{ formatPrice(cls.price, cls.currency) }} ({{ cls.schedule_time }}){{ cls.active ? '' : ' [Inactive]' }}
               </SelectItem>
             </SelectContent>
           </Select>

@@ -73,32 +73,53 @@ describe('shared Zod validation schemas', () => {
     expect(updateDocumentSchema.safeParse({ category: 'invalid_cat' }).success).toBe(false)
   })
 
-  it('validates class create and update schemas', () => {
-    const parsed = createClassSchema.parse({
-      subject: 'English Grammar',
+  it('validates class create and update schemas with subject normalization and grade', () => {
+    const chemParsed = createClassSchema.parse({
+      subject: 'chemistry',
+      grade: 'Grade 12',
       teacher_name: 'Teacher Sros',
       schedule_time: 'Mon & Wed 18:00–19:30',
       price: '80',
     })
-    expect(parsed.price).toBe(80)
-    expect(parsed.currency).toBe('USD')
-    expect(parsed.active).toBe(true)
+    expect(chemParsed.subject).toBe('Chemistry')
+    expect(chemParsed.grade).toBe('Grade 12')
+    expect(chemParsed.price).toBe(80)
+    expect(chemParsed.currency).toBe('USD')
+    expect(chemParsed.active).toBe(true)
+
+    const mathParsed = createClassSchema.parse({
+      subject: 'math',
+      grade: null,
+      teacher_name: 'Teacher Sok',
+      schedule_time: 'Tue & Thu 17:00',
+      price: 50,
+    })
+    expect(mathParsed.subject).toBe('Mathematic')
+    expect(mathParsed.grade).toBeNull()
 
     expect(createClassSchema.safeParse({
-      subject: '   ',
+      subject: 'Physics',
       teacher_name: 'Teacher Sros',
       schedule_time: 'Mon 18:00',
       price: 80,
     }).success).toBe(false)
 
     expect(createClassSchema.safeParse({
-      subject: 'Math',
+      subject: 'Mathematic',
+      grade: 'Grade 1',
+      teacher_name: 'Teacher Sros',
+      schedule_time: 'Mon 18:00',
+      price: 80,
+    }).success).toBe(false)
+
+    expect(createClassSchema.safeParse({
+      subject: 'Mathematic',
       teacher_name: 'Teacher Sros',
       schedule_time: 'Mon 18:00',
       price: -10,
     }).success).toBe(false)
 
-    expect(updateClassSchema.safeParse({ price: 95, active: false }).success).toBe(true)
+    expect(updateClassSchema.safeParse({ subject: 'mathematics', grade: 'Grade 11', price: 95, active: false }).success).toBe(true)
   })
 
   it('validates announcement create and update schemas', () => {

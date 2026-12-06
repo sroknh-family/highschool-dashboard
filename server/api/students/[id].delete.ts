@@ -6,8 +6,12 @@ export default defineEventHandler(async (event) => {
   const studentId = parseUuidParam(event, 'id')
   const query = getQuery(event)
   const deleteLinkedUser = query.deleteUser === '1' || query.deleteUser === 'true'
-  return deleteStudent(createSupabaseAdmin(event), studentId, {
+  const res = await deleteStudent(createSupabaseAdmin(event), studentId, {
     deleteLinkedUser,
     currentUserId: currentUser.userId,
   })
+  publishRealtimeTopics(event, ['students', 'payments', 'approvals'], {
+    targetUserId: res.deletedUserId,
+  })
+  return res
 })

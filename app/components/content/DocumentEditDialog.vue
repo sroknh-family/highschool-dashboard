@@ -15,6 +15,7 @@ const emit = defineEmits<{
   updated: []
 }>()
 
+const { formatClassLabel } = useFormatters()
 const title = ref('')
 const description = ref('')
 const category = ref<DocumentCategory>('general')
@@ -100,7 +101,7 @@ async function handleSave() {
                   General (All Students)
                 </SelectItem>
                 <SelectItem v-for="cls in classes" :key="cls.id" :value="cls.id">
-                  {{ cls.subject }} · {{ cls.teacher_name }}
+                  {{ formatClassLabel(cls) }} · {{ cls.teacher_name }}
                 </SelectItem>
               </SelectContent>
             </Select>

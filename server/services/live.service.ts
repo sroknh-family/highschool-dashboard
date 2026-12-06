@@ -56,7 +56,7 @@ async function fetchDocumentsRevision(supabase: SupabaseClient): Promise<string>
 async function fetchClassesRevision(supabase: SupabaseClient, includeInactive: boolean): Promise<string> {
   let query = supabase
     .from('classes')
-    .select('id, subject, teacher_name, schedule_time, price, currency, active, updated_at')
+    .select('id, subject, grade, teacher_name, schedule_time, price, currency, active, updated_at')
     .order('created_at', { ascending: false })
 
   if (!includeInactive)
@@ -64,8 +64,23 @@ async function fetchClassesRevision(supabase: SupabaseClient, includeInactive: b
 
   const { data, error } = await query
   if (error) {
-    if (isMissingSchemaError(error))
-      return 'unmigrated'
+    if (isMissingSchemaError(error)) {
+      let fallbackQuery = supabase
+        .from('classes')
+        .select('id, subject, teacher_name, schedule_time, price, currency, active, updated_at')
+        .order('created_at', { ascending: false })
+
+      if (!includeInactive)
+        fallbackQuery = fallbackQuery.eq('active', true)
+
+      const fallback = await fallbackQuery
+      if (fallback.error) {
+        if (isMissingSchemaError(fallback.error))
+          return 'unmigrated'
+        throw createError({ statusCode: 500, message: fallback.error.message })
+      }
+      return computeRevisionHash(fallback.data ?? [])
+    }
     throw createError({ statusCode: 500, message: error.message })
   }
 

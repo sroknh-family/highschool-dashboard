@@ -67,12 +67,19 @@ export function useFormatters() {
     return `${formatted} ${currency}`
   }
 
+  function formatClassLabel(cls: { subject: string, grade?: string | null } | null | undefined): string {
+    if (!cls)
+      return ''
+    return cls.grade ? `${cls.subject} · ${cls.grade}` : cls.subject
+  }
+
   return {
     formatBytes,
     formatDate,
     formatDateTime,
     formatTime,
     formatPrice,
+    formatClassLabel,
     documentFileIcon,
     documentCategoryLabel,
     announcementCategoryLabel,

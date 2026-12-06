@@ -5,5 +5,7 @@ export default defineEventHandler(async (event) => {
   checkOrigin(event)
   const user = await requireUser(event, { roles: ['admin'] })
   const body = await parseBody(event, createAnnouncementSchema)
-  return createAnnouncement(createSupabaseAdmin(event), user.userId, body)
+  const res = await createAnnouncement(createSupabaseAdmin(event), user.userId, body)
+  publishRealtimeTopics(event, ['announcements'])
+  return res
 })

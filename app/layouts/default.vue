@@ -1,4 +1,24 @@
 <script setup lang="ts">
+const { user, refresh } = useAuth()
+
+useLiveAuthChanged(async () => {
+  await refresh()
+  if (!user.value) {
+    await navigateTo('/login')
+    return
+  }
+  if (user.value.status === 'rejected') {
+    await navigateTo('/403')
+    return
+  }
+  if (user.value.status === 'pending') {
+    await navigateTo('/pending')
+    return
+  }
+  if (user.value.role !== 'admin') {
+    await navigateTo('/student')
+  }
+})
 </script>
 
 <template>
