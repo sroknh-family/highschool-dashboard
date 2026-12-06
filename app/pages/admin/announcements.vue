@@ -30,6 +30,12 @@ useLiveTopics(['schedule'], () => refreshSched())
 
 const search = ref('')
 const statusFilter = ref<'all' | 'published' | 'draft' | 'pinned'>('all')
+const statusOptions: ReadonlyArray<{ value: 'all' | 'published' | 'draft' | 'pinned', label: string }> = [
+  { value: 'all', label: 'All' },
+  { value: 'published', label: 'Published' },
+  { value: 'draft', label: 'Drafts' },
+  { value: 'pinned', label: 'Pinned' },
+]
 const categoryFilter = ref('all')
 
 const showDialog = ref(false)
@@ -196,23 +202,20 @@ function handleAnnouncementSaved() {
 
 <template>
   <div class="flex flex-col gap-6">
-    <div class="flex flex-wrap items-center justify-between gap-4">
-      <div>
-        <h1 class="text-2xl font-bold tracking-tight">
-          Announcements & Schedule
-        </h1>
-        <p class="text-sm text-muted-foreground">
-          Publish notices, manage drafts, and maintain the weekly class schedule.
-        </p>
-      </div>
-      <Button class="pressable" @click="openCreate">
-        <Icon name="i-lucide-plus" class="mr-2 size-4" />
-        New Announcement
-      </Button>
-    </div>
+    <MotionPageHeader
+      title="Announcements & Schedule"
+      description="Publish notices, manage drafts, and maintain the weekly class schedule."
+    >
+      <template #actions>
+        <Button class="pressable" @click="openCreate">
+          <Icon name="i-lucide-plus" class="mr-2 size-4" />
+          New Announcement
+        </Button>
+      </template>
+    </MotionPageHeader>
 
     <div class="grid gap-6 lg:grid-cols-3">
-      <div class="space-y-4 lg:col-span-2">
+      <MotionReveal :delay="60" class="space-y-4 lg:col-span-2">
         <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <Input
             v-model="search"
@@ -220,21 +223,7 @@ function handleAnnouncementSaved() {
             class="sm:max-w-xs"
           />
           <div class="flex flex-wrap items-center gap-2">
-            <Button
-              v-for="tab in ([
-                { key: 'all', label: 'All' },
-                { key: 'published', label: 'Published' },
-                { key: 'draft', label: 'Drafts' },
-                { key: 'pinned', label: 'Pinned' },
-              ] as const)"
-              :key="tab.key"
-              size="sm"
-              class="pressable"
-              :variant="statusFilter === tab.key ? 'default' : 'outline'"
-              @click="statusFilter = tab.key"
-            >
-              {{ tab.label }}
-            </Button>
+            <MotionFilterPills v-model="statusFilter" :options="statusOptions" />
             <Select v-model="categoryFilter">
               <SelectTrigger class="h-8 w-36 text-xs">
                 <SelectValue placeholder="Category" />
@@ -256,7 +245,7 @@ function handleAnnouncementSaved() {
         </div>
 
         <TransitionGroup v-else name="list" tag="div" class="space-y-4">
-          <Card v-for="item in filteredAnnouncements" :key="item.id">
+          <Card v-for="item in filteredAnnouncements" :key="item.id" class="motion-card">
             <CardHeader class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <div class="space-y-1">
                 <div class="flex flex-wrap items-center gap-2">
@@ -297,90 +286,91 @@ function handleAnnouncementSaved() {
             </CardContent>
           </Card>
 
-          <Card v-if="filteredAnnouncements.length === 0" key="empty-announcements">
-            <CardContent class="flex flex-col items-center gap-3 py-10 text-center">
-              <MotionStateIllustration name="empty-announcements" size="lg" />
-              <p class="text-sm text-muted-foreground">
-                {{ search || statusFilter !== 'all' || categoryFilter !== 'all' ? 'No announcements match your filter.' : 'No announcements yet.' }}
-              </p>
-            </CardContent>
-          </Card>
+          <MotionEmptyState
+            v-if="filteredAnnouncements.length === 0"
+            key="empty-announcements"
+            illustration="empty-announcements"
+            card
+            :description="search || statusFilter !== 'all' || categoryFilter !== 'all' ? 'No announcements match your filter.' : 'No announcements yet.'"
+          />
         </TransitionGroup>
-      </div>
+      </MotionReveal>
 
-      <Card class="h-fit">
-        <CardHeader>
-          <CardTitle>Weekly Schedule</CardTitle>
-          <CardDescription>Regular meeting times</CardDescription>
-        </CardHeader>
-        <CardContent class="space-y-4">
-          <div v-if="loadingSched && !schedule" class="text-sm text-muted-foreground">
-            Loading schedule...
-          </div>
-          <TransitionGroup v-else name="list" tag="div" class="space-y-2">
-            <div
-              v-for="slot in (schedule ?? [])"
-              :key="slot.id"
-              class="flex items-center justify-between gap-2 rounded-lg border p-3"
-            >
-              <div>
-                <p class="font-medium">
-                  {{ WEEKDAYS[slot.weekday] || 'Day' }}
-                </p>
-                <p class="text-xs text-muted-foreground">
-                  {{ formatTime(slot.start_time) }} – {{ formatTime(slot.end_time) }}
-                </p>
-              </div>
-              <div class="flex items-center gap-2">
-                <Badge v-if="slot.room" variant="outline">
-                  {{ slot.room }}
-                </Badge>
-                <Button variant="ghost" size="icon" class="pressable size-8 text-destructive" @click="deleteScheduleSlot(slot.id)">
-                  <Icon name="i-lucide-trash-2" class="size-4" />
-                </Button>
-              </div>
+      <MotionReveal :delay="120" class="h-fit">
+        <Card class="motion-card">
+          <CardHeader>
+            <CardTitle>Weekly Schedule</CardTitle>
+            <CardDescription>Regular meeting times</CardDescription>
+          </CardHeader>
+          <CardContent class="space-y-4">
+            <div v-if="loadingSched && !schedule" class="text-sm text-muted-foreground">
+              Loading schedule...
             </div>
-            <p v-if="(schedule?.length ?? 0) === 0" key="empty-schedule" class="text-sm text-muted-foreground">
-              No schedule slots yet.
-            </p>
-          </TransitionGroup>
+            <TransitionGroup v-else name="list" tag="div" class="space-y-2">
+              <div
+                v-for="slot in (schedule ?? [])"
+                :key="slot.id"
+                class="flex items-center justify-between gap-2 rounded-lg border p-3"
+              >
+                <div>
+                  <p class="font-medium">
+                    {{ WEEKDAYS[slot.weekday] || 'Day' }}
+                  </p>
+                  <p class="text-xs text-muted-foreground">
+                    {{ formatTime(slot.start_time) }} – {{ formatTime(slot.end_time) }}
+                  </p>
+                </div>
+                <div class="flex items-center gap-2">
+                  <Badge v-if="slot.room" variant="outline">
+                    {{ slot.room }}
+                  </Badge>
+                  <Button variant="ghost" size="icon" class="pressable size-8 text-destructive" @click="deleteScheduleSlot(slot.id)">
+                    <Icon name="i-lucide-trash-2" class="size-4" />
+                  </Button>
+                </div>
+              </div>
+              <p v-if="(schedule?.length ?? 0) === 0" key="empty-schedule" class="text-sm text-muted-foreground">
+                No schedule slots yet.
+              </p>
+            </TransitionGroup>
 
-          <Separator />
+            <Separator />
 
-          <form class="space-y-3" @submit.prevent="addScheduleSlot">
-            <div class="space-y-1.5">
-              <Label>Day</Label>
-              <Select v-model="schedWeekday">
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem v-for="(day, idx) in WEEKDAYS" :key="idx" :value="String(idx)">
-                    {{ day }}
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div class="grid grid-cols-2 gap-2">
+            <form class="space-y-3" @submit.prevent="addScheduleSlot">
               <div class="space-y-1.5">
-                <Label for="sched-start">Start</Label>
-                <Input id="sched-start" v-model="schedStart" type="time" required />
+                <Label>Day</Label>
+                <Select v-model="schedWeekday">
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem v-for="(day, idx) in WEEKDAYS" :key="idx" :value="String(idx)">
+                      {{ day }}
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <div class="space-y-1.5">
+                  <Label for="sched-start">Start</Label>
+                  <Input id="sched-start" v-model="schedStart" type="time" required />
+                </div>
+                <div class="space-y-1.5">
+                  <Label for="sched-end">End</Label>
+                  <Input id="sched-end" v-model="schedEnd" type="time" required />
+                </div>
               </div>
               <div class="space-y-1.5">
-                <Label for="sched-end">End</Label>
-                <Input id="sched-end" v-model="schedEnd" type="time" required />
+                <Label for="sched-room">Room (optional)</Label>
+                <Input id="sched-room" v-model="schedRoom" placeholder="e.g. Room 204" />
               </div>
-            </div>
-            <div class="space-y-1.5">
-              <Label for="sched-room">Room (optional)</Label>
-              <Input id="sched-room" v-model="schedRoom" placeholder="e.g. Room 204" />
-            </div>
-            <Button type="submit" variant="outline" class="w-full" :disabled="savingSched">
-              {{ savingSched ? 'Adding...' : 'Add Schedule Slot' }}
-            </Button>
-          </form>
-        </CardContent>
-      </Card>
+              <Button type="submit" variant="outline" class="pressable w-full" :disabled="savingSched">
+                {{ savingSched ? 'Adding...' : 'Add Schedule Slot' }}
+              </Button>
+            </form>
+          </CardContent>
+        </Card>
+      </MotionReveal>
     </div>
 
     <ContentAnnouncementDialog

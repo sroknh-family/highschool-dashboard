@@ -62,30 +62,32 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="flex min-h-svh items-center justify-center bg-muted/30 p-4">
-    <Card class="w-full max-w-md text-center">
-      <CardHeader class="space-y-3">
-        <MotionStateIllustration name="waiting" size="lg" class="mx-auto" />
-        <CardTitle class="text-2xl">
-          Waiting for approval
-        </CardTitle>
-        <CardDescription>
-          Your Telegram account has been registered and is waiting for your teacher to approve access. You'll enter automatically as soon as you're approved.
-        </CardDescription>
-        <p class="inline-flex items-center justify-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
-          <span class="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
-          Live · checking automatically
-        </p>
-      </CardHeader>
-      <CardFooter class="flex flex-wrap justify-center gap-3">
-        <Button class="pressable h-11 px-5" :disabled="checking" @click="() => checkStatus(false)">
-          <Icon name="i-lucide-refresh-cw" class="mr-2 size-4" :class="{ 'animate-spin': checking }" />
-          Check Approval Status
-        </Button>
-        <Button variant="outline" class="pressable h-11 px-5" @click="logout">
-          <Icon name="i-lucide-log-out" class="mr-2 size-4" />
-          Log out
-        </Button>
-      </CardFooter>
-    </Card>
+    <MotionReveal class="w-full max-w-md">
+      <Card class="motion-card text-center">
+        <CardHeader class="space-y-3">
+          <MotionStateIllustration name="waiting" size="lg" class="mx-auto" />
+          <CardTitle class="text-2xl">
+            Waiting for approval
+          </CardTitle>
+          <CardDescription>
+            Your Telegram account has been registered and is waiting for your teacher to approve access. You'll enter automatically as soon as you're approved.
+          </CardDescription>
+          <p class="inline-flex items-center justify-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+            <span class="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
+            Live · checking automatically
+          </p>
+        </CardHeader>
+        <CardFooter class="flex flex-wrap justify-center gap-3">
+          <Button class="pressable h-11 px-5" :disabled="checking" @click="() => checkStatus(false)">
+            <Icon name="i-lucide-refresh-cw" class="mr-2 size-4" :class="{ 'animate-spin': checking }" />
+            Check Approval Status
+          </Button>
+          <Button variant="outline" class="pressable h-11 px-5" @click="logout">
+            <Icon name="i-lucide-log-out" class="mr-2 size-4" />
+            Log out
+          </Button>
+        </CardFooter>
+      </Card>
+    </MotionReveal>
   </div>
 </template>

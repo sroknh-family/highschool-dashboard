@@ -29,6 +29,10 @@ const showAllAnnouncements = ref(false)
 
 const docSearch = ref('')
 const docCategory = ref('all')
+const docCategoryOptions = computed(() => [
+  { value: 'all', label: 'All' },
+  ...DOCUMENT_CATEGORIES.map(c => ({ value: c.value, label: c.label })),
+])
 
 const filteredDocuments = computed(() => {
   const list = documents.value ?? []
@@ -49,8 +53,8 @@ const filteredDocuments = computed(() => {
       <Skeleton class="h-36 w-full rounded-xl" />
     </section>
 
-    <section v-else-if="latestAnnouncement" class="space-y-3">
-      <Card class="border-primary/30 bg-primary/5">
+    <MotionReveal v-else-if="latestAnnouncement" as="section" class="space-y-3">
+      <Card class="motion-card border-primary/30 bg-primary/5">
         <CardHeader class="space-y-1 pb-2">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="flex flex-wrap items-center gap-2">
@@ -77,7 +81,7 @@ const filteredDocuments = computed(() => {
             v-if="previousAnnouncements.length > 0"
             variant="ghost"
             size="sm"
-            class="min-h-10 px-3 text-xs"
+            class="pressable min-h-10 px-3 text-xs"
             @click="showAllAnnouncements = !showAllAnnouncements"
           >
             {{ showAllAnnouncements ? 'Hide previous announcements' : `View ${previousAnnouncements.length} earlier announcement(s)` }}
@@ -87,7 +91,7 @@ const filteredDocuments = computed(() => {
 
       <Transition name="fade-swap">
         <div v-if="showAllAnnouncements && previousAnnouncements.length > 0" class="flex flex-col gap-2.5">
-          <Card v-for="ann in previousAnnouncements" :key="ann.id">
+          <Card v-for="ann in previousAnnouncements" :key="ann.id" class="motion-card">
             <CardHeader class="space-y-1 pb-2">
               <div class="flex items-center justify-between gap-2">
                 <Badge variant="outline">
@@ -107,9 +111,9 @@ const filteredDocuments = computed(() => {
           </Card>
         </div>
       </Transition>
-    </section>
+    </MotionReveal>
 
-    <section v-if="(schedule?.length ?? 0) > 0" class="space-y-2">
+    <MotionReveal v-if="(schedule?.length ?? 0) > 0" as="section" :delay="70" class="space-y-2">
       <h2 class="text-sm font-semibold tracking-wide text-muted-foreground uppercase">
         Class Schedule
       </h2>
@@ -126,9 +130,9 @@ const filteredDocuments = computed(() => {
           </template>
         </Badge>
       </div>
-    </section>
+    </MotionReveal>
 
-    <section class="space-y-3">
+    <MotionReveal as="section" :delay="130" class="space-y-3">
       <h2 class="text-lg font-semibold tracking-tight">
         Class Documents
       </h2>
@@ -139,26 +143,11 @@ const filteredDocuments = computed(() => {
           placeholder="Search handouts, worksheets..."
           class="h-11"
         />
-        <div class="flex flex-wrap gap-1.5">
-          <Button
-            size="sm"
-            class="pressable min-h-9"
-            :variant="docCategory === 'all' ? 'default' : 'outline'"
-            @click="docCategory = 'all'"
-          >
-            All
-          </Button>
-          <Button
-            v-for="cat in DOCUMENT_CATEGORIES"
-            :key="cat.value"
-            size="sm"
-            class="pressable min-h-9"
-            :variant="docCategory === cat.value ? 'default' : 'outline'"
-            @click="docCategory = cat.value"
-          >
-            {{ cat.label }}
-          </Button>
-        </div>
+        <MotionFilterPills
+          v-model="docCategory"
+          :options="docCategoryOptions"
+          button-class="min-h-9"
+        />
       </div>
 
       <div v-if="loadingDocs && !documents" class="space-y-3">
@@ -167,7 +156,7 @@ const filteredDocuments = computed(() => {
       </div>
 
       <TransitionGroup v-else-if="filteredDocuments.length > 0" name="list" tag="div" class="flex flex-col gap-3">
-        <Card v-for="doc in filteredDocuments" :key="doc.id" class="transition-colors hover:border-foreground/20">
+        <Card v-for="doc in filteredDocuments" :key="doc.id" class="motion-card">
           <CardContent class="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div class="flex items-start gap-3">
               <Icon :name="documentFileIcon(doc.mime_type, doc.title)" class="mt-1 size-5 shrink-0 text-primary" />
@@ -217,14 +206,12 @@ const filteredDocuments = computed(() => {
         </Card>
       </TransitionGroup>
 
-      <Card v-else>
-        <CardContent class="flex flex-col items-center gap-3 py-10 text-center">
-          <MotionStateIllustration name="empty-docs" size="lg" />
-          <p class="text-sm text-muted-foreground">
-            {{ docSearch || docCategory !== 'all' ? 'No documents match your filter.' : 'No class documents have been uploaded yet.' }}
-          </p>
-        </CardContent>
-      </Card>
-    </section>
+      <MotionEmptyState
+        v-else
+        illustration="empty-docs"
+        card
+        :description="docSearch || docCategory !== 'all' ? 'No documents match your filter.' : 'No class documents have been uploaded yet.'"
+      />
+    </MotionReveal>
   </div>
 </template>

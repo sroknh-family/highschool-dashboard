@@ -25,41 +25,45 @@ const errorMsg = computed(() => {
 
 <template>
   <div class="flex min-h-svh items-center justify-center bg-muted/30 p-4">
-    <Card class="w-full max-w-sm">
-      <CardHeader class="space-y-2 text-center">
-        <MotionStateIllustration name="telegram" size="lg" class="mx-auto" />
-        <CardTitle class="text-2xl">
-          Class Manager
-        </CardTitle>
-        <CardDescription>
-          Sign in with your Telegram account to access your class.
-        </CardDescription>
-      </CardHeader>
-      <CardContent class="space-y-3">
-        <Alert v-if="errorMsg" variant="destructive" class="text-sm">
-          <Icon name="i-lucide-alert-circle" class="size-4" />
-          <AlertTitle>Sign in cancelled</AlertTitle>
-          <AlertDescription>{{ errorMsg }}</AlertDescription>
-        </Alert>
+    <MotionReveal class="w-full max-w-sm">
+      <Card class="motion-card">
+        <CardHeader class="space-y-2 text-center">
+          <MotionStateIllustration name="telegram" size="lg" class="mx-auto" />
+          <CardTitle class="text-2xl">
+            Class Manager
+          </CardTitle>
+          <CardDescription>
+            Sign in with your Telegram account to access your class.
+          </CardDescription>
+        </CardHeader>
+        <CardContent class="space-y-3">
+          <Transition name="fade-swap">
+            <Alert v-if="errorMsg" variant="destructive" class="text-sm">
+              <Icon name="i-lucide-alert-circle" class="size-4" />
+              <AlertTitle>Sign in cancelled</AlertTitle>
+              <AlertDescription>{{ errorMsg }}</AlertDescription>
+            </Alert>
+          </Transition>
 
-        <!--
-          This is a plain anchor tag pointing to our server-side redirect.
-          We deliberately do NOT use navigateTo() so the full browser navigation
-          happens, which is required for Telegram to redirect back to our
-          callback URL with the authorization code.
-        -->
-        <a href="/api/auth/telegram/start" class="block">
-          <Button class="pressable h-11 w-full gap-2 text-base">
-            <Icon name="i-lucide-send" class="size-4" />
-            Log in with Telegram
-          </Button>
-        </a>
-      </CardContent>
-      <CardFooter class="justify-center">
-        <p class="text-center text-xs text-muted-foreground">
-          Only accounts approved by the teacher can access the portal.
-        </p>
-      </CardFooter>
-    </Card>
+          <!--
+            This is a plain anchor tag pointing to our server-side redirect.
+            We deliberately do NOT use navigateTo() so the full browser navigation
+            happens, which is required for Telegram to redirect back to our
+            callback URL with the authorization code.
+          -->
+          <a href="/api/auth/telegram/start" class="block">
+            <Button class="pressable h-11 w-full gap-2 text-base">
+              <Icon name="i-lucide-send" class="size-4" />
+              Log in with Telegram
+            </Button>
+          </a>
+        </CardContent>
+        <CardFooter class="justify-center">
+          <p class="text-center text-xs text-muted-foreground">
+            Only accounts approved by the teacher can access the portal.
+          </p>
+        </CardFooter>
+      </Card>
+    </MotionReveal>
   </div>
 </template>

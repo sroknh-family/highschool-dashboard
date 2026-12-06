@@ -19,7 +19,7 @@ const { logout } = useAuth()
           <Button
             variant="outline"
             size="sm"
-            class="min-h-10 px-4"
+            class="pressable min-h-10 px-4"
             @click="logout"
           >
             <Icon name="i-lucide-log-out" class="mr-2 size-4" />

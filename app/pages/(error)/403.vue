@@ -9,32 +9,34 @@ const { logout } = useAuth()
 
 <template>
   <div class="flex min-h-svh items-center justify-center bg-muted/30 p-4">
-    <Card class="w-full max-w-md text-center">
-      <CardHeader class="space-y-3">
-        <div class="mx-auto flex size-12 items-center justify-center rounded-full bg-destructive/10 text-destructive">
-          <Icon name="i-lucide-shield-alert" class="size-6" />
-        </div>
-        <p class="text-sm font-semibold tracking-widest text-muted-foreground uppercase">
-          Error 403
-        </p>
-        <CardTitle class="text-2xl">
-          Access denied
-        </CardTitle>
-        <CardDescription>
-          You do not have permission to view this page, or your account has not been approved by the teacher.
-        </CardDescription>
-      </CardHeader>
-      <CardFooter class="flex flex-wrap justify-center gap-3">
-        <Button variant="outline" @click="router.back()">
-          Go Back
-        </Button>
-        <Button variant="outline" @click="navigateTo('/')">
-          Back to Home
-        </Button>
-        <Button @click="logout">
-          Log out / Switch Account
-        </Button>
-      </CardFooter>
-    </Card>
+    <MotionReveal class="w-full max-w-md">
+      <Card class="motion-card text-center">
+        <CardHeader class="space-y-3">
+          <div class="mx-auto flex size-12 items-center justify-center rounded-full bg-destructive/10 text-destructive">
+            <Icon name="i-lucide-shield-alert" class="size-6" />
+          </div>
+          <p class="text-sm font-semibold tracking-widest text-muted-foreground uppercase">
+            Error 403
+          </p>
+          <CardTitle class="text-2xl">
+            Access denied
+          </CardTitle>
+          <CardDescription>
+            You do not have permission to view this page, or your account has not been approved by the teacher.
+          </CardDescription>
+        </CardHeader>
+        <CardFooter class="flex flex-wrap justify-center gap-3">
+          <Button variant="outline" class="pressable" @click="router.back()">
+            Go Back
+          </Button>
+          <Button variant="outline" class="pressable" @click="navigateTo('/')">
+            Back to Home
+          </Button>
+          <Button class="pressable" @click="logout">
+            Log out / Switch Account
+          </Button>
+        </CardFooter>
+      </Card>
+    </MotionReveal>
   </div>
 </template>

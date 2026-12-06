@@ -20,28 +20,22 @@ const { data, pending, error, refresh } = useInstantFetch<StudentDetailDTO>(
 useLiveTopics(['students', 'payments'], () => refresh())
 
 const showEdit = ref(false)
-const editName = ref('')
-const editContact = ref('')
 const saving = ref(false)
 
 function openEdit() {
   if (!data.value)
     return
-  editName.value = data.value.student.full_name
-  editContact.value = data.value.student.contact || ''
   showEdit.value = true
 }
 
-async function saveEdit() {
-  if (!editName.value.trim())
-    return
+async function saveEdit(payload: { fullName: string, contact: string | null }) {
   saving.value = true
   try {
     await $fetch(`/api/students/${studentId.value}`, {
       method: 'PATCH',
       body: {
-        full_name: editName.value.trim(),
-        contact: editContact.value.trim() || null,
+        full_name: payload.fullName,
+        contact: payload.contact,
       },
     })
     showEdit.value = false
@@ -120,123 +114,111 @@ async function deleteStudent() {
     </div>
 
     <template v-else-if="data">
-      <div class="flex flex-wrap items-center justify-between gap-4">
-        <div class="flex items-center gap-3">
-          <Button variant="outline" size="icon" as-child>
+      <MotionPageHeader :title="data.student.full_name">
+        <template #leading>
+          <Button variant="outline" size="icon" class="pressable" as-child>
             <NuxtLink to="/admin/students">
               <Icon name="i-lucide-arrow-left" class="size-4" />
             </NuxtLink>
           </Button>
-          <div>
-            <div class="flex items-center gap-2">
-              <h1 class="text-2xl font-bold tracking-tight">
-                {{ data.student.full_name }}
-              </h1>
-              <Badge :variant="data.student.active ? 'default' : 'secondary'">
-                {{ data.student.active ? 'Active' : 'Inactive' }}
-              </Badge>
-            </div>
-            <p class="text-sm text-muted-foreground">
-              {{ data.student.contact || 'No contact on file' }}
-              <template v-if="data.student.linkedUser">
-                · Telegram: {{ data.student.linkedUser.username ? `@${data.student.linkedUser.username}` : data.student.linkedUser.name }}
-              </template>
-            </p>
-          </div>
-        </div>
-
-        <div class="flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" @click="openEdit">
+        </template>
+        <template #badge>
+          <Badge :variant="data.student.active ? 'default' : 'secondary'">
+            {{ data.student.active ? 'Active' : 'Inactive' }}
+          </Badge>
+        </template>
+        <template #description>
+          {{ data.student.contact || 'No contact on file' }}
+          <template v-if="data.student.linkedUser">
+            · Telegram: {{ data.student.linkedUser.username ? `@${data.student.linkedUser.username}` : data.student.linkedUser.name }}
+          </template>
+        </template>
+        <template #actions>
+          <Button variant="outline" size="sm" class="pressable" @click="openEdit">
             Edit Info
           </Button>
-          <Button variant="outline" size="sm" @click="toggleActive">
+          <Button variant="outline" size="sm" class="pressable" @click="toggleActive">
             {{ data.student.active ? 'Deactivate' : 'Activate' }}
           </Button>
-          <Button variant="destructive" size="sm" @click="deleteStudent">
+          <Button variant="destructive" size="sm" class="pressable" @click="deleteStudent">
             Delete
           </Button>
-        </div>
-      </div>
+        </template>
+      </MotionPageHeader>
 
-      <Card class="overflow-hidden">
-        <CardHeader class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <CardTitle>Payment History</CardTitle>
-            <CardDescription>Monthly tuition records (including partial payments)</CardDescription>
-          </div>
-          <Button variant="outline" size="sm" class="pressable w-fit" as-child>
-            <NuxtLink to="/admin/payments">
-              Manage Payments
-            </NuxtLink>
-          </Button>
-        </CardHeader>
-        <CardContent>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Month</TableHead>
-                <TableHead>Fee</TableHead>
-                <TableHead>Paid</TableHead>
-                <TableHead>Remaining</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Note</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              <TableRow v-for="p in data.payments" :key="p.id">
-                <TableCell class="font-medium">
-                  {{ p.period.slice(0, 7) }}
-                </TableCell>
-                <TableCell>${{ p.amount }} {{ p.currency }}</TableCell>
-                <TableCell>${{ p.paid_amount }}</TableCell>
-                <TableCell>${{ Math.max(0, Number((p.amount - p.paid_amount).toFixed(2))) }}</TableCell>
-                <TableCell>
-                  <Badge
-                    :variant="p.status === 'paid' ? 'default' : p.status === 'partial' ? 'secondary' : 'destructive'"
-                    class="capitalize"
-                  >
-                    {{ p.status }}
-                  </Badge>
-                </TableCell>
-                <TableCell class="text-muted-foreground">
-                  {{ p.note || '—' }}
-                </TableCell>
-              </TableRow>
-              <TableRow v-if="data.payments.length === 0">
-                <TableCell colspan="6" class="py-6 text-center text-muted-foreground">
-                  No payment records yet.
-                </TableCell>
-              </TableRow>
-            </TableBody>
-          </Table>
-        </CardContent>
-      </Card>
+      <MotionReveal :delay="80">
+        <Card class="motion-card overflow-hidden">
+          <CardHeader class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <CardTitle>Payment History</CardTitle>
+              <CardDescription>Monthly tuition records (including partial payments)</CardDescription>
+            </div>
+            <Button variant="outline" size="sm" class="pressable w-fit" as-child>
+              <NuxtLink to="/admin/payments">
+                Manage Payments
+              </NuxtLink>
+            </Button>
+          </CardHeader>
+          <CardContent>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Month</TableHead>
+                  <TableHead>Fee</TableHead>
+                  <TableHead>Paid</TableHead>
+                  <TableHead>Remaining</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Note</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TransitionGroup
+                tag="tbody"
+                name="list"
+                data-slot="table-body"
+                class="[&_tr:last-child]:border-0"
+              >
+                <TableRow v-for="p in data.payments" :key="p.id">
+                  <TableCell class="font-medium">
+                    {{ p.period.slice(0, 7) }}
+                  </TableCell>
+                  <TableCell class="tabular-nums">
+                    ${{ p.amount }} {{ p.currency }}
+                  </TableCell>
+                  <TableCell class="tabular-nums">
+                    ${{ p.paid_amount }}
+                  </TableCell>
+                  <TableCell class="tabular-nums">
+                    ${{ Math.max(0, Number((p.amount - p.paid_amount).toFixed(2))) }}
+                  </TableCell>
+                  <TableCell>
+                    <Badge
+                      :variant="p.status === 'paid' ? 'default' : p.status === 'partial' ? 'secondary' : 'destructive'"
+                      class="capitalize"
+                    >
+                      {{ p.status }}
+                    </Badge>
+                  </TableCell>
+                  <TableCell class="text-muted-foreground">
+                    {{ p.note || '—' }}
+                  </TableCell>
+                </TableRow>
+                <TableRow v-if="data.payments.length === 0" key="empty-payment-history">
+                  <TableCell colspan="6" class="py-6 text-center text-muted-foreground">
+                    No payment records yet.
+                  </TableCell>
+                </TableRow>
+              </TransitionGroup>
+            </Table>
+          </CardContent>
+        </Card>
+      </MotionReveal>
     </template>
 
-    <Dialog v-model:open="showEdit">
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Edit Student</DialogTitle>
-        </DialogHeader>
-        <form class="space-y-4" @submit.prevent="saveEdit">
-          <div class="space-y-2">
-            <Label for="detail-name">Full Name</Label>
-            <Input id="detail-name" v-model="editName" required />
-          </div>
-          <div class="space-y-2">
-            <Label for="detail-contact">Contact (optional)</Label>
-            <Input id="detail-contact" v-model="editContact" />
-          </div>
-          <DialogFooter>
-            <Button type="button" variant="outline" @click="showEdit = false">
-              Cancel
-            </Button>
-            <Button type="submit" :disabled="saving">
-              {{ saving ? 'Saving...' : 'Save Changes' }}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+    <StudentsStudentFormDialog
+      v-model:open="showEdit"
+      :student="data?.student"
+      :saving="saving"
+      @submit="saveEdit"
+    />
   </div>
 </template>
