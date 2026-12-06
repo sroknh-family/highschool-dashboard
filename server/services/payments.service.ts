@@ -22,19 +22,20 @@ export async function getPaymentsByMonth(
 ): Promise<PaymentsMonthDTO> {
   const period = `${month}-01`
 
-  const studentsRes = await supabase
-    .from('students')
-    .select('id, full_name, contact, active')
-    .eq('active', true)
-    .order('full_name', { ascending: true })
+  const [studentsRes, primaryPaymentsRes] = await Promise.all([
+    supabase
+      .from('students')
+      .select('id, full_name, contact, active')
+      .eq('active', true)
+      .order('full_name', { ascending: true }),
+    supabase
+      .from('payments')
+      .select('id, student_id, amount, paid_amount, currency, status, paid_at, note')
+      .eq('period', period),
+  ])
 
   if (studentsRes.error)
     throw createError({ statusCode: 500, message: studentsRes.error.message })
-
-  const primaryPaymentsRes = await supabase
-    .from('payments')
-    .select('id, student_id, amount, paid_amount, currency, status, paid_at, note')
-    .eq('period', period)
 
   let rawPayments: Array<{
     id: string

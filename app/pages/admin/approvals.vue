@@ -7,7 +7,9 @@ definePageMeta({
 })
 
 const { formatDateTime } = useFormatters()
-const { data, pending, error, refresh } = await useFetch<ApprovalsResponseDTO>('/api/approvals')
+const { data, pending, error, refresh } = useInstantFetch<ApprovalsResponseDTO>('/api/approvals', {
+  key: 'admin-approvals',
+})
 const busyId = ref<string | null>(null)
 
 const mobileCodeDialogOpen = ref(false)
@@ -33,16 +35,51 @@ async function updateUser(
   payload: { status?: 'pending' | 'approved' | 'rejected', role?: 'admin' | 'student', studentId?: string | null },
   successMessage: string,
 ) {
+  const snapshot = data.value
+    ? {
+        ...data.value,
+        users: data.value.users.map(u => ({ ...u })),
+        students: data.value.students.map(s => ({ ...s })),
+      }
+    : null
+
+  if (data.value) {
+    data.value = {
+      ...data.value,
+      users: data.value.users.map(u =>
+        u.id === userId
+          ? {
+              ...u,
+              status: payload.status ?? u.status,
+              role: payload.role ?? u.role,
+            }
+          : u,
+      ),
+      students: payload.studentId !== undefined
+        ? data.value.students.map((s) => {
+            if (s.app_user_id === userId && s.id !== payload.studentId)
+              return { ...s, app_user_id: null }
+            if (s.id === payload.studentId)
+              return { ...s, app_user_id: userId }
+            return s
+          })
+        : data.value.students,
+    }
+  }
+
   busyId.value = userId
   try {
     await $fetch(`/api/approvals/${userId}`, {
       method: 'PATCH',
       body: payload,
     })
+    invalidateFetchCache('admin-summary')
+    invalidateFetchCache('admin-students')
     toast.success(successMessage)
-    await refresh()
   }
   catch (err: any) {
+    if (snapshot)
+      data.value = snapshot
     toast.error(err?.data?.message || 'Action failed')
   }
   finally {
@@ -57,13 +94,34 @@ async function handleLinkChange(userId: string, value: unknown) {
 }
 
 async function deleteUser(user: AppUserDTO) {
+  const snapshot = data.value
+    ? {
+        ...data.value,
+        users: data.value.users.map(u => ({ ...u })),
+        students: data.value.students.map(s => ({ ...s })),
+      }
+    : null
+
+  if (data.value) {
+    data.value = {
+      ...data.value,
+      users: data.value.users.filter(u => u.id !== user.id),
+      students: data.value.students.map(s =>
+        s.app_user_id === user.id ? { ...s, app_user_id: null } : s,
+      ),
+    }
+  }
+
   busyId.value = user.id
   try {
     await $fetch(`/api/approvals/${user.id}`, { method: 'DELETE' })
+    invalidateFetchCache('admin-summary')
+    invalidateFetchCache('admin-students')
     toast.success(`Deleted ${user.name || user.telegram_id}`)
-    await refresh()
   }
   catch (err: any) {
+    if (snapshot)
+      data.value = snapshot
     toast.error(err?.data?.message || 'Failed to delete user')
   }
   finally {
@@ -126,6 +184,9 @@ async function submitFillAndApprove() {
     })
     toast.success(`Created student "${fillFullName.value.trim()}" & approved account`)
     fillApproveUser.value = null
+    invalidateFetchCache('admin-summary')
+    invalidateFetchCache('admin-students')
+    invalidateFetchCache('payments-')
     await refresh()
   }
   catch (err: any) {
@@ -185,7 +246,7 @@ async function submitFillAndApprove() {
             </TableHead>
           </TableRow>
         </TableHeader>
-        <TableBody v-if="pending">
+        <TableBody v-if="pending && !data">
           <TableRow>
             <TableCell colspan="5" class="py-8 text-center text-muted-foreground">
               Loading requests...
@@ -399,7 +460,7 @@ async function submitFillAndApprove() {
               <span v-else class="text-xs text-muted-foreground">Current admin</span>
             </TableCell>
           </TableRow>
-          <TableRow v-if="!pending && otherUsers.length === 0">
+          <TableRow v-if="(!pending || Boolean(data)) && otherUsers.length === 0">
             <TableCell colspan="6" class="py-8 text-center text-muted-foreground">
               No approved or rejected users yet.
             </TableCell>

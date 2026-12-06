@@ -16,7 +16,9 @@ const editingStudent = ref<StudentDTO | null>(null)
 const editName = ref('')
 const editContact = ref('')
 
-const { data: students, pending, error, refresh } = await useFetch<StudentDTO[]>('/api/students')
+const { data: students, pending, error, refresh } = useInstantFetch<StudentDTO[]>('/api/students', {
+  key: 'admin-students',
+})
 
 const filteredStudents = computed(() => {
   const list = students.value ?? []
@@ -45,6 +47,9 @@ async function addStudent() {
     newStudentName.value = ''
     newStudentContact.value = ''
     showAddDialog.value = false
+    invalidateFetchCache('admin-summary')
+    invalidateFetchCache('payments-')
+    invalidateFetchCache('admin-approvals')
     toast.success('Student added')
     await refresh()
   }
@@ -74,6 +79,9 @@ async function saveEdit() {
         contact: editContact.value.trim() || null,
       },
     })
+    invalidateFetchCache(`student-${editingStudent.value.id}`)
+    invalidateFetchCache('admin-summary')
+    invalidateFetchCache('payments-')
     editingStudent.value = null
     toast.success('Student updated')
     await refresh()
@@ -87,26 +95,48 @@ async function saveEdit() {
 }
 
 async function toggleActive(student: StudentDTO) {
+  const snapshot = students.value ? students.value.map(s => ({ ...s })) : null
+  const nextActive = !student.active
+  if (students.value) {
+    students.value = students.value.map(s =>
+      s.id === student.id ? { ...s, active: nextActive } : s,
+    )
+  }
+
   try {
     await $fetch(`/api/students/${student.id}`, {
       method: 'PATCH',
-      body: { active: !student.active },
+      body: { active: nextActive },
     })
-    toast.success(student.active ? 'Student deactivated' : 'Student activated')
-    await refresh()
+    invalidateFetchCache(`student-${student.id}`)
+    invalidateFetchCache('admin-summary')
+    invalidateFetchCache('payments-')
+    toast.success(nextActive ? 'Student activated' : 'Student deactivated')
   }
   catch (err: any) {
+    if (snapshot)
+      students.value = snapshot
     toast.error(err?.data?.message || 'Failed to update student status')
   }
 }
 
 async function deleteStudent(student: StudentDTO) {
+  const snapshot = students.value ? students.value.map(s => ({ ...s })) : null
+  if (students.value) {
+    students.value = students.value.filter(s => s.id !== student.id)
+  }
+
   try {
     await $fetch(`/api/students/${student.id}`, { method: 'DELETE' })
+    invalidateFetchCache(`student-${student.id}`)
+    invalidateFetchCache('admin-summary')
+    invalidateFetchCache('payments-')
+    invalidateFetchCache('admin-approvals')
     toast.success(`Deleted ${student.full_name}`)
-    await refresh()
   }
   catch (err: any) {
+    if (snapshot)
+      students.value = snapshot
     toast.error(err?.data?.message || 'Failed to delete student')
   }
 }
@@ -144,7 +174,7 @@ async function deleteStudent(student: StudentDTO) {
     </Alert>
 
     <!-- Mobile cards -->
-    <div v-if="pending" class="space-y-3 md:hidden">
+    <div v-if="pending && !students" class="space-y-3 md:hidden">
       <Skeleton v-for="i in 3" :key="i" class="h-28 w-full rounded-xl" />
     </div>
 
@@ -215,7 +245,7 @@ async function deleteStudent(student: StudentDTO) {
             </TableHead>
           </TableRow>
         </TableHeader>
-        <TableBody v-if="pending">
+        <TableBody v-if="pending && !students">
           <TableRow>
             <TableCell colspan="5" class="py-8 text-center text-muted-foreground">
               Loading students...

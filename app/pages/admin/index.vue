@@ -6,7 +6,9 @@ definePageMeta({
 })
 
 const { formatDate } = useFormatters()
-const { data: summary, pending, error, refresh } = await useFetch<AdminSummaryDTO>('/api/admin/summary')
+const { data: summary, pending, error, refresh } = useInstantFetch<AdminSummaryDTO>('/api/admin/summary', {
+  key: 'admin-summary',
+})
 </script>
 
 <template>
@@ -53,7 +55,7 @@ const { data: summary, pending, error, refresh } = await useFetch<AdminSummaryDT
       </AlertDescription>
     </Alert>
 
-    <div v-if="pending" class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+    <div v-if="pending && !summary" class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
       <Card v-for="i in 3" :key="i">
         <CardHeader class="pb-2">
           <Skeleton class="h-4 w-28" />
@@ -220,7 +222,7 @@ const { data: summary, pending, error, refresh } = await useFetch<AdminSummaryDT
       </CardContent>
     </Card>
 
-    <Card v-else-if="!pending">
+    <Card v-else-if="!pending || Boolean(summary)">
       <CardContent class="flex items-center justify-between gap-4 py-6">
         <p class="text-sm text-muted-foreground">
           No published announcements yet.

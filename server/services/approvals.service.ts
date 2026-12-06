@@ -66,31 +66,58 @@ export async function updateApproval(
     }
   }
 
-  if (Object.keys(updateFields).length > 0) {
-    const { data, error } = await supabase
-      .from('app_users')
-      .update(updateFields)
-      .eq('id', targetUserId)
-      .select('id')
-      .maybeSingle()
+  const needsUnlink = input.createStudent !== undefined || input.studentId !== undefined
 
-    if (error)
-      throw createError({ statusCode: 500, message: error.message })
-    if (!data)
+  if (Object.keys(updateFields).length > 0 && needsUnlink) {
+    const [userUpdateRes, unlinkRes] = await Promise.all([
+      supabase
+        .from('app_users')
+        .update(updateFields)
+        .eq('id', targetUserId)
+        .select('id')
+        .maybeSingle(),
+      supabase
+        .from('students')
+        .update({ app_user_id: null })
+        .eq('app_user_id', targetUserId),
+    ])
+
+    if (userUpdateRes.error)
+      throw createError({ statusCode: 500, message: userUpdateRes.error.message })
+    if (!userUpdateRes.data)
       throw createError({ statusCode: 404, message: 'User not found' })
+    if (unlinkRes.error)
+      throw createError({ statusCode: 500, message: unlinkRes.error.message })
+  }
+  else {
+    if (Object.keys(updateFields).length > 0) {
+      const { data, error } = await supabase
+        .from('app_users')
+        .update(updateFields)
+        .eq('id', targetUserId)
+        .select('id')
+        .maybeSingle()
+
+      if (error)
+        throw createError({ statusCode: 500, message: error.message })
+      if (!data)
+        throw createError({ statusCode: 404, message: 'User not found' })
+    }
+
+    if (needsUnlink) {
+      const { error: unlinkError } = await supabase
+        .from('students')
+        .update({ app_user_id: null })
+        .eq('app_user_id', targetUserId)
+
+      if (unlinkError)
+        throw createError({ statusCode: 500, message: unlinkError.message })
+    }
   }
 
   let createdStudent: Record<string, unknown> | null = null
 
   if (input.createStudent !== undefined) {
-    const { error: unlinkError } = await supabase
-      .from('students')
-      .update({ app_user_id: null })
-      .eq('app_user_id', targetUserId)
-
-    if (unlinkError)
-      throw createError({ statusCode: 500, message: unlinkError.message })
-
     const { data: insertedStudent, error: insertError } = await supabase
       .from('students')
       .insert({
@@ -107,28 +134,18 @@ export async function updateApproval(
 
     createdStudent = insertedStudent
   }
-  else if (input.studentId !== undefined) {
-    const { error: unlinkError } = await supabase
+  else if (input.studentId !== undefined && input.studentId !== null) {
+    const { data: linked, error: linkError } = await supabase
       .from('students')
-      .update({ app_user_id: null })
-      .eq('app_user_id', targetUserId)
+      .update({ app_user_id: targetUserId })
+      .eq('id', input.studentId)
+      .select('id')
+      .maybeSingle()
 
-    if (unlinkError)
-      throw createError({ statusCode: 500, message: unlinkError.message })
-
-    if (input.studentId !== null) {
-      const { data: linked, error: linkError } = await supabase
-        .from('students')
-        .update({ app_user_id: targetUserId })
-        .eq('id', input.studentId)
-        .select('id')
-        .maybeSingle()
-
-      if (linkError)
-        throw createError({ statusCode: 500, message: linkError.message })
-      if (!linked)
-        throw createError({ statusCode: 404, message: 'Student record not found' })
-    }
+    if (linkError)
+      throw createError({ statusCode: 500, message: linkError.message })
+    if (!linked)
+      throw createError({ statusCode: 404, message: 'Student record not found' })
   }
 
   return createdStudent ? { ok: true, student: createdStudent } : { ok: true }

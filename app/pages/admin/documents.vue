@@ -14,7 +14,9 @@ const selectedCategory = ref('all')
 const showUpload = ref(false)
 const editingDoc = ref<DocumentDTO | null>(null)
 
-const { data: documents, pending, error, refresh } = await useFetch<DocumentDTO[]>('/api/documents')
+const { data: documents, pending, error, refresh } = useInstantFetch<DocumentDTO[]>('/api/documents', {
+  key: 'admin-documents',
+})
 
 const filteredDocuments = computed(() => {
   const list = documents.value ?? []
@@ -39,14 +41,25 @@ async function downloadDoc(doc: DocumentDTO) {
 }
 
 async function removeDoc(doc: DocumentDTO) {
+  const snapshot = documents.value ? [...documents.value] : null
+  if (documents.value) {
+    documents.value = documents.value.filter(d => d.id !== doc.id)
+  }
   try {
     await $fetch(`/api/documents/${doc.id}`, { method: 'DELETE' })
+    invalidateFetchCache('student-documents')
     toast.success(`Deleted "${doc.title}"`)
-    await refresh()
   }
   catch (err: any) {
+    if (snapshot)
+      documents.value = snapshot
     toast.error(err?.data?.message || 'Failed to delete document')
   }
+}
+
+function handleDocumentsChanged() {
+  invalidateFetchCache('student-documents')
+  void refresh()
 }
 </script>
 
@@ -102,7 +115,7 @@ async function removeDoc(doc: DocumentDTO) {
     </Alert>
 
     <!-- Mobile cards -->
-    <div v-if="pending" class="space-y-3 md:hidden">
+    <div v-if="pending && !documents" class="space-y-3 md:hidden">
       <Skeleton v-for="i in 3" :key="i" class="h-28 w-full rounded-xl" />
     </div>
 
@@ -171,7 +184,7 @@ async function removeDoc(doc: DocumentDTO) {
             </TableHead>
           </TableRow>
         </TableHeader>
-        <TableBody v-if="pending">
+        <TableBody v-if="pending && !documents">
           <TableRow>
             <TableCell colspan="5" class="py-8 text-center text-muted-foreground">
               Loading documents...
@@ -234,7 +247,7 @@ async function removeDoc(doc: DocumentDTO) {
       </Table>
     </Card>
 
-    <ContentDocumentUploadDialog v-model:open="showUpload" @uploaded="refresh()" />
-    <ContentDocumentEditDialog :document="editingDoc" @close="editingDoc = null" @updated="refresh()" />
+    <ContentDocumentUploadDialog v-model:open="showUpload" @uploaded="handleDocumentsChanged()" />
+    <ContentDocumentEditDialog :document="editingDoc" @close="editingDoc = null" @updated="handleDocumentsChanged()" />
   </div>
 </template>

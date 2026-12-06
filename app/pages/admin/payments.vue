@@ -27,8 +27,10 @@ watch(activeTab, (tab) => {
   router.replace({ query: nextQuery })
 })
 
-const { data, pending, error, refresh } = await useFetch<PaymentsMonthDTO>('/api/payments', {
+const { data, pending, error, refresh } = useInstantFetch<PaymentsMonthDTO>('/api/payments', {
+  key: computed(() => `payments-${selectedMonth.value}`),
   query: computed(() => ({ month: selectedMonth.value })),
+  watch: [selectedMonth],
 })
 
 const editingItem = ref<PaymentItemDTO | null>(null)
@@ -81,10 +83,60 @@ function statusBadgeVariant(status: PaymentStatus): 'default' | 'secondary' | 'd
   return 'destructive'
 }
 
+function recomputeMonthSummary(monthData: PaymentsMonthDTO): PaymentsMonthDTO {
+  let monthlyTotalExpected = 0
+  let monthlyTotalPaid = 0
+  let monthlyTotalRemaining = 0
+  let paidCount = 0
+  let partialCount = 0
+  let unpaidCount = 0
+
+  for (const row of monthData.items) {
+    monthlyTotalExpected += row.amount
+    monthlyTotalPaid += row.paidAmount
+    monthlyTotalRemaining += row.remaining
+    if (row.status === 'paid')
+      paidCount++
+    else if (row.status === 'partial')
+      partialCount++
+    else
+      unpaidCount++
+  }
+
+  return {
+    ...monthData,
+    monthlyTotalExpected: Number(monthlyTotalExpected.toFixed(2)),
+    monthlyTotalPaid: Number(monthlyTotalPaid.toFixed(2)),
+    monthlyTotalRemaining: Number(monthlyTotalRemaining.toFixed(2)),
+    paidCount,
+    partialCount,
+    unpaidCount,
+  }
+}
+
+function applyOptimisticItem(studentId: string, updater: (item: PaymentItemDTO) => PaymentItemDTO) {
+  if (!data.value)
+    return
+  const nextItems = data.value.items.map(row => (row.studentId === studentId ? updater(row) : row))
+  data.value = recomputeMonthSummary({
+    ...data.value,
+    items: nextItems,
+  })
+}
+
 async function markFullPaid(item: PaymentItemDTO) {
+  const snapshot = data.value ? { ...data.value, items: data.value.items.map(i => ({ ...i })) } : null
+  applyOptimisticItem(item.studentId, row => ({
+    ...row,
+    paidAmount: row.amount,
+    remaining: 0,
+    status: 'paid',
+  }))
+  triggerRowFlash(item.studentId)
   busyStudentId.value = item.studentId
+
   try {
-    await $fetch('/api/payments', {
+    const saved = await $fetch<{ id?: string, paid_at?: string | null }>('/api/payments', {
       method: 'POST',
       body: {
         studentId: item.studentId,
@@ -96,11 +148,20 @@ async function markFullPaid(item: PaymentItemDTO) {
         note: item.note || null,
       },
     })
+    if (saved?.id) {
+      applyOptimisticItem(item.studentId, row => ({
+        ...row,
+        paymentId: saved.id ?? row.paymentId,
+        paidAt: saved.paid_at ?? row.paidAt,
+      }))
+    }
+    invalidateFetchCache('admin-summary')
+    invalidateFetchCache(`student-${item.studentId}`)
     toast.success(`${item.fullName} marked as fully paid`)
-    await refresh()
-    triggerRowFlash(item.studentId)
   }
   catch (err: any) {
+    if (snapshot)
+      data.value = snapshot
     toast.error(err?.data?.message || 'Failed to update payment')
   }
   finally {
@@ -109,9 +170,19 @@ async function markFullPaid(item: PaymentItemDTO) {
 }
 
 async function markUnpaid(item: PaymentItemDTO) {
+  const snapshot = data.value ? { ...data.value, items: data.value.items.map(i => ({ ...i })) } : null
+  applyOptimisticItem(item.studentId, row => ({
+    ...row,
+    paidAmount: 0,
+    remaining: row.amount,
+    status: 'unpaid',
+    paidAt: null,
+  }))
+  triggerRowFlash(item.studentId)
   busyStudentId.value = item.studentId
+
   try {
-    await $fetch('/api/payments', {
+    const saved = await $fetch<{ id?: string }>('/api/payments', {
       method: 'POST',
       body: {
         studentId: item.studentId,
@@ -123,11 +194,19 @@ async function markUnpaid(item: PaymentItemDTO) {
         note: item.note || null,
       },
     })
+    if (saved?.id) {
+      applyOptimisticItem(item.studentId, row => ({
+        ...row,
+        paymentId: saved.id ?? row.paymentId,
+      }))
+    }
+    invalidateFetchCache('admin-summary')
+    invalidateFetchCache(`student-${item.studentId}`)
     toast.success(`${item.fullName} reset to unpaid`)
-    await refresh()
-    triggerRowFlash(item.studentId)
   }
   catch (err: any) {
+    if (snapshot)
+      data.value = snapshot
     toast.error(err?.data?.message || 'Failed to update payment')
   }
   finally {
@@ -138,14 +217,28 @@ async function markUnpaid(item: PaymentItemDTO) {
 async function deletePayment(item: PaymentItemDTO) {
   if (!item.paymentId)
     return
+  const snapshot = data.value ? { ...data.value, items: data.value.items.map(i => ({ ...i })) } : null
+  applyOptimisticItem(item.studentId, row => ({
+    ...row,
+    paymentId: null,
+    paidAmount: 0,
+    remaining: row.amount,
+    status: 'unpaid',
+    paidAt: null,
+    note: '',
+  }))
+  triggerRowFlash(item.studentId)
   busyStudentId.value = item.studentId
+
   try {
     await $fetch(`/api/payments/${item.paymentId}`, { method: 'DELETE' })
+    invalidateFetchCache('admin-summary')
+    invalidateFetchCache(`student-${item.studentId}`)
     toast.success('Payment record removed')
-    await refresh()
-    triggerRowFlash(item.studentId)
   }
   catch (err: any) {
+    if (snapshot)
+      data.value = snapshot
     toast.error(err?.data?.message || 'Failed to delete payment')
   }
   finally {
@@ -155,6 +248,9 @@ async function deletePayment(item: PaymentItemDTO) {
 
 async function handleDialogSaved() {
   const savedStudentId = editingItem.value?.studentId
+  invalidateFetchCache('admin-summary')
+  if (savedStudentId)
+    invalidateFetchCache(`student-${savedStudentId}`)
   await refresh()
   if (savedStudentId)
     triggerRowFlash(savedStudentId)
@@ -280,7 +376,7 @@ async function handleDialogSaved() {
         </div>
 
         <!-- Mobile cards -->
-        <div v-if="pending" class="space-y-3 md:hidden">
+        <div v-if="pending && !data" class="space-y-3 md:hidden">
           <Skeleton v-for="i in 3" :key="i" class="h-32 w-full rounded-xl" />
         </div>
 
@@ -394,7 +490,7 @@ async function handleDialogSaved() {
                 </TableHead>
               </TableRow>
             </TableHeader>
-            <TableBody v-if="pending">
+            <TableBody v-if="pending && !data">
               <TableRow>
                 <TableCell colspan="7" class="py-8 text-center text-muted-foreground">
                   Loading payments...
@@ -489,7 +585,7 @@ async function handleDialogSaved() {
       <TabsContent value="alerts" class="space-y-4">
         <Transition name="fade-swap" mode="out-in">
           <div
-            v-if="!pending && alertItems.length > 0"
+            v-if="(!pending || Boolean(data)) && alertItems.length > 0"
             key="alerts-banner"
             role="status"
             class="flex items-start gap-3 rounded-lg border border-destructive/40 bg-destructive/5 px-4 py-3 text-sm"
@@ -507,7 +603,7 @@ async function handleDialogSaved() {
         </Transition>
 
         <Transition name="fade-swap" mode="out-in">
-          <Card v-if="!pending && alertItems.length === 0" key="alerts-clear">
+          <Card v-if="(!pending || Boolean(data)) && alertItems.length === 0" key="alerts-clear">
             <CardContent class="flex flex-col items-center gap-3 py-10 text-center">
               <MotionStateIllustration name="all-paid" size="lg" />
               <div class="space-y-1">
@@ -523,7 +619,7 @@ async function handleDialogSaved() {
 
           <div v-else key="alerts-list" class="space-y-4">
             <!-- Mobile cards for alerts -->
-            <div v-if="pending" class="space-y-3 md:hidden">
+            <div v-if="pending && !data" class="space-y-3 md:hidden">
               <Skeleton v-for="i in 3" :key="i" class="h-32 w-full rounded-xl" />
             </div>
 
@@ -609,7 +705,7 @@ async function handleDialogSaved() {
                     </TableHead>
                   </TableRow>
                 </TableHeader>
-                <TableBody v-if="pending">
+                <TableBody v-if="pending && !data">
                   <TableRow>
                     <TableCell colspan="7" class="py-8 text-center text-muted-foreground">
                       Checking unpaid balances...

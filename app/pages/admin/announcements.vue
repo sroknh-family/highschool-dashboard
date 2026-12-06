@@ -13,13 +13,17 @@ const {
   data: announcements,
   pending: loadingAnn,
   refresh: refreshAnn,
-} = await useFetch<AnnouncementDTO[]>('/api/announcements')
+} = useInstantFetch<AnnouncementDTO[]>('/api/announcements', {
+  key: 'admin-announcements',
+})
 
 const {
   data: schedule,
   pending: loadingSched,
   refresh: refreshSched,
-} = await useFetch<ScheduleSlotDTO[]>('/api/schedule')
+} = useInstantFetch<ScheduleSlotDTO[]>('/api/schedule', {
+  key: 'admin-schedule',
+})
 
 const search = ref('')
 const statusFilter = ref<'all' | 'published' | 'draft' | 'pinned'>('all')
@@ -62,39 +66,72 @@ function openEdit(item: AnnouncementDTO) {
   showDialog.value = true
 }
 
+function sortAnnouncements(list: AnnouncementDTO[]): AnnouncementDTO[] {
+  return [...list].sort((a, b) => {
+    if (a.pinned !== b.pinned)
+      return a.pinned ? -1 : 1
+    return new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+  })
+}
+
 async function togglePin(item: AnnouncementDTO) {
+  const snapshot = announcements.value ? [...announcements.value] : null
+  if (announcements.value) {
+    announcements.value = sortAnnouncements(
+      announcements.value.map(a => (a.id === item.id ? { ...a, pinned: !item.pinned } : a)),
+    )
+  }
   try {
     await $fetch(`/api/announcements/${item.id}`, {
       method: 'PATCH',
       body: { pinned: !item.pinned },
     })
-    await refreshAnn()
+    invalidateFetchCache('admin-summary')
+    invalidateFetchCache('student-announcements')
   }
   catch (err: any) {
+    if (snapshot)
+      announcements.value = snapshot
     toast.error(err?.data?.message || 'Failed to update pin')
   }
 }
 
 async function togglePublished(item: AnnouncementDTO) {
+  const snapshot = announcements.value ? [...announcements.value] : null
+  if (announcements.value) {
+    announcements.value = announcements.value.map(a =>
+      a.id === item.id ? { ...a, published: !item.published } : a,
+    )
+  }
   try {
     await $fetch(`/api/announcements/${item.id}`, {
       method: 'PATCH',
       body: { published: !item.published },
     })
-    await refreshAnn()
+    invalidateFetchCache('admin-summary')
+    invalidateFetchCache('student-announcements')
   }
   catch (err: any) {
+    if (snapshot)
+      announcements.value = snapshot
     toast.error(err?.data?.message || 'Failed to update visibility')
   }
 }
 
 async function deleteAnnouncement(item: AnnouncementDTO) {
+  const snapshot = announcements.value ? [...announcements.value] : null
+  if (announcements.value) {
+    announcements.value = announcements.value.filter(a => a.id !== item.id)
+  }
   try {
     await $fetch(`/api/announcements/${item.id}`, { method: 'DELETE' })
+    invalidateFetchCache('admin-summary')
+    invalidateFetchCache('student-announcements')
     toast.success('Announcement deleted')
-    await refreshAnn()
   }
   catch (err: any) {
+    if (snapshot)
+      announcements.value = snapshot
     toast.error(err?.data?.message || 'Failed to delete announcement')
   }
 }
@@ -112,6 +149,7 @@ async function addScheduleSlot() {
       },
     })
     schedRoom.value = ''
+    invalidateFetchCache('student-schedule')
     toast.success('Schedule slot added')
     await refreshSched()
   }
@@ -124,14 +162,26 @@ async function addScheduleSlot() {
 }
 
 async function deleteScheduleSlot(id: string) {
+  const snapshot = schedule.value ? [...schedule.value] : null
+  if (schedule.value) {
+    schedule.value = schedule.value.filter(s => s.id !== id)
+  }
   try {
     await $fetch(`/api/schedule/${id}`, { method: 'DELETE' })
+    invalidateFetchCache('student-schedule')
     toast.success('Schedule slot removed')
-    await refreshSched()
   }
   catch (err: any) {
+    if (snapshot)
+      schedule.value = snapshot
     toast.error(err?.data?.message || 'Failed to delete schedule slot')
   }
+}
+
+function handleAnnouncementSaved() {
+  invalidateFetchCache('admin-summary')
+  invalidateFetchCache('student-announcements')
+  void refreshAnn()
 }
 </script>
 
@@ -192,7 +242,7 @@ async function deleteScheduleSlot(id: string) {
           </div>
         </div>
 
-        <div v-if="loadingAnn" class="space-y-3">
+        <div v-if="loadingAnn && !announcements" class="space-y-3">
           <Skeleton class="h-32 w-full" />
         </div>
 
@@ -255,7 +305,7 @@ async function deleteScheduleSlot(id: string) {
           <CardDescription>Regular meeting times</CardDescription>
         </CardHeader>
         <CardContent class="space-y-4">
-          <div v-if="loadingSched" class="text-sm text-muted-foreground">
+          <div v-if="loadingSched && !schedule" class="text-sm text-muted-foreground">
             Loading schedule...
           </div>
           <TransitionGroup v-else name="list" tag="div" class="space-y-2">
@@ -327,7 +377,7 @@ async function deleteScheduleSlot(id: string) {
     <ContentAnnouncementDialog
       v-model:open="showDialog"
       :announcement="editingItem"
-      @saved="refreshAnn()"
+      @saved="handleAnnouncementSaved()"
     />
   </div>
 </template>

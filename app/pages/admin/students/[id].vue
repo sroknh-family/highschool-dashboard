@@ -9,7 +9,13 @@ definePageMeta({
 const route = useRoute()
 const studentId = computed(() => String(route.params.id))
 
-const { data, pending, error, refresh } = await useFetch<StudentDetailDTO>(() => `/api/students/${studentId.value}`)
+const { data, pending, error, refresh } = useInstantFetch<StudentDetailDTO>(
+  () => `/api/students/${studentId.value}`,
+  {
+    key: computed(() => `student-${studentId.value}`),
+    watch: [studentId],
+  },
+)
 
 const showEdit = ref(false)
 const editName = ref('')
@@ -37,6 +43,9 @@ async function saveEdit() {
       },
     })
     showEdit.value = false
+    invalidateFetchCache('admin-students')
+    invalidateFetchCache('admin-summary')
+    invalidateFetchCache('payments-')
     toast.success('Student updated')
     await refresh()
   }
@@ -51,15 +60,29 @@ async function saveEdit() {
 async function toggleActive() {
   if (!data.value)
     return
+  const prevActive = data.value.student.active
+  const nextActive = !prevActive
+  data.value = {
+    ...data.value,
+    student: { ...data.value.student, active: nextActive },
+  }
   try {
     await $fetch(`/api/students/${studentId.value}`, {
       method: 'PATCH',
-      body: { active: !data.value.student.active },
+      body: { active: nextActive },
     })
-    toast.success(data.value.student.active ? 'Student deactivated' : 'Student activated')
-    await refresh()
+    invalidateFetchCache('admin-students')
+    invalidateFetchCache('admin-summary')
+    invalidateFetchCache('payments-')
+    toast.success(nextActive ? 'Student activated' : 'Student deactivated')
   }
   catch (err: any) {
+    if (data.value) {
+      data.value = {
+        ...data.value,
+        student: { ...data.value.student, active: prevActive },
+      }
+    }
     toast.error(err?.data?.message || 'Failed to update status')
   }
 }
@@ -67,6 +90,10 @@ async function toggleActive() {
 async function deleteStudent() {
   try {
     await $fetch(`/api/students/${studentId.value}`, { method: 'DELETE' })
+    invalidateFetchCache('admin-students')
+    invalidateFetchCache('admin-summary')
+    invalidateFetchCache('payments-')
+    invalidateFetchCache('admin-approvals')
     toast.success('Student deleted')
     await navigateTo('/admin/students')
   }
@@ -82,7 +109,7 @@ async function deleteStudent() {
       <AlertDescription>{{ error.message }}</AlertDescription>
     </Alert>
 
-    <div v-if="pending" class="space-y-4">
+    <div v-if="pending && !data" class="space-y-4">
       <Skeleton class="h-10 w-64" />
       <Skeleton class="h-56 w-full" />
     </div>

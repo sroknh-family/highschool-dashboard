@@ -1,27 +1,15 @@
+import { AUTH_CACHE_TTL_MS } from '~/composables/useAuth'
+
 /**
  * app/middleware/auth.ts
  *
- * Client-side and SSR route guard.  This is a UX convenience layer only –
- * the REAL security is enforced server-side by `requireUser()` in every
- * API route.
- *
- * Rules:
- *  - /         : redirect by session (none -> /login, rejected -> /403, pending -> /pending, admin -> /admin, student -> /student)
- *  - /admin/** : must be approved admin
- *  - /student/**: must be approved (student; admins redirected to /admin)
- *  - /pending  : must have an active pending session
- *  - /login    : redirect away if already authenticated
+ * Client-side and SSR route guard. Caches the /api/auth/me response for 60s
+ * on client route switches so clicking sidebar tabs never blocks on a redundant
+ * network call, while always validating fresh on SSR, /login, and /pending.
  */
 export default defineNuxtRouteMiddleware(async (to) => {
-  // useRequestFetch() forwards the incoming Cookie header during SSR so
-  // /api/auth/me sees the session cookie on the very first page load.
   const requestFetch = useRequestFetch()
-
-  const { data: user } = await useAsyncData<{ role: string, status: string } | null>(
-    'auth-me',
-    () => requestFetch<{ role: string, status: string }>('/api/auth/me').catch(() => null),
-    { server: true },
-  )
+  const fetchedAt = useState<number>('auth-me-fetched-at', () => 0)
 
   const path = to.path
   const isRoot = path === '/'
@@ -29,6 +17,29 @@ export default defineNuxtRouteMiddleware(async (to) => {
   const isStudent = path.startsWith('/student')
   const isPending = path === '/pending'
   const isLogin = path === '/login'
+
+  const { data: user } = await useAsyncData<{ role: string, status: string } | null>(
+    'auth-me',
+    async () => {
+      const result = await requestFetch<{ role: string, status: string }>('/api/auth/me').catch(() => null)
+      fetchedAt.value = Date.now()
+      return result
+    },
+    {
+      server: true,
+      dedupe: 'defer',
+      getCachedData(key, nuxtApp) {
+        if (!import.meta.client || isPending || isLogin)
+          return undefined
+        const cached = nuxtApp.payload.data[key] ?? nuxtApp.static.data[key]
+        if (!cached)
+          return undefined
+        if (fetchedAt.value > 0 && Date.now() - fetchedAt.value < AUTH_CACHE_TTL_MS)
+          return cached
+        return undefined
+      },
+    },
+  )
 
   if (user.value?.status === 'rejected') {
     return navigateTo('/403')
@@ -45,14 +56,13 @@ export default defineNuxtRouteMiddleware(async (to) => {
   }
 
   if (isLogin) {
-    // Already logged in → redirect to their area
     if (user.value?.status === 'approved') {
       return navigateTo(user.value.role === 'admin' ? '/admin' : '/student')
     }
     if (user.value?.status === 'pending') {
       return navigateTo('/pending')
     }
-    return // allow through to login page
+    return
   }
 
   if (!user.value) {
@@ -63,7 +73,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
     if (user.value.status === 'approved') {
       return navigateTo(user.value.role === 'admin' ? '/admin' : '/student')
     }
-    return // pending users can see /pending
+    return
   }
 
   if (user.value.status !== 'approved') {

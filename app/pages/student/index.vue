@@ -10,9 +10,15 @@ definePageMeta({
 
 const { formatBytes, formatDate, formatTime, documentFileIcon, documentCategoryLabel, announcementCategoryLabel } = useFormatters()
 
-const { data: announcements, pending: loadingAnn } = await useFetch<AnnouncementDTO[]>('/api/announcements')
-const { data: documents, pending: loadingDocs } = await useFetch<DocumentDTO[]>('/api/documents')
-const { data: schedule } = await useFetch<ScheduleSlotDTO[]>('/api/schedule')
+const { data: announcements, pending: loadingAnn } = useInstantFetch<AnnouncementDTO[]>('/api/announcements', {
+  key: 'student-announcements',
+})
+const { data: documents, pending: loadingDocs } = useInstantFetch<DocumentDTO[]>('/api/documents', {
+  key: 'student-documents',
+})
+const { data: schedule } = useInstantFetch<ScheduleSlotDTO[]>('/api/schedule', {
+  key: 'student-schedule',
+})
 
 const latestAnnouncement = computed(() => announcements.value?.[0] ?? null)
 const previousAnnouncements = computed(() => (announcements.value ?? []).slice(1))
@@ -51,7 +57,7 @@ async function downloadDoc(doc: DocumentDTO) {
 
 <template>
   <div class="flex flex-col gap-6">
-    <section v-if="loadingAnn">
+    <section v-if="loadingAnn && !announcements">
       <Skeleton class="h-36 w-full rounded-xl" />
     </section>
 
@@ -167,7 +173,7 @@ async function downloadDoc(doc: DocumentDTO) {
         </div>
       </div>
 
-      <div v-if="loadingDocs" class="space-y-3">
+      <div v-if="loadingDocs && !documents" class="space-y-3">
         <Skeleton class="h-24 w-full rounded-xl" />
         <Skeleton class="h-24 w-full rounded-xl" />
       </div>
