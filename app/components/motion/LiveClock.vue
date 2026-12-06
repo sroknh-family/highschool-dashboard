@@ -100,7 +100,7 @@ onBeforeUnmount(() => {
       <PopoverTrigger as-child>
         <button
           type="button"
-          class="pressable inline-flex items-center gap-2 rounded-md border border-border/80 bg-background px-2.5 py-1 text-xs font-medium text-foreground shadow-2xs transition-colors hover:bg-accent/60"
+          class="pressable inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-md border border-border/80 bg-background px-2.5 py-1 text-xs font-medium text-foreground shadow-2xs transition-colors hover:bg-accent/60"
           title="Open calendar"
         >
           <Icon name="i-lucide-calendar" class="size-3.5 shrink-0 text-muted-foreground" />
@@ -126,7 +126,7 @@ onBeforeUnmount(() => {
     </Popover>
 
     <template #fallback>
-      <div class="inline-flex items-center gap-2 rounded-md border border-border/80 bg-background px-2.5 py-1 text-xs font-medium text-muted-foreground">
+      <div class="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-md border border-border/80 bg-background px-2.5 py-1 text-xs font-medium text-muted-foreground">
         <Icon name="i-lucide-calendar" class="size-3.5 shrink-0" />
         <span class="font-mono tabular-nums">--:--:--.000</span>
       </div>
