@@ -7,6 +7,7 @@ import {
   MAX_DOCUMENT_BYTES,
 } from '#shared/constants/content'
 import { createError } from 'h3'
+import { resolveDownloadFilename } from '../utils/documentFilename'
 
 function isMissingColumnError(err: { code?: string, message?: string } | null): boolean {
   if (!err)
@@ -283,10 +284,14 @@ export async function deleteDocument(supabase: SupabaseClient, id: string) {
   return { ok: true }
 }
 
-export async function createDocumentDownloadUrl(supabase: SupabaseClient, id: string) {
+export async function createDocumentDownloadUrl(
+  supabase: SupabaseClient,
+  id: string,
+  opts: { inline?: boolean } = {},
+) {
   const { data: doc, error: lookupError } = await supabase
     .from('documents')
-    .select('id, title, storage_path')
+    .select('id, title, storage_path, mime_type')
     .eq('id', id)
     .maybeSingle()
 
@@ -295,11 +300,14 @@ export async function createDocumentDownloadUrl(supabase: SupabaseClient, id: st
   if (!doc)
     throw createError({ statusCode: 404, message: 'Document not found' })
 
+  const filename = resolveDownloadFilename(doc.title, doc.storage_path, doc.mime_type)
   const { data: signed, error: signError } = await supabase.storage
     .from('documents')
-    .createSignedUrl(doc.storage_path, 60, {
-      download: doc.title,
-    })
+    .createSignedUrl(
+      doc.storage_path,
+      60,
+      opts.inline ? undefined : { download: filename },
+    )
 
   if (signError || !signed?.signedUrl) {
     throw createError({ statusCode: 500, message: signError?.message || 'Could not generate download link' })
@@ -309,5 +317,6 @@ export async function createDocumentDownloadUrl(supabase: SupabaseClient, id: st
     url: signed.signedUrl,
     expiresIn: 60,
     title: doc.title,
+    filename,
   }
 }

@@ -32,16 +32,6 @@ const filteredDocuments = computed(() => {
   })
 })
 
-async function downloadDoc(doc: DocumentDTO) {
-  try {
-    const res = await $fetch<{ url: string }>(`/api/documents/${doc.id}/download`)
-    window.open(res.url, '_blank', 'noopener,noreferrer')
-  }
-  catch (err: any) {
-    toast.error(err?.data?.message || 'Failed to generate download link')
-  }
-}
-
 async function removeDoc(doc: DocumentDTO) {
   const snapshot = documents.value ? [...documents.value] : null
   if (documents.value) {
@@ -151,8 +141,19 @@ function handleDocumentsChanged() {
             </Badge>
           </div>
           <div class="flex flex-wrap gap-2">
-            <Button variant="outline" size="sm" class="pressable flex-1" @click="downloadDoc(doc)">
-              Download
+            <Button variant="outline" size="sm" class="pressable" as-child>
+              <a
+                :href="`/api/documents/${doc.id}/download?redirect=1&inline=1`"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                View
+              </a>
+            </Button>
+            <Button variant="outline" size="sm" class="pressable flex-1" as-child>
+              <a :href="`/api/documents/${doc.id}/download?redirect=1`">
+                Download
+              </a>
             </Button>
             <Button variant="ghost" size="sm" class="pressable" @click="editingDoc = doc">
               Edit
@@ -225,8 +226,19 @@ function handleDocumentsChanged() {
             <TableCell>{{ formatDate(doc.created_at) }}</TableCell>
             <TableCell class="text-right">
               <div class="flex flex-wrap justify-end gap-1.5">
-                <Button variant="outline" size="sm" class="pressable" @click="downloadDoc(doc)">
-                  Download
+                <Button variant="ghost" size="sm" class="pressable" as-child>
+                  <a
+                    :href="`/api/documents/${doc.id}/download?redirect=1&inline=1`"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    View
+                  </a>
+                </Button>
+                <Button variant="outline" size="sm" class="pressable" as-child>
+                  <a :href="`/api/documents/${doc.id}/download?redirect=1`">
+                    Download
+                  </a>
                 </Button>
                 <Button variant="ghost" size="sm" class="pressable" @click="editingDoc = doc">
                   Edit

@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type { AnnouncementDTO, DocumentDTO, ScheduleSlotDTO } from '#shared/types/domain'
 import { DOCUMENT_CATEGORIES, WEEKDAYS_SHORT } from '#shared/constants/content'
-import { toast } from 'vue-sonner'
 
 definePageMeta({
   layout: 'student',
@@ -30,7 +29,6 @@ const showAllAnnouncements = ref(false)
 
 const docSearch = ref('')
 const docCategory = ref('all')
-const downloadingId = ref<string | null>(null)
 
 const filteredDocuments = computed(() => {
   const list = documents.value ?? []
@@ -43,20 +41,6 @@ const filteredDocuments = computed(() => {
     return matchesCat && matchesQuery
   })
 })
-
-async function downloadDoc(doc: DocumentDTO) {
-  downloadingId.value = doc.id
-  try {
-    const res = await $fetch<{ url: string }>(`/api/documents/${doc.id}/download`)
-    window.open(res.url, '_blank', 'noopener,noreferrer')
-  }
-  catch (err: any) {
-    toast.error(err?.data?.message || 'Failed to download document')
-  }
-  finally {
-    downloadingId.value = null
-  }
-}
 </script>
 
 <template>
@@ -204,14 +188,31 @@ async function downloadDoc(doc: DocumentDTO) {
                 </p>
               </div>
             </div>
-            <Button
-              class="pressable min-h-11 w-full shrink-0 sm:w-auto sm:px-5"
-              :disabled="downloadingId === doc.id"
-              @click="downloadDoc(doc)"
-            >
-              <Icon name="i-lucide-download" class="mr-2 size-4" />
-              {{ downloadingId === doc.id ? 'Preparing...' : 'Download' }}
-            </Button>
+            <div class="flex flex-wrap gap-2 sm:shrink-0">
+              <Button
+                variant="outline"
+                class="pressable min-h-11 flex-1 sm:flex-initial sm:px-4"
+                as-child
+              >
+                <a
+                  :href="`/api/documents/${doc.id}/download?redirect=1&inline=1`"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <Icon name="i-lucide-eye" class="mr-2 size-4" />
+                  View
+                </a>
+              </Button>
+              <Button
+                class="pressable min-h-11 flex-1 sm:flex-initial sm:px-5"
+                as-child
+              >
+                <a :href="`/api/documents/${doc.id}/download?redirect=1`">
+                  <Icon name="i-lucide-download" class="mr-2 size-4" />
+                  Download
+                </a>
+              </Button>
+            </div>
           </CardContent>
         </Card>
       </TransitionGroup>
