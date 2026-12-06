@@ -146,9 +146,7 @@ function handleDocumentsChanged() {
 
     <MotionReveal :delay="100">
       <!-- Mobile cards -->
-      <div v-if="pending && !documents" class="space-y-3 md:hidden">
-        <Skeleton v-for="i in 3" :key="i" class="h-28 w-full rounded-xl" />
-      </div>
+      <MotionCardSkeleton v-if="pending && !documents" :count="3" class="md:hidden" />
 
       <TransitionGroup
         v-else
@@ -234,13 +232,7 @@ function handleDocumentsChanged() {
               </TableHead>
             </TableRow>
           </TableHeader>
-          <TableBody v-if="pending && !documents">
-            <TableRow>
-              <TableCell colspan="6" class="py-8 text-center text-muted-foreground">
-                Loading documents...
-              </TableCell>
-            </TableRow>
-          </TableBody>
+          <MotionTableSkeleton v-if="pending && !documents" :columns="6" :rows="4" />
           <TransitionGroup
             v-else
             tag="tbody"

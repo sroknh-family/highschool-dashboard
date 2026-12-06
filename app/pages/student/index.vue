@@ -211,10 +211,7 @@ function toggleClassFilter(classId: string) {
         />
       </div>
 
-      <div v-if="loadingDocs && !documents" class="space-y-3">
-        <Skeleton class="h-24 w-full rounded-xl" />
-        <Skeleton class="h-24 w-full rounded-xl" />
-      </div>
+      <MotionCardSkeleton v-if="loadingDocs && !documents" :count="2" />
 
       <TransitionGroup v-else-if="filteredDocuments.length > 0" name="list" tag="div" class="flex flex-col gap-3">
         <Card v-for="doc in filteredDocuments" :key="doc.id" class="motion-card">

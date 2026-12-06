@@ -367,6 +367,29 @@ button,
   }
 }
 
+@keyframes skeleton-shimmer {
+  0% {
+    transform: translate3d(-100%, 0, 0);
+  }
+
+  100% {
+    transform: translate3d(100%, 0, 0);
+  }
+}
+
+.skeleton-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in oklab, var(--foreground) 7%, transparent) 50%,
+    transparent 100%
+  );
+  animation: skeleton-shimmer 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .page-enter-active,
   .page-leave-active,
@@ -388,7 +411,8 @@ button,
   .animate-svg-float,
   .animate-svg-pulse-ring,
   .row-updated,
-  .motion-reveal {
+  .motion-reveal,
+  .skeleton-shimmer::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     stroke-dashoffset: 0 !important;

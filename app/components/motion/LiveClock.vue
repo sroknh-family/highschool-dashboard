@@ -3,7 +3,6 @@ import type { DateValue } from '@internationalized/date'
 import { getLocalTimeZone, today } from '@internationalized/date'
 
 const hmsText = ref('--:--:--')
-const msText = ref('.000')
 const dateTextShort = ref('')
 const dateTextFull = ref('')
 const selectedDate = shallowRef<DateValue | undefined>(undefined)
@@ -13,14 +12,6 @@ let lastDateKey = ''
 
 function pad2(n: number): string {
   return n < 10 ? `0${n}` : `${n}`
-}
-
-function pad3(n: number): string {
-  if (n < 10)
-    return `00${n}`
-  if (n < 100)
-    return `0${n}`
-  return `${n}`
 }
 
 function updateClock() {
@@ -41,21 +32,27 @@ function updateClock() {
   }
 
   hmsText.value = `${pad2(now.getHours())}:${pad2(now.getMinutes())}:${pad2(now.getSeconds())}`
-  msText.value = `.${pad3(now.getMilliseconds())}`
+}
+
+function scheduleNextSecond() {
+  stopTimer()
+  if (document.hidden)
+    return
+  const delay = Math.max(50, 1000 - (Date.now() % 1000))
+  timerId = window.setTimeout(() => {
+    updateClock()
+    scheduleNextSecond()
+  }, delay)
 }
 
 function startTimer() {
-  if (timerId !== undefined)
-    return
   updateClock()
-  if (!document.hidden) {
-    timerId = window.setInterval(updateClock, 47)
-  }
+  scheduleNextSecond()
 }
 
 function stopTimer() {
   if (timerId !== undefined) {
-    window.clearInterval(timerId)
+    window.clearTimeout(timerId)
     timerId = undefined
   }
 }
@@ -107,10 +104,7 @@ onBeforeUnmount(() => {
           <span class="sm:hidden">{{ dateTextShort }}</span>
           <span class="hidden sm:inline">{{ dateTextFull }}</span>
           <span class="h-3.5 w-px bg-border" aria-hidden="true" />
-          <span class="inline-flex items-baseline font-mono tabular-nums tracking-tight">
-            <span>{{ hmsText }}</span>
-            <span class="text-[11px] text-muted-foreground">{{ msText }}</span>
-          </span>
+          <span class="font-mono tabular-nums tracking-tight">{{ hmsText }}</span>
         </button>
       </PopoverTrigger>
 
@@ -128,7 +122,7 @@ onBeforeUnmount(() => {
     <template #fallback>
       <div class="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-md border border-border/80 bg-background px-2.5 py-1 text-xs font-medium text-muted-foreground">
         <Icon name="i-lucide-calendar" class="size-3.5 shrink-0" />
-        <span class="font-mono tabular-nums">--:--:--.000</span>
+        <span class="font-mono tabular-nums">--:--:--</span>
       </div>
     </template>
   </ClientOnly>

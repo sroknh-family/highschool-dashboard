@@ -228,9 +228,11 @@ async function deleteClassItem(item: ClassDTO) {
     </MotionReveal>
 
     <MotionReveal :delay="190">
-      <div v-if="pending && !classes" class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <Skeleton v-for="i in 3" :key="i" class="h-52 w-full rounded-xl" />
-      </div>
+      <MotionCardSkeleton
+        v-if="pending && !classes"
+        :count="3"
+        grid-class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
+      />
 
       <TransitionGroup
         v-else-if="filteredClasses.length > 0"

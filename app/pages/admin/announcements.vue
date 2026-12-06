@@ -244,9 +244,7 @@ function handleAnnouncementSaved() {
           </div>
         </div>
 
-        <div v-if="loadingAnn && !announcements" class="space-y-3">
-          <Skeleton class="h-32 w-full" />
-        </div>
+        <MotionCardSkeleton v-if="loadingAnn && !announcements" :count="2" />
 
         <TransitionGroup v-else name="list" tag="div" class="space-y-4">
           <Card v-for="item in filteredAnnouncements" :key="item.id" class="motion-card">
@@ -307,8 +305,9 @@ function handleAnnouncementSaved() {
             <CardDescription>Regular meeting times</CardDescription>
           </CardHeader>
           <CardContent class="space-y-4">
-            <div v-if="loadingSched && !schedule" class="text-sm text-muted-foreground">
-              Loading schedule...
+            <div v-if="loadingSched && !schedule" class="space-y-2">
+              <Skeleton class="h-14 w-full rounded-lg" />
+              <Skeleton class="h-14 w-full rounded-lg" />
             </div>
             <TransitionGroup v-else name="list" tag="div" class="space-y-2">
               <div

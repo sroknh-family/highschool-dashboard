@@ -358,9 +358,7 @@ async function handleDialogSaved() {
           </div>
 
           <!-- Mobile cards -->
-          <div v-if="pending && !data" class="space-y-3 md:hidden">
-            <Skeleton v-for="i in 3" :key="i" class="h-32 w-full rounded-xl" />
-          </div>
+          <MotionCardSkeleton v-if="pending && !data" :count="3" class="md:hidden" />
 
           <TransitionGroup
             v-else
@@ -407,13 +405,7 @@ async function handleDialogSaved() {
                   </TableHead>
                 </TableRow>
               </TableHeader>
-              <TableBody v-if="pending && !data">
-                <TableRow>
-                  <TableCell colspan="7" class="py-8 text-center text-muted-foreground">
-                    Loading payments...
-                  </TableCell>
-                </TableRow>
-              </TableBody>
+              <MotionTableSkeleton v-if="pending && !data" :columns="7" :rows="4" />
               <TransitionGroup
                 v-else
                 tag="tbody"
@@ -531,9 +523,7 @@ async function handleDialogSaved() {
 
             <div v-else key="alerts-list" class="space-y-4">
               <!-- Mobile cards for alerts -->
-              <div v-if="pending && !data" class="space-y-3 md:hidden">
-                <Skeleton v-for="i in 3" :key="i" class="h-32 w-full rounded-xl" />
-              </div>
+              <MotionCardSkeleton v-if="pending && !data" :count="3" class="md:hidden" />
 
               <TransitionGroup
                 v-else
@@ -569,13 +559,7 @@ async function handleDialogSaved() {
                       </TableHead>
                     </TableRow>
                   </TableHeader>
-                  <TableBody v-if="pending && !data">
-                    <TableRow>
-                      <TableCell colspan="7" class="py-8 text-center text-muted-foreground">
-                        Checking unpaid balances...
-                      </TableCell>
-                    </TableRow>
-                  </TableBody>
+                  <MotionTableSkeleton v-if="pending && !data" :columns="7" :rows="4" />
                   <TransitionGroup
                     v-else
                     tag="tbody"

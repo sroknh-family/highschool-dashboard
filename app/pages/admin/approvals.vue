@@ -259,9 +259,7 @@ async function submitFillAndApprove(payload: { userId: string, fullName: string,
 
         <!-- Mobile pending cards -->
         <div class="space-y-3 p-4 pt-0 md:hidden">
-          <div v-if="pending && !data" class="space-y-3">
-            <Skeleton v-for="i in 2" :key="i" class="h-32 w-full rounded-xl" />
-          </div>
+          <MotionCardSkeleton v-if="pending && !data" :count="2" />
           <TransitionGroup v-else name="list" tag="div" class="flex flex-col gap-3">
             <Card v-for="u in pendingUsers" :key="u.id" class="motion-card">
               <CardContent class="space-y-3 p-4">
@@ -364,13 +362,7 @@ async function submitFillAndApprove(payload: { userId: string, fullName: string,
               </TableHead>
             </TableRow>
           </TableHeader>
-          <TableBody v-if="pending && !data">
-            <TableRow>
-              <TableCell colspan="5" class="py-8 text-center text-muted-foreground">
-                Loading requests...
-              </TableCell>
-            </TableRow>
-          </TableBody>
+          <MotionTableSkeleton v-if="pending && !data" :columns="5" :rows="3" />
           <TransitionGroup
             v-else
             tag="tbody"
@@ -486,7 +478,8 @@ async function submitFillAndApprove(payload: { userId: string, fullName: string,
 
         <!-- Mobile all users cards -->
         <div class="space-y-3 p-4 pt-0 md:hidden">
-          <TransitionGroup name="list" tag="div" class="flex flex-col gap-3">
+          <MotionCardSkeleton v-if="pending && !data" :count="2" />
+          <TransitionGroup v-else name="list" tag="div" class="flex flex-col gap-3">
             <Card v-for="u in otherUsers" :key="u.id" class="motion-card">
               <CardContent class="space-y-3 p-4">
                 <div class="flex items-start justify-between gap-2">
@@ -600,7 +593,9 @@ async function submitFillAndApprove(payload: { userId: string, fullName: string,
               </TableHead>
             </TableRow>
           </TableHeader>
+          <MotionTableSkeleton v-if="pending && !data" :columns="6" :rows="3" />
           <TransitionGroup
+            v-else
             tag="tbody"
             name="list"
             data-slot="table-body"

@@ -48,6 +48,7 @@ const dir = computed(() => textDirection.value === 'rtl' ? 'rtl' : 'ltr')
   <Body class="overscroll-none antialiased bg-background text-foreground">
     <ConfigProvider :dir="dir">
       <div id="app" vaul-drawer-wrapper class="relative">
+        <NuxtLoadingIndicator color="var(--primary)" :height="2" :throttle="120" />
         <NuxtLayout>
           <NuxtPage />
         </NuxtLayout>

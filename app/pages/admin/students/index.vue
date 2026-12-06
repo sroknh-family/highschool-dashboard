@@ -188,9 +188,7 @@ async function confirmDeleteStudent() {
 
     <MotionReveal :delay="100">
       <!-- Mobile cards -->
-      <div v-if="pending && !students" class="space-y-3 md:hidden">
-        <Skeleton v-for="i in 3" :key="i" class="h-28 w-full rounded-xl" />
-      </div>
+      <MotionCardSkeleton v-if="pending && !students" :count="3" class="md:hidden" />
 
       <TransitionGroup
         v-else
@@ -258,13 +256,7 @@ async function confirmDeleteStudent() {
               </TableHead>
             </TableRow>
           </TableHeader>
-          <TableBody v-if="pending && !students">
-            <TableRow>
-              <TableCell colspan="5" class="py-8 text-center text-muted-foreground">
-                Loading students...
-              </TableCell>
-            </TableRow>
-          </TableBody>
+          <MotionTableSkeleton v-if="pending && !students" :columns="5" :rows="4" />
           <TransitionGroup
             v-else
             tag="tbody"

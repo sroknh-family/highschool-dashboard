@@ -7,12 +7,71 @@ import { shouldUseInstantCache } from '#shared/utils/fetchCache'
  * Only read and written inside `import.meta.client` guards so SSR isolates stay stateless.
  */
 const fetchedAtMap = new Map<string, number>()
+const prefetchInFlight = new Set<string>()
+const PREFETCH_FRESH_MS = 15_000
 
 export interface InstantFetchOptions<T> {
   key: MaybeRefOrGetter<string>
   query?: UseFetchOptions<T>['query']
   watch?: UseFetchOptions<T>['watch']
   staleMs?: number
+}
+
+function getPrefetchTargets(path: string): Array<{ key: string, url: string }> {
+  const clean = path.split('?')[0] || path
+  switch (clean) {
+    case '/admin':
+      return [{ key: 'admin-summary', url: '/api/admin/summary' }]
+    case '/admin/classes':
+      return [{ key: 'admin-classes', url: '/api/classes' }]
+    case '/admin/students':
+      return [{ key: 'admin-students', url: '/api/students' }]
+    case '/admin/payments': {
+      const month = new Date().toISOString().slice(0, 7)
+      return [{ key: `payments-${month}`, url: `/api/payments?month=${month}` }]
+    }
+    case '/admin/documents':
+      return [
+        { key: 'admin-documents', url: '/api/documents' },
+        { key: 'admin-classes', url: '/api/classes' },
+      ]
+    case '/admin/announcements':
+      return [
+        { key: 'admin-announcements', url: '/api/announcements' },
+        { key: 'admin-schedule', url: '/api/schedule' },
+      ]
+    case '/admin/approvals':
+      return [{ key: 'admin-approvals', url: '/api/approvals' }]
+    default:
+      return []
+  }
+}
+
+/** Prefetch route API payloads on sidebar hover/focus so tab switches render instantly. */
+export function prefetchRouteData(path: string) {
+  if (!import.meta.client)
+    return
+
+  const nuxtApp = tryUseNuxtApp()
+  if (!nuxtApp)
+    return
+
+  for (const target of getPrefetchTargets(path)) {
+    const lastAt = fetchedAtMap.get(target.key) ?? 0
+    if (Date.now() - lastAt < PREFETCH_FRESH_MS || prefetchInFlight.has(target.key))
+      continue
+
+    prefetchInFlight.add(target.key)
+    $fetch(target.url)
+      .then((data) => {
+        nuxtApp.payload.data[target.key] = data
+        fetchedAtMap.set(target.key, Date.now())
+      })
+      .catch(() => {})
+      .finally(() => {
+        prefetchInFlight.delete(target.key)
+      })
+  }
 }
 
 /** Mark cached fetch keys stale so the next page visit or mount silently revalidates. */
