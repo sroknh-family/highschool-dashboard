@@ -7,6 +7,37 @@ import { isMissingClassesSchemaError, listClassSummariesMap } from './classes.se
 
 const CLASS_MIGRATION_HINT = 'Assigning a class requires running supabase/migrations/0004_classes.sql in Supabase SQL Editor first.'
 
+/**
+ * Resolve active assigned class IDs for an authenticated Telegram account (`app_users.id`).
+ * Used to scope student portal data (classes, documents, announcements) to their enrolled class(es).
+ */
+export async function getStudentClassIdsForUser(
+  supabase: SupabaseClient,
+  appUserId: string,
+): Promise<string[]> {
+  if (!appUserId)
+    return []
+
+  const { data, error } = await supabase
+    .from('students')
+    .select('class_id')
+    .eq('app_user_id', appUserId)
+    .eq('active', true)
+
+  if (isMissingClassesSchemaError(error))
+    return []
+  if (error)
+    throw createError({ statusCode: 500, message: error.message })
+
+  const ids = new Set<string>()
+  for (const row of data ?? []) {
+    const cid = (row as { class_id?: string | null }).class_id
+    if (cid)
+      ids.add(cid)
+  }
+  return [...ids]
+}
+
 function isMissingColumnError(err: { code?: string, message?: string } | null): boolean {
   if (!err)
     return false

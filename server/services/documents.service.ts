@@ -47,7 +47,7 @@ function normalizeDocRow(
 
 export async function listDocuments(
   supabase: SupabaseClient,
-  opts: { q?: string, category?: string, classId?: string } = {},
+  opts: { q?: string, category?: string, classId?: string, allowedClassIds?: string[] | null } = {},
 ): Promise<DocumentDTO[]> {
   const [primaryRes, classMap] = await Promise.all([
     supabase
@@ -100,6 +100,11 @@ export async function listDocuments(
   }
 
   let items = rawRows.map(row => normalizeDocRow(row, classMap))
+
+  if (opts.allowedClassIds !== undefined && opts.allowedClassIds !== null) {
+    const allowed = new Set(opts.allowedClassIds)
+    items = items.filter(d => d.class_id === null || allowed.has(d.class_id))
+  }
 
   const category = String(opts.category || '').trim()
   if (category && category !== 'all') {
@@ -345,18 +350,40 @@ export async function deleteDocument(supabase: SupabaseClient, id: string) {
 export async function createDocumentDownloadUrl(
   supabase: SupabaseClient,
   id: string,
-  opts: { inline?: boolean } = {},
+  opts: { inline?: boolean, allowedClassIds?: string[] | null } = {},
 ) {
-  const { data: doc, error: lookupError } = await supabase
+  const primary = await supabase
     .from('documents')
-    .select('id, title, storage_path, mime_type')
+    .select('id, title, storage_path, mime_type, class_id')
     .eq('id', id)
     .maybeSingle()
 
-  if (lookupError)
-    throw createError({ statusCode: 500, message: lookupError.message })
+  let doc: { id: string, title: string, storage_path: string, mime_type: string | null, class_id?: string | null } | null
+  if (isMissingColumnError(primary.error)) {
+    const fallback = await supabase
+      .from('documents')
+      .select('id, title, storage_path, mime_type')
+      .eq('id', id)
+      .maybeSingle()
+
+    if (fallback.error)
+      throw createError({ statusCode: 500, message: fallback.error.message })
+    doc = fallback.data
+  }
+  else {
+    if (primary.error)
+      throw createError({ statusCode: 500, message: primary.error.message })
+    doc = primary.data
+  }
+
   if (!doc)
     throw createError({ statusCode: 404, message: 'Document not found' })
+
+  if (opts.allowedClassIds !== undefined && opts.allowedClassIds !== null && doc.class_id) {
+    if (!opts.allowedClassIds.includes(doc.class_id)) {
+      throw createError({ statusCode: 403, message: 'This document belongs to another class.' })
+    }
+  }
 
   const filename = resolveDownloadFilename(doc.title, doc.storage_path, doc.mime_type)
   const { data: signed, error: signError } = await supabase.storage

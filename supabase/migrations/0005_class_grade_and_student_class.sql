@@ -14,3 +14,8 @@ alter table public.students
   add column if not exists class_id uuid references public.classes(id) on delete set null;
 
 create index if not exists students_class_id_idx on public.students(class_id);
+
+alter table public.announcements
+  add column if not exists class_id uuid references public.classes(id) on delete set null;
+
+create index if not exists announcements_class_id_idx on public.announcements(class_id);

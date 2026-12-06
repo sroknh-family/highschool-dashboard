@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { AnnouncementDTO, ScheduleSlotDTO } from '#shared/types/domain'
+import type { AnnouncementDTO, ClassDTO, ScheduleSlotDTO } from '#shared/types/domain'
 import { ANNOUNCEMENT_CATEGORIES, WEEKDAYS } from '#shared/constants/content'
 import { toast } from 'vue-sonner'
 
@@ -7,7 +7,7 @@ definePageMeta({
   middleware: 'auth',
 })
 
-const { formatDate, formatTime, announcementCategoryLabel } = useFormatters()
+const { formatDate, formatTime, formatClassLabel, announcementCategoryLabel } = useFormatters()
 
 const {
   data: announcements,
@@ -25,8 +25,16 @@ const {
   key: 'admin-schedule',
 })
 
+const {
+  data: classes,
+  refresh: refreshClasses,
+} = useInstantFetch<ClassDTO[]>('/api/classes', {
+  key: 'admin-classes',
+})
+
 useLiveTopics(['announcements'], () => refreshAnn())
 useLiveTopics(['schedule'], () => refreshSched())
+useLiveTopics(['classes'], () => refreshClasses())
 
 const search = ref('')
 const statusFilter = ref<'all' | 'published' | 'draft' | 'pinned'>('all')
@@ -37,6 +45,7 @@ const statusOptions: ReadonlyArray<{ value: 'all' | 'published' | 'draft' | 'pin
   { value: 'pinned', label: 'Pinned' },
 ]
 const categoryFilter = ref('all')
+const classFilter = ref('all')
 
 const showDialog = ref(false)
 const editingItem = ref<AnnouncementDTO | null>(null)
@@ -59,8 +68,19 @@ const filteredAnnouncements = computed(() => {
       return false
     if (categoryFilter.value !== 'all' && item.category !== categoryFilter.value)
       return false
-    if (q && !item.title.toLowerCase().includes(q) && !item.body.toLowerCase().includes(q))
+    if (classFilter.value === 'unassigned' && item.class_id)
       return false
+    if (classFilter.value !== 'all' && classFilter.value !== 'unassigned' && item.class_id !== classFilter.value)
+      return false
+    if (
+      q
+      && !item.title.toLowerCase().includes(q)
+      && !item.body.toLowerCase().includes(q)
+      && !(item.classInfo?.subject || '').toLowerCase().includes(q)
+      && !(item.classInfo?.grade || '').toLowerCase().includes(q)
+    ) {
+      return false
+    }
     return true
   })
 })
@@ -241,6 +261,22 @@ function handleAnnouncementSaved() {
                 </SelectItem>
               </SelectContent>
             </Select>
+            <Select v-if="(classes?.length ?? 0) > 0" v-model="classFilter">
+              <SelectTrigger class="h-8 w-44 text-xs">
+                <SelectValue placeholder="All Classes" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">
+                  All Classes
+                </SelectItem>
+                <SelectItem v-for="cls in classes" :key="cls.id" :value="cls.id">
+                  {{ formatClassLabel(cls) }}
+                </SelectItem>
+                <SelectItem value="unassigned">
+                  General (All Students)
+                </SelectItem>
+              </SelectContent>
+            </Select>
           </div>
         </div>
 
@@ -253,6 +289,9 @@ function handleAnnouncementSaved() {
                 <div class="flex flex-wrap items-center gap-2">
                   <Badge v-if="item.pinned" variant="default">
                     Pinned
+                  </Badge>
+                  <Badge v-if="item.classInfo" variant="outline">
+                    {{ formatClassLabel(item.classInfo) }}
                   </Badge>
                   <Badge variant="secondary">
                     {{ announcementCategoryLabel(item.category) }}
@@ -293,7 +332,7 @@ function handleAnnouncementSaved() {
             key="empty-announcements"
             illustration="empty-announcements"
             card
-            :description="search || statusFilter !== 'all' || categoryFilter !== 'all' ? 'No announcements match your filter.' : 'No announcements yet.'"
+            :description="search || statusFilter !== 'all' || categoryFilter !== 'all' || classFilter !== 'all' ? 'No announcements match your filter.' : 'No announcements yet.'"
           />
         </TransitionGroup>
       </MotionReveal>
@@ -379,6 +418,7 @@ function handleAnnouncementSaved() {
     <ContentAnnouncementDialog
       v-model:open="showDialog"
       :announcement="editingItem"
+      :classes="classes ?? []"
       @saved="handleAnnouncementSaved()"
     />
   </div>

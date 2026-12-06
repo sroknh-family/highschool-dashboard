@@ -1,26 +1,36 @@
 <script setup lang="ts">
-import type { AnnouncementCategory, AnnouncementDTO } from '#shared/types/domain'
+import type { AnnouncementCategory, AnnouncementDTO, ClassDTO } from '#shared/types/domain'
 import { ANNOUNCEMENT_CATEGORIES } from '#shared/constants/content'
 import { toast } from 'vue-sonner'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   open: boolean
   announcement?: AnnouncementDTO | null
-}>()
+  classes?: ClassDTO[]
+}>(), {
+  announcement: null,
+  classes: () => [],
+})
 
 const emit = defineEmits<{
   'update:open': [value: boolean]
   'saved': []
 }>()
 
+const { formatClassLabel } = useFormatters()
 const title = ref('')
 const body = ref('')
 const category = ref<AnnouncementCategory>('general')
+const classId = ref<string>('__none__')
 const pinned = ref(false)
 const published = ref(true)
 const saving = ref(false)
 
 const isEditing = computed(() => Boolean(props.announcement))
+const availableClasses = computed(() => {
+  const currentId = props.announcement?.class_id
+  return (props.classes ?? []).filter(c => c.active || c.id === currentId)
+})
 
 watch(() => [props.open, props.announcement] as const, ([isOpen, ann]) => {
   if (!isOpen)
@@ -29,6 +39,7 @@ watch(() => [props.open, props.announcement] as const, ([isOpen, ann]) => {
     title.value = ann.title
     body.value = ann.body
     category.value = ann.category || 'general'
+    classId.value = ann.class_id || '__none__'
     pinned.value = ann.pinned
     published.value = ann.published
   }
@@ -36,6 +47,7 @@ watch(() => [props.open, props.announcement] as const, ([isOpen, ann]) => {
     title.value = ''
     body.value = ''
     category.value = 'general'
+    classId.value = '__none__'
     pinned.value = false
     published.value = true
   }
@@ -51,6 +63,7 @@ async function handleSave() {
       title: title.value.trim(),
       body: body.value.trim(),
       category: category.value,
+      class_id: classId.value === '__none__' ? null : classId.value,
       pinned: pinned.value,
       published: published.value,
     }
@@ -88,7 +101,7 @@ async function handleSave() {
       <DialogHeader>
         <DialogTitle>{{ isEditing ? 'Edit Announcement' : 'New Announcement' }}</DialogTitle>
         <DialogDescription>
-          Organize notices by category, pin urgent items, or save as a draft first.
+          Target a specific class or all students, organize notices by category, or save as a draft first.
         </DialogDescription>
       </DialogHeader>
 
@@ -98,18 +111,37 @@ async function handleSave() {
           <Input id="ann-title" v-model="title" placeholder="Announcement title" required />
         </div>
 
-        <div class="space-y-2">
-          <Label for="ann-cat">Category</Label>
-          <Select v-model="category">
-            <SelectTrigger id="ann-cat">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem v-for="cat in ANNOUNCEMENT_CATEGORIES" :key="cat.value" :value="cat.value">
-                {{ cat.label }}
-              </SelectItem>
-            </SelectContent>
-          </Select>
+        <div class="grid gap-4 sm:grid-cols-2">
+          <div class="space-y-2">
+            <Label for="ann-cat">Category</Label>
+            <Select v-model="category">
+              <SelectTrigger id="ann-cat">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem v-for="cat in ANNOUNCEMENT_CATEGORIES" :key="cat.value" :value="cat.value">
+                  {{ cat.label }}
+                </SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div class="space-y-2">
+            <Label for="ann-class">Class</Label>
+            <Select v-model="classId">
+              <SelectTrigger id="ann-class">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__none__">
+                  All Classes (General)
+                </SelectItem>
+                <SelectItem v-for="cls in availableClasses" :key="cls.id" :value="cls.id">
+                  {{ formatClassLabel(cls) }} · {{ cls.teacher_name }}
+                </SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
         </div>
 
         <div class="space-y-2">

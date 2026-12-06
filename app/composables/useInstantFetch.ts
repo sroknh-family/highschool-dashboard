@@ -45,6 +45,7 @@ function getPrefetchTargets(path: string): Array<{ key: string, url: string }> {
       return [
         { key: 'admin-announcements', url: '/api/announcements' },
         { key: 'admin-schedule', url: '/api/schedule' },
+        { key: 'admin-classes', url: '/api/classes' },
       ]
     case '/admin/approvals':
       return [

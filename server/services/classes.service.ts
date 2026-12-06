@@ -91,7 +91,7 @@ export async function listClassSummariesMap(supabase: SupabaseClient): Promise<M
 
 export async function listClasses(
   supabase: SupabaseClient,
-  opts: { activeOnly?: boolean, q?: string } = {},
+  opts: { activeOnly?: boolean, q?: string, allowedClassIds?: string[] | null } = {},
 ): Promise<ClassDTO[]> {
   let classesQuery = supabase
     .from('classes')
@@ -146,6 +146,11 @@ export async function listClasses(
   }
 
   let items = rawClasses.map(row => normalizeClassRow(row, docCounts.get(row.id) ?? 0))
+
+  if (opts.allowedClassIds !== undefined && opts.allowedClassIds !== null) {
+    const allowed = new Set(opts.allowedClassIds)
+    items = items.filter(c => allowed.has(c.id))
+  }
 
   const q = String(opts.q || '').trim().toLowerCase()
   if (q) {

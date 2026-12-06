@@ -128,7 +128,24 @@ describe('shared Zod validation schemas', () => {
     expect(parsed.published).toBe(true)
     expect(parsed.pinned).toBe(false)
 
-    expect(updateAnnouncementSchema.safeParse({ category: 'exam', pinned: true }).success).toBe(true)
+    expect(createAnnouncementSchema.safeParse({
+      title: 'Chemistry Midterm',
+      body: 'Bring periodic table.',
+      category: 'exam',
+      class_id: VALID_UUID,
+    }).success).toBe(true)
+    expect(createAnnouncementSchema.safeParse({
+      title: 'Holiday',
+      body: 'No class Friday.',
+      class_id: null,
+    }).success).toBe(true)
+    expect(createAnnouncementSchema.safeParse({
+      title: 'Bad Class',
+      body: 'Test',
+      class_id: 'not-a-uuid',
+    }).success).toBe(false)
+
+    expect(updateAnnouncementSchema.safeParse({ category: 'exam', pinned: true, class_id: VALID_UUID }).success).toBe(true)
     expect(updateAnnouncementSchema.safeParse({ category: 'unknown' }).success).toBe(false)
   })
 

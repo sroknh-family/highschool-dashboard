@@ -197,6 +197,14 @@ function openFillAndApprove(user: AppUserDTO) {
   fillApproveUser.value = user
 }
 
+function approveAsStudent(user: AppUserDTO) {
+  if (linkedStudentForUser(user.id)) {
+    void updateUser(user.id, { status: 'approved', role: 'student' }, 'Approved as student')
+    return
+  }
+  openFillAndApprove(user)
+}
+
 async function submitFillAndApprove(payload: { userId: string, fullName: string, contact: string | null, classId: string | null }) {
   markLocalMutation()
   fillSaving.value = true
@@ -322,7 +330,7 @@ async function submitFillAndApprove(payload: { userId: string, fullName: string,
                     variant="outline"
                     class="pressable"
                     :disabled="busyId === u.id"
-                    @click="updateUser(u.id, { status: 'approved', role: 'student' }, 'Approved as student')"
+                    @click="approveAsStudent(u)"
                   >
                     Student
                   </Button>
@@ -427,7 +435,7 @@ async function submitFillAndApprove(payload: { userId: string, fullName: string,
                     variant="outline"
                     class="pressable"
                     :disabled="busyId === u.id"
-                    @click="updateUser(u.id, { status: 'approved', role: 'student' }, 'Approved as student')"
+                    @click="approveAsStudent(u)"
                   >
                     Approve Student
                   </Button>

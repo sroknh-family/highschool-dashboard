@@ -101,6 +101,9 @@ function toggleClassFilter(classId: string) {
               <Badge variant="default">
                 {{ latestAnnouncement.pinned ? 'Pinned Announcement' : 'Latest Announcement' }}
               </Badge>
+              <Badge v-if="latestAnnouncement.classInfo" variant="outline">
+                {{ formatClassLabel(latestAnnouncement.classInfo) }}
+              </Badge>
               <Badge variant="secondary">
                 {{ announcementCategoryLabel(latestAnnouncement.category) }}
               </Badge>
@@ -134,9 +137,14 @@ function toggleClassFilter(classId: string) {
           <Card v-for="ann in previousAnnouncements" :key="ann.id" class="motion-card">
             <CardHeader class="space-y-1 pb-2">
               <div class="flex items-center justify-between gap-2">
-                <Badge variant="outline">
-                  {{ announcementCategoryLabel(ann.category) }}
-                </Badge>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <Badge v-if="ann.classInfo" variant="outline">
+                    {{ formatClassLabel(ann.classInfo) }}
+                  </Badge>
+                  <Badge variant="secondary">
+                    {{ announcementCategoryLabel(ann.category) }}
+                  </Badge>
+                </div>
                 <span class="text-xs text-muted-foreground">{{ formatDate(ann.created_at) }}</span>
               </div>
               <CardTitle class="text-base">
@@ -175,7 +183,7 @@ function toggleClassFilter(classId: string) {
     <MotionReveal v-if="(classes?.length ?? 0) > 0" as="section" :delay="100" class="space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h2 class="text-sm font-semibold tracking-wide text-muted-foreground uppercase">
-          Classes
+          {{ (classes?.length ?? 0) === 1 ? 'My Class' : 'My Classes' }}
         </h2>
         <Button
           v-if="selectedClass !== 'all' || selectedSubject !== 'all' || selectedGrade !== 'all'"
@@ -188,7 +196,7 @@ function toggleClassFilter(classId: string) {
         </Button>
       </div>
 
-      <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+      <div v-if="(classes?.length ?? 0) > 1" class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <MotionFilterPills v-model="selectedSubject" :options="subjectOptions" button-class="min-h-9" />
         <Select v-if="availableGrades.length > 0" v-model="selectedGrade">
           <SelectTrigger class="sm:w-40">
@@ -248,6 +256,15 @@ function toggleClassFilter(classId: string) {
           </Card>
         </button>
       </div>
+    </MotionReveal>
+
+    <MotionReveal v-else-if="classes && classes.length === 0" as="section" :delay="100">
+      <Card class="motion-card border-dashed">
+        <CardContent class="flex items-center gap-3 p-4 text-sm text-muted-foreground">
+          <Icon name="i-lucide-book-open" class="size-4 shrink-0 text-primary" />
+          <span>General announcements and shared handouts appear below. Your class-specific materials will show here once your teacher assigns you to a class.</span>
+        </CardContent>
+      </Card>
     </MotionReveal>
 
     <MotionReveal as="section" :delay="130" class="space-y-3">

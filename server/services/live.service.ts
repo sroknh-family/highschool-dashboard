@@ -14,19 +14,35 @@ function isMissingSchemaError(err: { code?: string, message?: string } | null): 
 }
 
 async function fetchAnnouncementsRevision(supabase: SupabaseClient, includeDrafts: boolean): Promise<string> {
-  let query = supabase
+  let primaryQuery = supabase
     .from('announcements')
-    .select('id, title, body, pinned, published, created_at')
+    .select('id, title, body, category, class_id, pinned, published, created_at')
     .order('created_at', { ascending: false })
 
   if (!includeDrafts)
-    query = query.eq('published', true)
+    primaryQuery = primaryQuery.eq('published', true)
 
-  const { data, error } = await query
-  if (error)
-    throw createError({ statusCode: 500, message: error.message })
+  const primary = await primaryQuery
+  if (isMissingSchemaError(primary.error)) {
+    let fallbackQuery = supabase
+      .from('announcements')
+      .select('id, title, body, pinned, published, created_at')
+      .order('created_at', { ascending: false })
 
-  return computeRevisionHash(data ?? [])
+    if (!includeDrafts)
+      fallbackQuery = fallbackQuery.eq('published', true)
+
+    const fallback = await fallbackQuery
+    if (fallback.error)
+      throw createError({ statusCode: 500, message: fallback.error.message })
+
+    return computeRevisionHash(fallback.data ?? [])
+  }
+
+  if (primary.error)
+    throw createError({ statusCode: 500, message: primary.error.message })
+
+  return computeRevisionHash(primary.data ?? [])
 }
 
 async function fetchDocumentsRevision(supabase: SupabaseClient): Promise<string> {

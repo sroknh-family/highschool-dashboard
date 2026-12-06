@@ -114,6 +114,8 @@ export interface AnnouncementDTO {
   title: string
   body: string
   category: AnnouncementCategory
+  class_id: string | null
+  classInfo: ClassSummaryDTO | null
   pinned: boolean
   published: boolean
   created_at: string
