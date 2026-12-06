@@ -3,19 +3,15 @@
  *
  * Step 2 of the Telegram OpenID Connect flow.
  *
- * 1. Verifies the `state` parameter matches the signed cookie (CSRF protection).
+ * 1. Verifies the `state` via the signed cookie OR the AES-256-GCM sealed `state`
+ *    payload (handling mobile iOS/Android switches between Telegram & Safari).
  * 2. Exchanges the `code` for tokens via a server-side POST to Telegram.
- * 3. Validates the `id_token` JWT using jose + Telegram's public JWKS via `verifyTelegramIdToken`:
- *    - Signature must be valid (RS256 by default)
- *    - `iss` must be `https://oauth.telegram.org`
- *    - `aud` must match our bot client ID (string)
- *    - Token must not be expired (`exp`)
- *    - `nonce` must match (replay attack prevention)
- * 4. Applies the allowlist logic using `app_users`.
- * 5. Sets the session cookie and redirects to the appropriate page.
- *
- * All helpers are auto-imported by Nitro from server/utils/*.ts
+ * 3. Validates the `id_token` JWT using jose + Telegram's public JWKS.
+ * 4. Creates/updates `app_users` using numeric `telegram_id` (works cleanly even
+ *    when the user has no `@username`, no display name, or no profile photo).
+ * 5. Sets the session cookie and redirects to `/admin`, `/student`, or `/pending`.
  */
+import type { OAuthState } from '../../../utils/stateCookie'
 import type { TelegramClaims } from '../../../utils/telegramOidc'
 import { createRemoteJWKSet } from 'jose'
 
@@ -24,44 +20,86 @@ const TELEGRAM_JWKS = createRemoteJWKSet(
   new URL('https://oauth.telegram.org/.well-known/jwks.json'),
 )
 
+async function redirectForExistingSession(event: Parameters<typeof getSession>[0]) {
+  const existingSession = await getSession(event)
+  if (!existingSession)
+    return null
+
+  const supabase = createSupabaseAdmin(event)
+  const { data: user } = await supabase
+    .from('app_users')
+    .select('role, status')
+    .eq('id', existingSession.userId)
+    .maybeSingle()
+
+  if (!user)
+    return null
+  if (user.status === 'rejected')
+    return sendRedirect(event, '/403', 302)
+  if (user.status === 'pending')
+    return sendRedirect(event, '/pending', 302)
+  if (user.role === 'admin')
+    return sendRedirect(event, '/admin', 302)
+  return sendRedirect(event, '/student', 302)
+}
+
 export default defineEventHandler(async (event) => {
-  enforceRateLimit(event, 'tg-callback', 20, 10 * 60 * 1000)
+  enforceRateLimit(event, 'tg-callback', 60, 10 * 60 * 1000)
 
   const config = useRuntimeConfig(event)
   const query = getQuery(event)
   const appUrl = normalizeAppUrl(config.appUrl)
   const redirectUri = `${appUrl}/api/auth/telegram/callback`
 
-  // Nitro parses env vars through destr(), which turns numeric strings like
-  // NUXT_TELEGRAM_CLIENT_ID into numbers; coerce all config values to strings.
   const telegramClientId = String(config.telegramClientId ?? '').trim()
   const telegramClientSecret = String(config.telegramClientSecret ?? '').trim()
   const telegramBotToken = String(config.telegramBotToken ?? '').trim()
   const initialAdminTelegramId = String(config.initialAdminTelegramId ?? '').trim()
+  const sessionSecret = String(config.sessionSecret ?? '').trim()
 
   if (!telegramClientId || !telegramClientSecret) {
     throw createError({ statusCode: 500, message: 'Telegram OIDC credentials not configured' })
   }
 
-  // ── 1. CSRF: verify state matches cookie ──────────────────────────────────
-  const oauthState = await getOAuthState(event)
-  clearOAuthState(event) // consume immediately (one-time use)
-
-  if (!oauthState || !query.state || query.state !== oauthState.state) {
-    throw createError({ statusCode: 400, message: 'Invalid or expired OAuth state. Please try logging in again.' })
+  // Handle user cancellation cleanly before validating state/cookies
+  if (query.error) {
+    clearOAuthState(event)
+    return sendRedirect(event, '/login?error=cancelled', 302)
   }
 
-  if (query.error) {
-    return sendRedirect(event, '/login?error=cancelled', 302)
+  // ── 1. Resolve OAuth state (cookie first, stateless sealed state fallback) ─
+  const rawState = String(query.state || '').trim()
+  const cookieState = await getOAuthState(event)
+  clearOAuthState(event) // consume cookie immediately (one-time use)
+
+  let oauthState: OAuthState | null = null
+  if (cookieState && rawState && rawState === cookieState.state) {
+    oauthState = cookieState
+  }
+  else if (rawState && sessionSecret) {
+    const unsealed = await unsealOAuthState(sessionSecret, rawState)
+    if (unsealed) {
+      oauthState = {
+        state: rawState,
+        nonce: unsealed.nonce,
+        codeVerifier: unsealed.codeVerifier,
+      }
+    }
+  }
+
+  if (!oauthState) {
+    const activeRedirect = await redirectForExistingSession(event)
+    if (activeRedirect)
+      return activeRedirect
+    return sendRedirect(event, '/login?error=expired', 302)
   }
 
   const code = String(query.code || '')
   if (!code) {
-    throw createError({ statusCode: 400, message: 'Missing authorization code from Telegram' })
+    return sendRedirect(event, '/login?error=failed', 302)
   }
 
   // ── 2. Exchange code for tokens (server-side, never exposed to browser) ───
-  // Telegram requires HTTP Basic auth: base64(client_id:client_secret)
   const credentials = btoa(`${telegramClientId}:${telegramClientSecret}`)
 
   const tokenRes = await fetch('https://oauth.telegram.org/token', {
@@ -82,14 +120,17 @@ export default defineEventHandler(async (event) => {
   if (!tokenRes.ok) {
     const body = await tokenRes.text()
     console.error('[telegram/callback] token exchange failed:', tokenRes.status, body)
-    throw createError({ statusCode: 502, message: 'Token exchange with Telegram failed' })
+    const activeRedirect = await redirectForExistingSession(event)
+    if (activeRedirect)
+      return activeRedirect
+    return sendRedirect(event, '/login?error=failed', 302)
   }
 
   const tokenData = await tokenRes.json() as { id_token?: string }
   const idToken = tokenData.id_token
 
   if (!idToken) {
-    throw createError({ statusCode: 502, message: 'No id_token returned by Telegram' })
+    return sendRedirect(event, '/login?error=failed', 302)
   }
 
   // ── 3. Validate the id_token ──────────────────────────────────────────────
@@ -105,26 +146,18 @@ export default defineEventHandler(async (event) => {
   }
   catch (err: unknown) {
     const error = err instanceof Error ? err as Error & { code?: string } : undefined
-    let tokenHeader: { alg?: string, kid?: string, typ?: string } = {}
-    try {
-      const header = JSON.parse(atob((idToken.split('.')[0] || '').replace(/-/g, '+').replace(/_/g, '/'))) as Record<string, unknown>
-      tokenHeader = {
-        alg: typeof header.alg === 'string' ? header.alg : undefined,
-        kid: typeof header.kid === 'string' ? header.kid : undefined,
-        typ: typeof header.typ === 'string' ? header.typ : undefined,
-      }
-    }
-    catch {
-      // Malformed header already reported by jose
-    }
     console.error('[telegram/callback] id_token validation failed', {
       name: error?.name ?? 'UnknownError',
       code: error?.code ?? 'UNKNOWN',
       reason: error?.message ?? String(err),
-      tokenHeader,
     })
-    throw createError({ statusCode: 401, message: 'ID token validation failed' })
+    return sendRedirect(event, '/login?error=failed', 302)
   }
+
+  // Normalize optional Telegram fields so accounts without @username/name/photo work cleanly
+  const profileName = claims.name?.trim() || null
+  const profileUsername = claims.preferred_username?.trim() || null
+  const profilePhoto = claims.picture?.trim() || null
 
   // ── 4. Allowlist logic (app_users table) ──────────────────────────────────
   const supabase = createSupabaseAdmin(event)
@@ -150,9 +183,9 @@ export default defineEventHandler(async (event) => {
   if (existingUser) {
     // Update profile + last-login (best-effort)
     await supabase.from('app_users').update({
-      name: claims.name,
-      username: claims.preferred_username,
-      photo_url: claims.picture,
+      name: profileName,
+      username: profileUsername,
+      photo_url: profilePhoto,
       last_login_at: new Date().toISOString(),
     }).eq('id', existingUser.id)
 
@@ -183,9 +216,9 @@ export default defineEventHandler(async (event) => {
       .from('app_users')
       .insert({
         telegram_id: telegramId,
-        name: claims.name,
-        username: claims.preferred_username,
-        photo_url: claims.picture,
+        name: profileName,
+        username: profileUsername,
+        photo_url: profilePhoto,
         role: newRole,
         status: newStatus,
         last_login_at: new Date().toISOString(),
@@ -206,8 +239,8 @@ export default defineEventHandler(async (event) => {
     if (status === 'pending') {
       void notifyAdminsPending(telegramBotToken, supabase, {
         userId,
-        name: claims.name,
-        username: claims.preferred_username,
+        name: profileName ?? undefined,
+        username: profileUsername ?? undefined,
         telegramId,
       })
     }
@@ -250,11 +283,11 @@ async function notifyAdminsPending(
   if (!admins?.length)
     return
 
-  const name = user.name || user.username || `ID ${user.telegramId}`
+  const name = user.name || (user.username ? `@${user.username}` : `Telegram #${user.telegramId}`)
   const text
     = `🔔 New login request\n\n`
       + `Name: ${name}\n`
-      + `Username: @${user.username || '—'}\n`
+      + `Username: ${user.username ? `@${user.username}` : 'No @username'}\n`
       + `Telegram ID: ${user.telegramId}\n\n`
       + `Choose an action below or open /admin/approvals.`
 

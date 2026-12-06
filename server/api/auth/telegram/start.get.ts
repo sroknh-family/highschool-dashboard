@@ -3,40 +3,41 @@
  *
  * Step 1 of the Telegram OpenID Connect Authorization Code + PKCE flow.
  *
- * 1. Generates a random `state`, `nonce`, and PKCE `code_verifier`.
- * 2. Stores them in a short-lived signed cookie so the callback can verify them.
+ * 1. Generates a random `nonce` and PKCE `code_verifier`.
+ * 2. Seals them in both a short-lived signed cookie AND an AES-256-GCM encrypted
+ *    URL-safe `state` parameter so iOS/Android browser switches (e.g. Telegram app
+ *    opening the callback in Safari) succeed reliably without losing state.
  * 3. Redirects the browser to Telegram's authorization endpoint.
- *
- * Docs: https://core.telegram.org/bots/telegram-login (Manual Implementation section)
- *
- * Note: generateCodeVerifier, generateCodeChallenge, generateRandom, normalizeAppUrl,
- * and setOAuthState are auto-imported by Nitro from server/utils/*.ts
  */
-
 export default defineEventHandler(async (event) => {
-  enforceRateLimit(event, 'tg-start', 20, 10 * 60 * 1000)
+  enforceRateLimit(event, 'tg-start', 60, 10 * 60 * 1000)
 
   const config = useRuntimeConfig(event)
   // Nitro parses env vars through destr(), which turns numeric IDs into numbers;
   // coerce back to string before passing to URLSearchParams.
   const telegramClientId = String(config.telegramClientId ?? '').trim()
+  const sessionSecret = String(config.sessionSecret ?? '').trim()
 
   if (!telegramClientId) {
     throw createError({ statusCode: 500, message: 'TELEGRAM_CLIENT_ID not configured' })
+  }
+  if (!sessionSecret) {
+    throw createError({ statusCode: 500, message: 'SESSION_SECRET not configured' })
   }
 
   const appUrl = normalizeAppUrl(config.appUrl)
   const redirectUri = `${appUrl}/api/auth/telegram/callback`
 
-  // Generate PKCE pair using Web Crypto (Cloudflare Workers compatible)
+  // Generate PKCE pair and nonce using Web Crypto (Cloudflare Workers compatible)
   const codeVerifier = generateCodeVerifier()
   const codeChallenge = await generateCodeChallenge(codeVerifier)
+  const nonce = generateRandom(12)
 
-  // Generate CSRF state and nonce (nonce will be validated in the id_token)
-  const state = generateRandom(16)
-  const nonce = generateRandom(16)
+  // Encrypt { nonce, codeVerifier, exp } directly into `state` so mobile
+  // browser context switches never break the callback.
+  const state = await sealOAuthState(sessionSecret, { nonce, codeVerifier }, 600)
 
-  // Persist state in a signed, short-lived cookie
+  // Also persist in short-lived httpOnly cookie for same-browser binding
   await setOAuthState(event, { state, nonce, codeVerifier })
 
   // Build the authorization URL per Telegram's OIDC docs

@@ -155,4 +155,21 @@ describe('telegram OIDC ID token validation', () => {
       verifyTelegramIdToken(noIdToken, jwks, { clientId: CLIENT_ID, expectedNonce: NONCE }),
     ).rejects.toThrow(/user id/i)
   })
+
+  it('accepts Telegram accounts without @username, display name, or photo', async () => {
+    const minimalToken = await signToken({
+      id: 5506220846,
+      nonce: NONCE,
+    })
+
+    const res = await verifyTelegramIdToken(minimalToken, jwks, {
+      clientId: CLIENT_ID,
+      expectedNonce: NONCE,
+    })
+
+    expect(res.telegramId).toBe(5506220846)
+    expect(res.claims.preferred_username).toBeUndefined()
+    expect(res.claims.name).toBeUndefined()
+    expect(res.claims.picture).toBeUndefined()
+  })
 })

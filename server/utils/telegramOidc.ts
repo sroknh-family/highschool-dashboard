@@ -57,7 +57,7 @@ export async function verifyTelegramIdToken(
     throw err
   }
 
-  const telegramId = parseTelegramUserId(payload.id)
+  const telegramId = parseTelegramUserId(payload.id ?? payload.sub)
   if (!telegramId) {
     const err = new Error('Missing Telegram user id in token') as Error & { code?: string }
     err.code = 'ERR_MISSING_TELEGRAM_ID'

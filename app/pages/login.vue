@@ -15,6 +15,10 @@ const route = useRoute()
 const errorMsg = computed(() => {
   if (route.query.error === 'cancelled')
     return 'Login was cancelled. Please try again.'
+  if (route.query.error === 'expired')
+    return 'Your login session expired. Please tap Log in with Telegram again.'
+  if (route.query.error === 'failed')
+    return 'Telegram sign-in could not be completed. Please try again.'
   return null
 })
 </script>
