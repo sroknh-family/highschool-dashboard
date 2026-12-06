@@ -8,7 +8,7 @@ import { getLivePulse } from '../../services/live.service'
  * clients detect remote changes in ~3-4s and only refetch what actually changed.
  */
 export default defineEventHandler(async (event) => {
-  const user = await requireUser(event)
+  const user = await requireUser(event, { roles: ['admin'] })
   setHeader(event, 'Cache-Control', 'no-store')
   return getLivePulse(createSupabaseAdmin(event), user.role as UserRole)
 })

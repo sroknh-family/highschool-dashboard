@@ -9,23 +9,18 @@ definePageMeta({
 
 const { formatBytes, formatDate, formatTime, formatPrice, documentFileIcon, documentCategoryLabel, announcementCategoryLabel } = useFormatters()
 
-const { data: announcements, pending: loadingAnn, refresh: refreshAnn } = useInstantFetch<AnnouncementDTO[]>('/api/announcements', {
+const { data: announcements, pending: loadingAnn } = useInstantFetch<AnnouncementDTO[]>('/api/announcements', {
   key: 'student-announcements',
 })
-const { data: documents, pending: loadingDocs, refresh: refreshDocs } = useInstantFetch<DocumentDTO[]>('/api/documents', {
+const { data: documents, pending: loadingDocs } = useInstantFetch<DocumentDTO[]>('/api/documents', {
   key: 'student-documents',
 })
-const { data: schedule, refresh: refreshSched } = useInstantFetch<ScheduleSlotDTO[]>('/api/schedule', {
+const { data: schedule } = useInstantFetch<ScheduleSlotDTO[]>('/api/schedule', {
   key: 'student-schedule',
 })
-const { data: classes, refresh: refreshClasses } = useInstantFetch<ClassDTO[]>('/api/classes', {
+const { data: classes } = useInstantFetch<ClassDTO[]>('/api/classes', {
   key: 'student-classes',
 })
-
-useLiveTopics(['announcements'], () => refreshAnn())
-useLiveTopics(['documents'], () => refreshDocs())
-useLiveTopics(['schedule'], () => refreshSched())
-useLiveTopics(['classes'], () => refreshClasses())
 
 const latestAnnouncement = computed(() => announcements.value?.[0] ?? null)
 const previousAnnouncements = computed(() => (announcements.value ?? []).slice(1))

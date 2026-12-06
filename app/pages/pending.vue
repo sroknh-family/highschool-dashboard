@@ -5,8 +5,7 @@ import { toast } from 'vue-sonner'
  * /pending
  *
  * Shown when the user has authenticated with Telegram but their account
- * is still awaiting approval from the teacher. Automatically checks status
- * every 4s while visible so students enter immediately upon approval.
+ * is still awaiting approval from the teacher.
  */
 definePageMeta({
   layout: 'blank',
@@ -15,7 +14,6 @@ definePageMeta({
 
 const { user, refresh, logout } = useAuth()
 const checking = ref(false)
-let pollTimer: ReturnType<typeof setInterval> | undefined
 
 async function checkStatus(silent = false) {
   if (checking.value)
@@ -39,25 +37,6 @@ async function checkStatus(silent = false) {
     checking.value = false
   }
 }
-
-function handleVisibility() {
-  if (!document.hidden)
-    void checkStatus(true)
-}
-
-onMounted(() => {
-  document.addEventListener('visibilitychange', handleVisibility)
-  pollTimer = setInterval(() => {
-    if (!document.hidden)
-      void checkStatus(true)
-  }, 4_000)
-})
-
-onBeforeUnmount(() => {
-  document.removeEventListener('visibilitychange', handleVisibility)
-  if (pollTimer)
-    clearInterval(pollTimer)
-})
 </script>
 
 <template>
@@ -70,7 +49,7 @@ onBeforeUnmount(() => {
             Waiting for approval
           </CardTitle>
           <CardDescription>
-            Your Telegram account has been registered and is waiting for your teacher to approve access. You'll enter automatically as soon as you're approved.
+            Your Telegram account has been registered and is waiting for your teacher to approve access. Once your teacher approves your account, tap Check Approval Status to enter.
           </CardDescription>
         </CardHeader>
         <CardFooter class="flex flex-wrap justify-center gap-3">
