@@ -5,7 +5,8 @@ import { toast } from 'vue-sonner'
  * /pending
  *
  * Shown when the user has authenticated with Telegram but their account
- * is still awaiting approval from the teacher.
+ * is still awaiting approval from the teacher. Automatically checks status
+ * every 4s while visible so students enter immediately upon approval.
  */
 definePageMeta({
   layout: 'blank',
@@ -14,8 +15,11 @@ definePageMeta({
 
 const { user, refresh, logout } = useAuth()
 const checking = ref(false)
+let pollTimer: ReturnType<typeof setInterval> | undefined
 
-async function checkStatus() {
+async function checkStatus(silent = false) {
+  if (checking.value)
+    return
   checking.value = true
   try {
     await refresh()
@@ -28,12 +32,32 @@ async function checkStatus() {
       await navigateTo('/403')
       return
     }
-    toast.info('Still waiting for teacher approval')
+    if (!silent)
+      toast.info('Still waiting for teacher approval')
   }
   finally {
     checking.value = false
   }
 }
+
+function handleVisibility() {
+  if (!document.hidden)
+    void checkStatus(true)
+}
+
+onMounted(() => {
+  document.addEventListener('visibilitychange', handleVisibility)
+  pollTimer = setInterval(() => {
+    if (!document.hidden)
+      void checkStatus(true)
+  }, 4_000)
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', handleVisibility)
+  if (pollTimer)
+    clearInterval(pollTimer)
+})
 </script>
 
 <template>
@@ -45,11 +69,15 @@ async function checkStatus() {
           Waiting for approval
         </CardTitle>
         <CardDescription>
-          Your Telegram account has been registered and is waiting for your teacher to approve access. You'll be able to log in once it's approved.
+          Your Telegram account has been registered and is waiting for your teacher to approve access. You'll enter automatically as soon as you're approved.
         </CardDescription>
+        <p class="inline-flex items-center justify-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+          <span class="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
+          Live · checking automatically
+        </p>
       </CardHeader>
       <CardFooter class="flex flex-wrap justify-center gap-3">
-        <Button class="pressable h-11 px-5" :disabled="checking" @click="checkStatus">
+        <Button class="pressable h-11 px-5" :disabled="checking" @click="() => checkStatus(false)">
           <Icon name="i-lucide-refresh-cw" class="mr-2 size-4" :class="{ 'animate-spin': checking }" />
           Check Approval Status
         </Button>

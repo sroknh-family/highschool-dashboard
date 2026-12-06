@@ -10,6 +10,8 @@ const { formatDateTime } = useFormatters()
 const { data, pending, error, refresh } = useInstantFetch<ApprovalsResponseDTO>('/api/approvals', {
   key: 'admin-approvals',
 })
+
+useLiveTopics(['approvals', 'students'], () => refresh())
 const busyId = ref<string | null>(null)
 
 const mobileCodeDialogOpen = ref(false)
@@ -75,6 +77,7 @@ async function updateUser(
     })
     invalidateFetchCache('admin-summary')
     invalidateFetchCache('admin-students')
+    notifyLiveChange(['approvals', 'students'])
     toast.success(successMessage)
   }
   catch (err: any) {
@@ -117,6 +120,7 @@ async function deleteUser(user: AppUserDTO) {
     await $fetch(`/api/approvals/${user.id}`, { method: 'DELETE' })
     invalidateFetchCache('admin-summary')
     invalidateFetchCache('admin-students')
+    notifyLiveChange(['approvals', 'students'])
     toast.success(`Deleted ${user.name || user.telegram_id}`)
   }
   catch (err: any) {
@@ -187,6 +191,7 @@ async function submitFillAndApprove() {
     invalidateFetchCache('admin-summary')
     invalidateFetchCache('admin-students')
     invalidateFetchCache('payments-')
+    notifyLiveChange(['approvals', 'students'])
     await refresh()
   }
   catch (err: any) {

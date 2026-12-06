@@ -17,6 +17,8 @@ const { data, pending, error, refresh } = useInstantFetch<StudentDetailDTO>(
   },
 )
 
+useLiveTopics(['students', 'payments'], () => refresh())
+
 const showEdit = ref(false)
 const editName = ref('')
 const editContact = ref('')
@@ -46,6 +48,7 @@ async function saveEdit() {
     invalidateFetchCache('admin-students')
     invalidateFetchCache('admin-summary')
     invalidateFetchCache('payments-')
+    notifyLiveChange(['students'])
     toast.success('Student updated')
     await refresh()
   }
@@ -74,6 +77,7 @@ async function toggleActive() {
     invalidateFetchCache('admin-students')
     invalidateFetchCache('admin-summary')
     invalidateFetchCache('payments-')
+    notifyLiveChange(['students'])
     toast.success(nextActive ? 'Student activated' : 'Student deactivated')
   }
   catch (err: any) {
@@ -94,6 +98,7 @@ async function deleteStudent() {
     invalidateFetchCache('admin-summary')
     invalidateFetchCache('payments-')
     invalidateFetchCache('admin-approvals')
+    notifyLiveChange(['students'])
     toast.success('Student deleted')
     await navigateTo('/admin/students')
   }

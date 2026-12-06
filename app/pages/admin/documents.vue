@@ -18,6 +18,8 @@ const { data: documents, pending, error, refresh } = useInstantFetch<DocumentDTO
   key: 'admin-documents',
 })
 
+useLiveTopics(['documents'], () => refresh())
+
 const filteredDocuments = computed(() => {
   const list = documents.value ?? []
   const q = search.value.trim().toLowerCase()
@@ -48,6 +50,7 @@ async function removeDoc(doc: DocumentDTO) {
   try {
     await $fetch(`/api/documents/${doc.id}`, { method: 'DELETE' })
     invalidateFetchCache('student-documents')
+    notifyLiveChange(['documents'])
     toast.success(`Deleted "${doc.title}"`)
   }
   catch (err: any) {
@@ -59,6 +62,7 @@ async function removeDoc(doc: DocumentDTO) {
 
 function handleDocumentsChanged() {
   invalidateFetchCache('student-documents')
+  notifyLiveChange(['documents'])
   void refresh()
 }
 </script>

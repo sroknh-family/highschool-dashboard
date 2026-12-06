@@ -33,6 +33,8 @@ const { data, pending, error, refresh } = useInstantFetch<PaymentsMonthDTO>('/ap
   watch: [selectedMonth],
 })
 
+useLiveTopics(['payments', 'students'], () => refresh())
+
 const editingItem = ref<PaymentItemDTO | null>(null)
 const busyStudentId = ref<string | null>(null)
 const recentlyUpdatedId = ref<string | null>(null)
@@ -157,6 +159,7 @@ async function markFullPaid(item: PaymentItemDTO) {
     }
     invalidateFetchCache('admin-summary')
     invalidateFetchCache(`student-${item.studentId}`)
+    notifyLiveChange(['payments'])
     toast.success(`${item.fullName} marked as fully paid`)
   }
   catch (err: any) {
@@ -202,6 +205,7 @@ async function markUnpaid(item: PaymentItemDTO) {
     }
     invalidateFetchCache('admin-summary')
     invalidateFetchCache(`student-${item.studentId}`)
+    notifyLiveChange(['payments'])
     toast.success(`${item.fullName} reset to unpaid`)
   }
   catch (err: any) {
@@ -234,6 +238,7 @@ async function deletePayment(item: PaymentItemDTO) {
     await $fetch(`/api/payments/${item.paymentId}`, { method: 'DELETE' })
     invalidateFetchCache('admin-summary')
     invalidateFetchCache(`student-${item.studentId}`)
+    notifyLiveChange(['payments'])
     toast.success('Payment record removed')
   }
   catch (err: any) {
@@ -251,6 +256,7 @@ async function handleDialogSaved() {
   invalidateFetchCache('admin-summary')
   if (savedStudentId)
     invalidateFetchCache(`student-${savedStudentId}`)
+  notifyLiveChange(['payments'])
   await refresh()
   if (savedStudentId)
     triggerRowFlash(savedStudentId)

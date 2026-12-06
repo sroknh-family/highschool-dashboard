@@ -20,6 +20,8 @@ const { data: students, pending, error, refresh } = useInstantFetch<StudentDTO[]
   key: 'admin-students',
 })
 
+useLiveTopics(['students', 'approvals'], () => refresh())
+
 const filteredStudents = computed(() => {
   const list = students.value ?? []
   const q = search.value.trim().toLowerCase()
@@ -50,6 +52,7 @@ async function addStudent() {
     invalidateFetchCache('admin-summary')
     invalidateFetchCache('payments-')
     invalidateFetchCache('admin-approvals')
+    notifyLiveChange(['students'])
     toast.success('Student added')
     await refresh()
   }
@@ -82,6 +85,7 @@ async function saveEdit() {
     invalidateFetchCache(`student-${editingStudent.value.id}`)
     invalidateFetchCache('admin-summary')
     invalidateFetchCache('payments-')
+    notifyLiveChange(['students'])
     editingStudent.value = null
     toast.success('Student updated')
     await refresh()
@@ -111,6 +115,7 @@ async function toggleActive(student: StudentDTO) {
     invalidateFetchCache(`student-${student.id}`)
     invalidateFetchCache('admin-summary')
     invalidateFetchCache('payments-')
+    notifyLiveChange(['students'])
     toast.success(nextActive ? 'Student activated' : 'Student deactivated')
   }
   catch (err: any) {
@@ -132,6 +137,7 @@ async function deleteStudent(student: StudentDTO) {
     invalidateFetchCache('admin-summary')
     invalidateFetchCache('payments-')
     invalidateFetchCache('admin-approvals')
+    notifyLiveChange(['students'])
     toast.success(`Deleted ${student.full_name}`)
   }
   catch (err: any) {

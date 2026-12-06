@@ -25,6 +25,9 @@ const {
   key: 'admin-schedule',
 })
 
+useLiveTopics(['announcements'], () => refreshAnn())
+useLiveTopics(['schedule'], () => refreshSched())
+
 const search = ref('')
 const statusFilter = ref<'all' | 'published' | 'draft' | 'pinned'>('all')
 const categoryFilter = ref('all')
@@ -88,6 +91,7 @@ async function togglePin(item: AnnouncementDTO) {
     })
     invalidateFetchCache('admin-summary')
     invalidateFetchCache('student-announcements')
+    notifyLiveChange(['announcements'])
   }
   catch (err: any) {
     if (snapshot)
@@ -110,6 +114,7 @@ async function togglePublished(item: AnnouncementDTO) {
     })
     invalidateFetchCache('admin-summary')
     invalidateFetchCache('student-announcements')
+    notifyLiveChange(['announcements'])
   }
   catch (err: any) {
     if (snapshot)
@@ -127,6 +132,7 @@ async function deleteAnnouncement(item: AnnouncementDTO) {
     await $fetch(`/api/announcements/${item.id}`, { method: 'DELETE' })
     invalidateFetchCache('admin-summary')
     invalidateFetchCache('student-announcements')
+    notifyLiveChange(['announcements'])
     toast.success('Announcement deleted')
   }
   catch (err: any) {
@@ -150,6 +156,7 @@ async function addScheduleSlot() {
     })
     schedRoom.value = ''
     invalidateFetchCache('student-schedule')
+    notifyLiveChange(['schedule'])
     toast.success('Schedule slot added')
     await refreshSched()
   }
@@ -169,6 +176,7 @@ async function deleteScheduleSlot(id: string) {
   try {
     await $fetch(`/api/schedule/${id}`, { method: 'DELETE' })
     invalidateFetchCache('student-schedule')
+    notifyLiveChange(['schedule'])
     toast.success('Schedule slot removed')
   }
   catch (err: any) {
@@ -181,6 +189,7 @@ async function deleteScheduleSlot(id: string) {
 function handleAnnouncementSaved() {
   invalidateFetchCache('admin-summary')
   invalidateFetchCache('student-announcements')
+  notifyLiveChange(['announcements'])
   void refreshAnn()
 }
 </script>

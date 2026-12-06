@@ -3,6 +3,13 @@ export type AnnouncementCategory = 'general' | 'homework' | 'exam' | 'schedule' 
 export type PaymentStatus = 'paid' | 'partial' | 'unpaid'
 export type UserRole = 'admin' | 'student'
 export type UserStatus = 'pending' | 'approved' | 'rejected'
+export type LiveTopic = 'approvals' | 'students' | 'payments' | 'announcements' | 'documents' | 'schedule'
+
+export interface LivePulseDTO {
+  role: UserRole
+  revisions: Partial<Record<LiveTopic, string>>
+  serverTime: string
+}
 
 export interface LinkedUserSummary {
   id: string

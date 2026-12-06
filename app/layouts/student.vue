@@ -14,15 +14,18 @@ const { logout } = useAuth()
           <span>Class Portal</span>
         </NuxtLink>
 
-        <Button
-          variant="outline"
-          size="sm"
-          class="min-h-10 px-4"
-          @click="logout"
-        >
-          <Icon name="i-lucide-log-out" class="mr-2 size-4" />
-          Log out
-        </Button>
+        <div class="flex items-center gap-2.5">
+          <MotionLiveIndicator />
+          <Button
+            variant="outline"
+            size="sm"
+            class="min-h-10 px-4"
+            @click="logout"
+          >
+            <Icon name="i-lucide-log-out" class="mr-2 size-4" />
+            Log out
+          </Button>
+        </div>
       </div>
     </header>
 

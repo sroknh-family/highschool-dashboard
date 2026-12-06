@@ -9,6 +9,8 @@ const { formatDate } = useFormatters()
 const { data: summary, pending, error, refresh } = useInstantFetch<AdminSummaryDTO>('/api/admin/summary', {
   key: 'admin-summary',
 })
+
+useLiveTopics(['payments', 'students', 'approvals', 'announcements'], () => refresh())
 </script>
 
 <template>
