@@ -72,10 +72,6 @@ onBeforeUnmount(() => {
           <CardDescription>
             Your Telegram account has been registered and is waiting for your teacher to approve access. You'll enter automatically as soon as you're approved.
           </CardDescription>
-          <p class="inline-flex items-center justify-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
-            <span class="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
-            Live · checking automatically
-          </p>
         </CardHeader>
         <CardFooter class="flex flex-wrap justify-center gap-3">
           <Button class="pressable h-11 px-5" :disabled="checking" @click="() => checkStatus(false)">

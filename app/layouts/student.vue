@@ -15,7 +15,6 @@ const { logout } = useAuth()
         </NuxtLink>
 
         <div class="flex items-center gap-2.5">
-          <MotionLiveIndicator />
           <Button
             variant="outline"
             size="sm"
