@@ -11,6 +11,10 @@ const showAddDialog = ref(false)
 const editingStudent = ref<StudentDTO | null>(null)
 const saving = ref(false)
 
+const deletingStudent = ref<StudentDTO | null>(null)
+const deleteAlsoUser = ref(true)
+const deleting = ref(false)
+
 const { data: students, pending, error, refresh } = useInstantFetch<StudentDTO[]>('/api/students', {
   key: 'admin-students',
 })
@@ -114,25 +118,40 @@ async function toggleActive(student: StudentDTO) {
   }
 }
 
-async function deleteStudent(student: StudentDTO) {
+function requestDeleteStudent(student: StudentDTO) {
+  deletingStudent.value = student
+  deleteAlsoUser.value = Boolean(student.linkedUser)
+}
+
+async function confirmDeleteStudent() {
+  const student = deletingStudent.value
+  if (!student)
+    return
+
+  const includeUser = Boolean(student.linkedUser) && deleteAlsoUser.value
   const snapshot = students.value ? students.value.map(s => ({ ...s })) : null
   if (students.value) {
     students.value = students.value.filter(s => s.id !== student.id)
   }
 
+  deleting.value = true
   try {
-    await $fetch(`/api/students/${student.id}`, { method: 'DELETE' })
+    await $fetch(`/api/students/${student.id}${includeUser ? '?deleteUser=1' : ''}`, { method: 'DELETE' })
+    deletingStudent.value = null
     invalidateFetchCache(`student-${student.id}`)
     invalidateFetchCache('admin-summary')
     invalidateFetchCache('payments-')
     invalidateFetchCache('admin-approvals')
-    notifyLiveChange(['students'])
+    notifyLiveChange(['students', 'approvals', 'payments'])
     toast.success(`Deleted ${student.full_name}`)
   }
   catch (err: any) {
     if (snapshot)
       students.value = snapshot
     toast.error(err?.data?.message || 'Failed to delete student')
+  }
+  finally {
+    deleting.value = false
   }
 }
 </script>
@@ -207,7 +226,7 @@ async function deleteStudent(student: StudentDTO) {
               <Button variant="ghost" size="sm" class="pressable" @click="toggleActive(student)">
                 {{ student.active ? 'Deactivate' : 'Activate' }}
               </Button>
-              <Button variant="ghost" size="sm" class="pressable text-destructive" @click="deleteStudent(student)">
+              <Button variant="ghost" size="sm" class="pressable text-destructive" @click="requestDeleteStudent(student)">
                 Delete
               </Button>
             </div>
@@ -286,7 +305,7 @@ async function deleteStudent(student: StudentDTO) {
                   <Button variant="ghost" size="sm" class="pressable" @click="toggleActive(student)">
                     {{ student.active ? 'Deactivate' : 'Activate' }}
                   </Button>
-                  <Button variant="ghost" size="sm" class="pressable text-destructive" @click="deleteStudent(student)">
+                  <Button variant="ghost" size="sm" class="pressable text-destructive" @click="requestDeleteStudent(student)">
                     Delete
                   </Button>
                 </div>
@@ -318,5 +337,33 @@ async function deleteStudent(student: StudentDTO) {
       @update:open="val => { if (!val) editingStudent = null }"
       @submit="saveEdit"
     />
+
+    <Dialog :open="Boolean(deletingStudent)" @update:open="val => { if (!val) deletingStudent = null }">
+      <DialogContent class="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Remove Student?</DialogTitle>
+          <DialogDescription>
+            Permanently remove <strong>{{ deletingStudent?.full_name }}</strong> and all their payment history.
+          </DialogDescription>
+        </DialogHeader>
+        <label
+          v-if="deletingStudent?.linkedUser"
+          class="flex cursor-pointer items-center gap-2 rounded-md border p-3 text-sm"
+        >
+          <input v-model="deleteAlsoUser" type="checkbox" class="size-4 rounded border-input accent-primary">
+          <span>
+            Also delete linked Telegram login account (<strong>{{ deletingStudent.linkedUser.username ? `@${deletingStudent.linkedUser.username}` : deletingStudent.linkedUser.name || 'Linked account' }}</strong>)
+          </span>
+        </label>
+        <DialogFooter>
+          <Button type="button" variant="outline" class="pressable" :disabled="deleting" @click="deletingStudent = null">
+            Cancel
+          </Button>
+          <Button type="button" variant="destructive" class="pressable" :disabled="deleting" @click="confirmDeleteStudent">
+            {{ deleting ? 'Removing...' : 'Remove Student' }}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   </div>
 </template>

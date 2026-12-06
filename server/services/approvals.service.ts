@@ -155,26 +155,76 @@ export async function deleteAppUser(
   supabase: SupabaseClient,
   currentUserId: string,
   targetUserId: string,
+  opts: { deleteLinkedStudent?: boolean } = {},
 ) {
   if (targetUserId === currentUserId) {
     throw createError({ statusCode: 400, message: 'You cannot delete your own account.' })
   }
 
-  await Promise.all([
-    supabase.from('students').update({ app_user_id: null }).eq('app_user_id', targetUserId),
+  if (opts.deleteLinkedStudent) {
+    const { data: linkedStudents, error: lookupError } = await supabase
+      .from('students')
+      .select('id')
+      .eq('app_user_id', targetUserId)
+
+    if (lookupError)
+      throw createError({ statusCode: 500, message: lookupError.message })
+
+    const studentIds = (linkedStudents ?? []).map(s => s.id)
+    if (studentIds.length > 0) {
+      const [payDelRes, attDelRes] = await Promise.all([
+        supabase.from('payments').delete().in('student_id', studentIds),
+        supabase.from('attendance').delete().in('student_id', studentIds),
+      ])
+      if (payDelRes.error)
+        throw createError({ statusCode: 500, message: payDelRes.error.message })
+      if (attDelRes.error && !['42P01', 'PGRST205'].includes(attDelRes.error.code || ''))
+        throw createError({ statusCode: 500, message: attDelRes.error.message })
+
+      const { error: stuDelError } = await supabase
+        .from('students')
+        .delete()
+        .in('id', studentIds)
+
+      if (stuDelError)
+        throw createError({ statusCode: 500, message: stuDelError.message })
+    }
+  }
+  else {
+    const { error: unlinkError } = await supabase
+      .from('students')
+      .update({ app_user_id: null })
+      .eq('app_user_id', targetUserId)
+
+    if (unlinkError)
+      throw createError({ statusCode: 500, message: unlinkError.message })
+  }
+
+  const [approvedRes, docsRes, annRes] = await Promise.all([
     supabase.from('app_users').update({ approved_by: null }).eq('approved_by', targetUserId),
     supabase.from('documents').update({ uploaded_by: null }).eq('uploaded_by', targetUserId),
     supabase.from('announcements').update({ created_by: null }).eq('created_by', targetUserId),
   ])
 
-  const { error } = await supabase
+  if (approvedRes.error)
+    throw createError({ statusCode: 500, message: approvedRes.error.message })
+  if (docsRes.error)
+    throw createError({ statusCode: 500, message: docsRes.error.message })
+  if (annRes.error)
+    throw createError({ statusCode: 500, message: annRes.error.message })
+
+  const { data: deletedRows, error } = await supabase
     .from('app_users')
     .delete()
     .eq('id', targetUserId)
+    .select('id')
 
   if (error) {
     throw createError({ statusCode: 500, message: error.message })
   }
+  if (!deletedRows || deletedRows.length === 0) {
+    throw createError({ statusCode: 404, message: 'User not found' })
+  }
 
-  return { ok: true }
+  return { ok: true, deletedId: targetUserId }
 }

@@ -2,13 +2,13 @@
 import type { DateValue } from '@internationalized/date'
 import { getLocalTimeZone, today } from '@internationalized/date'
 
-const hmsEl = ref<HTMLElement | null>(null)
-const msEl = ref<HTMLElement | null>(null)
+const hmsText = ref('--:--:--')
+const msText = ref('.000')
 const dateTextShort = ref('')
 const dateTextFull = ref('')
-const selectedDate = ref(today(getLocalTimeZone())) as Ref<DateValue>
+const selectedDate = shallowRef<DateValue | undefined>(undefined)
 
-let rafId: number | undefined
+let timerId: number | undefined
 let lastDateKey = ''
 
 function pad2(n: number): string {
@@ -40,60 +40,56 @@ function updateClock() {
     })
   }
 
-  if (hmsEl.value) {
-    hmsEl.value.textContent = `${pad2(now.getHours())}:${pad2(now.getMinutes())}:${pad2(now.getSeconds())}`
-  }
-  if (msEl.value) {
-    msEl.value.textContent = `.${pad3(now.getMilliseconds())}`
-  }
+  hmsText.value = `${pad2(now.getHours())}:${pad2(now.getMinutes())}:${pad2(now.getSeconds())}`
+  msText.value = `.${pad3(now.getMilliseconds())}`
 }
 
-function tick() {
-  updateClock()
-  if (!document.hidden) {
-    rafId = requestAnimationFrame(tick)
-  }
-  else {
-    rafId = undefined
-  }
-}
-
-function startLoop() {
-  if (rafId !== undefined)
+function startTimer() {
+  if (timerId !== undefined)
     return
   updateClock()
   if (!document.hidden) {
-    rafId = requestAnimationFrame(tick)
+    timerId = window.setInterval(updateClock, 47)
   }
 }
 
-function stopLoop() {
-  if (rafId !== undefined) {
-    cancelAnimationFrame(rafId)
-    rafId = undefined
+function stopTimer() {
+  if (timerId !== undefined) {
+    window.clearInterval(timerId)
+    timerId = undefined
   }
 }
 
 function handleVisibilityChange() {
   if (document.hidden) {
-    stopLoop()
+    stopTimer()
   }
   else {
-    startLoop()
+    startTimer()
+  }
+}
+
+function getTodayDate(): DateValue {
+  try {
+    return today(getLocalTimeZone())
+  }
+  catch {
+    return today('UTC')
   }
 }
 
 function jumpToToday() {
-  selectedDate.value = today(getLocalTimeZone())
+  selectedDate.value = getTodayDate()
 }
 
 onMounted(() => {
-  startLoop()
+  selectedDate.value = getTodayDate()
+  startTimer()
   document.addEventListener('visibilitychange', handleVisibilityChange)
 })
 
 onBeforeUnmount(() => {
-  stopLoop()
+  stopTimer()
   document.removeEventListener('visibilitychange', handleVisibilityChange)
 })
 </script>
@@ -112,14 +108,14 @@ onBeforeUnmount(() => {
           <span class="hidden sm:inline">{{ dateTextFull }}</span>
           <span class="h-3.5 w-px bg-border" aria-hidden="true" />
           <span class="inline-flex items-baseline font-mono tabular-nums tracking-tight">
-            <span ref="hmsEl">--:--:--</span>
-            <span ref="msEl" class="text-[11px] text-muted-foreground">.000</span>
+            <span>{{ hmsText }}</span>
+            <span class="text-[11px] text-muted-foreground">{{ msText }}</span>
           </span>
         </button>
       </PopoverTrigger>
 
       <PopoverContent align="end" class="w-auto p-0">
-        <Calendar v-model="selectedDate" weekday-format="short" />
+        <Calendar v-if="selectedDate" v-model="selectedDate" weekday-format="short" />
         <div class="flex items-center justify-between border-t px-3 py-2 text-xs">
           <span class="text-muted-foreground">{{ dateTextFull }}</span>
           <Button variant="ghost" size="sm" class="pressable h-7 px-2 text-xs" @click="jumpToToday">

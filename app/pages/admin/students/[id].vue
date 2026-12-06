@@ -21,6 +21,9 @@ useLiveTopics(['students', 'payments'], () => refresh())
 
 const showEdit = ref(false)
 const saving = ref(false)
+const showDeleteDialog = ref(false)
+const deleteAlsoUser = ref(true)
+const deleting = ref(false)
 
 function openEdit() {
   if (!data.value)
@@ -85,19 +88,30 @@ async function toggleActive() {
   }
 }
 
-async function deleteStudent() {
+function requestDelete() {
+  deleteAlsoUser.value = Boolean(data.value?.student.linkedUser)
+  showDeleteDialog.value = true
+}
+
+async function confirmDeleteStudent() {
+  const includeUser = Boolean(data.value?.student.linkedUser) && deleteAlsoUser.value
+  deleting.value = true
   try {
-    await $fetch(`/api/students/${studentId.value}`, { method: 'DELETE' })
+    await $fetch(`/api/students/${studentId.value}${includeUser ? '?deleteUser=1' : ''}`, { method: 'DELETE' })
+    showDeleteDialog.value = false
     invalidateFetchCache('admin-students')
     invalidateFetchCache('admin-summary')
     invalidateFetchCache('payments-')
     invalidateFetchCache('admin-approvals')
-    notifyLiveChange(['students'])
+    notifyLiveChange(['students', 'approvals', 'payments'])
     toast.success('Student deleted')
     await navigateTo('/admin/students')
   }
   catch (err: any) {
     toast.error(err?.data?.message || 'Failed to delete student')
+  }
+  finally {
+    deleting.value = false
   }
 }
 </script>
@@ -140,7 +154,7 @@ async function deleteStudent() {
           <Button variant="outline" size="sm" class="pressable" @click="toggleActive">
             {{ data.student.active ? 'Deactivate' : 'Activate' }}
           </Button>
-          <Button variant="destructive" size="sm" class="pressable" @click="deleteStudent">
+          <Button variant="destructive" size="sm" class="pressable" @click="requestDelete">
             Delete
           </Button>
         </template>
@@ -220,5 +234,33 @@ async function deleteStudent() {
       :saving="saving"
       @submit="saveEdit"
     />
+
+    <Dialog v-model:open="showDeleteDialog">
+      <DialogContent class="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Remove Student?</DialogTitle>
+          <DialogDescription>
+            Permanently remove <strong>{{ data?.student.full_name }}</strong> and all their payment records.
+          </DialogDescription>
+        </DialogHeader>
+        <label
+          v-if="data?.student.linkedUser"
+          class="flex cursor-pointer items-center gap-2 rounded-md border p-3 text-sm"
+        >
+          <input v-model="deleteAlsoUser" type="checkbox" class="size-4 rounded border-input accent-primary">
+          <span>
+            Also delete linked Telegram login account (<strong>{{ data.student.linkedUser.username ? `@${data.student.linkedUser.username}` : data.student.linkedUser.name || 'Linked account' }}</strong>)
+          </span>
+        </label>
+        <DialogFooter>
+          <Button type="button" variant="outline" class="pressable" :disabled="deleting" @click="showDeleteDialog = false">
+            Cancel
+          </Button>
+          <Button type="button" variant="destructive" class="pressable" :disabled="deleting" @click="confirmDeleteStudent">
+            {{ deleting ? 'Removing...' : 'Remove Student' }}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   </div>
 </template>

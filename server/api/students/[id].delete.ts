@@ -2,7 +2,12 @@ import { deleteStudent } from '../../services/students.service'
 
 export default defineEventHandler(async (event) => {
   checkOrigin(event)
-  await requireUser(event, { roles: ['admin'] })
+  const currentUser = await requireUser(event, { roles: ['admin'] })
   const studentId = parseUuidParam(event, 'id')
-  return deleteStudent(createSupabaseAdmin(event), studentId)
+  const query = getQuery(event)
+  const deleteLinkedUser = query.deleteUser === '1' || query.deleteUser === 'true'
+  return deleteStudent(createSupabaseAdmin(event), studentId, {
+    deleteLinkedUser,
+    currentUserId: currentUser.userId,
+  })
 })

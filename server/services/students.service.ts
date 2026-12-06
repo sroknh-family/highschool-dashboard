@@ -2,6 +2,7 @@ import type { CreateStudentInput, UpdateStudentInput } from '#shared/schemas/stu
 import type { PaymentStatus, StudentDetailDTO, StudentDTO } from '#shared/types/domain'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { createError } from 'h3'
+import { deleteAppUser } from './approvals.service'
 
 function isMissingColumnError(err: { code?: string, message?: string } | null): boolean {
   if (!err)
@@ -179,15 +180,48 @@ export async function updateStudent(supabase: SupabaseClient, studentId: string,
   return data
 }
 
-export async function deleteStudent(supabase: SupabaseClient, studentId: string) {
-  const { error } = await supabase
+export async function deleteStudent(
+  supabase: SupabaseClient,
+  studentId: string,
+  opts: { deleteLinkedUser?: boolean, currentUserId?: string } = {},
+) {
+  const { data: existing, error: lookupError } = await supabase
+    .from('students')
+    .select('id, app_user_id')
+    .eq('id', studentId)
+    .maybeSingle()
+
+  if (lookupError) {
+    throw createError({ statusCode: 500, message: lookupError.message })
+  }
+  if (!existing) {
+    throw createError({ statusCode: 404, message: 'Student not found' })
+  }
+
+  const [payDelRes, attDelRes] = await Promise.all([
+    supabase.from('payments').delete().eq('student_id', studentId),
+    supabase.from('attendance').delete().eq('student_id', studentId),
+  ])
+
+  if (payDelRes.error) {
+    throw createError({ statusCode: 500, message: payDelRes.error.message })
+  }
+  if (attDelRes.error && !['42P01', 'PGRST205'].includes(attDelRes.error.code || '')) {
+    throw createError({ statusCode: 500, message: attDelRes.error.message })
+  }
+
+  const { error: stuDelError } = await supabase
     .from('students')
     .delete()
     .eq('id', studentId)
 
-  if (error) {
-    throw createError({ statusCode: 500, message: error.message })
+  if (stuDelError) {
+    throw createError({ statusCode: 500, message: stuDelError.message })
   }
 
-  return { ok: true }
+  if (opts.deleteLinkedUser && existing.app_user_id && existing.app_user_id !== opts.currentUserId) {
+    await deleteAppUser(supabase, opts.currentUserId || '', existing.app_user_id, { deleteLinkedStudent: false })
+  }
+
+  return { ok: true, deletedId: studentId }
 }

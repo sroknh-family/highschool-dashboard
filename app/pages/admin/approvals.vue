@@ -22,12 +22,19 @@ const mobileCodeExpiresAt = ref('')
 const fillApproveUser = ref<AppUserDTO | null>(null)
 const fillSaving = ref(false)
 
+const deletingUser = ref<AppUserDTO | null>(null)
+const deleteAlsoStudent = ref(true)
+const deleting = ref(false)
+
 const pendingUsers = computed(() => (data.value?.users ?? []).filter(u => u.status === 'pending'))
 const otherUsers = computed(() => (data.value?.users ?? []).filter(u => u.status !== 'pending'))
 
+function linkedStudentForUser(userId: string) {
+  return (data.value?.students ?? []).find(s => s.app_user_id === userId)
+}
+
 function linkedStudentIdFor(userId: string): string {
-  const match = (data.value?.students ?? []).find(s => s.app_user_id === userId)
-  return match?.id || '__none__'
+  return linkedStudentForUser(userId)?.id || '__none__'
 }
 
 async function updateUser(
@@ -94,7 +101,17 @@ async function handleLinkChange(userId: string, value: unknown) {
   await updateUser(userId, { studentId }, studentId ? 'Linked to student record' : 'Unlinked student record')
 }
 
-async function deleteUser(user: AppUserDTO) {
+function requestDeleteUser(user: AppUserDTO) {
+  deletingUser.value = user
+  deleteAlsoStudent.value = Boolean(linkedStudentForUser(user.id))
+}
+
+async function confirmDeleteUser() {
+  const user = deletingUser.value
+  if (!user)
+    return
+
+  const includeStudent = Boolean(linkedStudentForUser(user.id)) && deleteAlsoStudent.value
   const snapshot = data.value
     ? {
         ...data.value,
@@ -107,18 +124,21 @@ async function deleteUser(user: AppUserDTO) {
     data.value = {
       ...data.value,
       users: data.value.users.filter(u => u.id !== user.id),
-      students: data.value.students.map(s =>
-        s.app_user_id === user.id ? { ...s, app_user_id: null } : s,
-      ),
+      students: includeStudent
+        ? data.value.students.filter(s => s.app_user_id !== user.id)
+        : data.value.students.map(s => (s.app_user_id === user.id ? { ...s, app_user_id: null } : s)),
     }
   }
 
+  deleting.value = true
   busyId.value = user.id
   try {
-    await $fetch(`/api/approvals/${user.id}`, { method: 'DELETE' })
+    await $fetch(`/api/approvals/${user.id}${includeStudent ? '?deleteStudent=1' : ''}`, { method: 'DELETE' })
+    deletingUser.value = null
     invalidateFetchCache('admin-summary')
     invalidateFetchCache('admin-students')
-    notifyLiveChange(['approvals', 'students'])
+    invalidateFetchCache('payments-')
+    notifyLiveChange(['approvals', 'students', 'payments'])
     toast.success(`Deleted ${user.name || user.telegram_id}`)
   }
   catch (err: any) {
@@ -127,6 +147,7 @@ async function deleteUser(user: AppUserDTO) {
     toast.error(err?.data?.message || 'Failed to delete user')
   }
   finally {
+    deleting.value = false
     busyId.value = null
   }
 }
@@ -229,7 +250,103 @@ async function submitFillAndApprove(payload: { userId: string, fullName: string,
             New Telegram users are blocked at /pending until approved here.
           </CardDescription>
         </CardHeader>
-        <Table>
+
+        <!-- Mobile pending cards -->
+        <div class="space-y-3 p-4 pt-0 md:hidden">
+          <div v-if="pending && !data" class="space-y-3">
+            <Skeleton v-for="i in 2" :key="i" class="h-32 w-full rounded-xl" />
+          </div>
+          <TransitionGroup v-else name="list" tag="div" class="flex flex-col gap-3">
+            <Card v-for="u in pendingUsers" :key="u.id" class="motion-card">
+              <CardContent class="space-y-3 p-4">
+                <div class="flex items-start justify-between gap-2">
+                  <div class="min-w-0">
+                    <p class="truncate font-medium">
+                      {{ u.name || 'Unnamed User' }}
+                    </p>
+                    <p class="text-xs text-muted-foreground">
+                      {{ u.username ? `@${u.username}` : 'No @username' }} · ID {{ u.telegram_id }}
+                    </p>
+                    <p class="mt-0.5 text-xs text-muted-foreground">
+                      Requested {{ formatDateTime(u.created_at) }}
+                    </p>
+                  </div>
+                  <Badge variant="secondary">
+                    Pending
+                  </Badge>
+                </div>
+
+                <Select
+                  :model-value="linkedStudentIdFor(u.id)"
+                  @update:model-value="val => handleLinkChange(u.id, val)"
+                >
+                  <SelectTrigger class="w-full">
+                    <SelectValue placeholder="Link Student" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__none__">
+                      Not linked
+                    </SelectItem>
+                    <SelectItem
+                      v-for="st in (data?.students ?? [])"
+                      :key="st.id"
+                      :value="st.id"
+                    >
+                      {{ st.full_name }}
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+
+                <div class="flex flex-wrap gap-2">
+                  <Button
+                    size="sm"
+                    class="pressable flex-1"
+                    :disabled="busyId === u.id"
+                    @click="openFillAndApprove(u)"
+                  >
+                    Fill Info & Approve
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    class="pressable"
+                    :disabled="busyId === u.id"
+                    @click="updateUser(u.id, { status: 'approved', role: 'student' }, 'Approved as student')"
+                  >
+                    Student
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    class="pressable"
+                    :disabled="busyId === u.id"
+                    @click="updateUser(u.id, { status: 'approved', role: 'admin' }, 'Approved as admin')"
+                  >
+                    Admin
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    class="pressable text-destructive"
+                    :disabled="busyId === u.id"
+                    @click="requestDeleteUser(u)"
+                  >
+                    Delete
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+            <MotionEmptyState
+              v-if="pendingUsers.length === 0"
+              key="empty-pending-mobile"
+              illustration="empty-approvals"
+              description="No pending Telegram approvals."
+            />
+          </TransitionGroup>
+        </div>
+
+        <!-- Desktop pending table -->
+        <Table class="hidden md:table">
           <TableHeader>
             <TableRow>
               <TableHead>Telegram User</TableHead>
@@ -327,6 +444,15 @@ async function submitFillAndApprove(payload: { userId: string, fullName: string,
                   >
                     Reject
                   </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    class="pressable text-destructive"
+                    :disabled="busyId === u.id"
+                    @click="requestDeleteUser(u)"
+                  >
+                    Delete
+                  </Button>
                 </div>
               </TableCell>
             </TableRow>
@@ -348,10 +474,114 @@ async function submitFillAndApprove(payload: { userId: string, fullName: string,
         <CardHeader>
           <CardTitle>All Telegram Users (<MotionAnimatedNumber :value="otherUsers.length" />)</CardTitle>
           <CardDescription>
-            Manage approved or rejected accounts. Rejecting an account revokes access immediately.
+            Manage approved or rejected accounts. Rejecting or deleting an account revokes access immediately.
           </CardDescription>
         </CardHeader>
-        <Table>
+
+        <!-- Mobile all users cards -->
+        <div class="space-y-3 p-4 pt-0 md:hidden">
+          <TransitionGroup name="list" tag="div" class="flex flex-col gap-3">
+            <Card v-for="u in otherUsers" :key="u.id" class="motion-card">
+              <CardContent class="space-y-3 p-4">
+                <div class="flex items-start justify-between gap-2">
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-2">
+                      <p class="truncate font-medium">
+                        {{ u.name || 'Unnamed User' }}
+                      </p>
+                      <Badge v-if="u.id === data?.currentUserId" variant="outline">
+                        You
+                      </Badge>
+                    </div>
+                    <p class="text-xs text-muted-foreground">
+                      {{ u.username ? `@${u.username}` : 'No @username' }} · {{ u.telegram_id }}
+                    </p>
+                  </div>
+                  <div class="flex shrink-0 gap-1">
+                    <Badge variant="secondary" class="capitalize">
+                      {{ u.role }}
+                    </Badge>
+                    <Badge :variant="u.status === 'approved' ? 'default' : 'destructive'" class="capitalize">
+                      {{ u.status }}
+                    </Badge>
+                  </div>
+                </div>
+
+                <Select
+                  :model-value="linkedStudentIdFor(u.id)"
+                  @update:model-value="val => handleLinkChange(u.id, val)"
+                >
+                  <SelectTrigger class="w-full">
+                    <SelectValue placeholder="Link Student" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__none__">
+                      Not linked
+                    </SelectItem>
+                    <SelectItem
+                      v-for="st in (data?.students ?? [])"
+                      :key="st.id"
+                      :value="st.id"
+                    >
+                      {{ st.full_name }}
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+
+                <div v-if="u.id !== data?.currentUserId" class="flex flex-wrap gap-2">
+                  <Button
+                    v-if="u.status !== 'approved'"
+                    size="sm"
+                    variant="outline"
+                    class="pressable"
+                    :disabled="busyId === u.id"
+                    @click="updateUser(u.id, { status: 'approved' }, 'Account approved')"
+                  >
+                    Approve
+                  </Button>
+                  <Button
+                    v-if="u.status === 'approved'"
+                    size="sm"
+                    variant="outline"
+                    class="pressable"
+                    :disabled="busyId === u.id"
+                    @click="updateUser(u.id, { role: u.role === 'admin' ? 'student' : 'admin' }, 'Role updated')"
+                  >
+                    {{ u.role === 'admin' ? 'Make Student' : 'Make Admin' }}
+                  </Button>
+                  <Button
+                    v-if="u.status !== 'rejected'"
+                    size="sm"
+                    variant="ghost"
+                    class="pressable text-destructive"
+                    :disabled="busyId === u.id"
+                    @click="updateUser(u.id, { status: 'rejected' }, 'Access revoked')"
+                  >
+                    Reject
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    class="pressable text-destructive"
+                    :disabled="busyId === u.id"
+                    @click="requestDeleteUser(u)"
+                  >
+                    Delete
+                  </Button>
+                </div>
+                <p v-else class="text-xs text-muted-foreground">
+                  Current admin account
+                </p>
+              </CardContent>
+            </Card>
+            <p v-if="(!pending || Boolean(data)) && otherUsers.length === 0" key="empty-other-mobile" class="py-4 text-center text-sm text-muted-foreground">
+              No approved or rejected users yet.
+            </p>
+          </TransitionGroup>
+        </div>
+
+        <!-- Desktop all users table -->
+        <Table class="hidden md:table">
           <TableHeader>
             <TableRow>
               <TableHead>User</TableHead>
@@ -454,7 +684,7 @@ async function submitFillAndApprove(payload: { userId: string, fullName: string,
                     variant="ghost"
                     class="pressable text-destructive"
                     :disabled="busyId === u.id"
-                    @click="deleteUser(u)"
+                    @click="requestDeleteUser(u)"
                   >
                     Delete
                   </Button>
@@ -486,5 +716,31 @@ async function submitFillAndApprove(payload: { userId: string, fullName: string,
       @close="fillApproveUser = null"
       @submit="submitFillAndApprove"
     />
+
+    <Dialog :open="Boolean(deletingUser)" @update:open="val => { if (!val) deletingUser = null }">
+      <DialogContent class="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Delete User Account?</DialogTitle>
+          <DialogDescription>
+            Remove <strong>{{ deletingUser?.name || deletingUser?.username || deletingUser?.telegram_id }}</strong> permanently. This immediately ends their login session.
+          </DialogDescription>
+        </DialogHeader>
+        <label
+          v-if="deletingUser && linkedStudentForUser(deletingUser.id)"
+          class="flex cursor-pointer items-center gap-2 rounded-md border p-3 text-sm"
+        >
+          <input v-model="deleteAlsoStudent" type="checkbox" class="size-4 rounded border-input accent-primary">
+          <span>Also delete linked student record (<strong>{{ linkedStudentForUser(deletingUser.id)?.full_name }}</strong>) & payments</span>
+        </label>
+        <DialogFooter>
+          <Button type="button" variant="outline" class="pressable" :disabled="deleting" @click="deletingUser = null">
+            Cancel
+          </Button>
+          <Button type="button" variant="destructive" class="pressable" :disabled="deleting" @click="confirmDeleteUser">
+            {{ deleting ? 'Deleting...' : 'Delete Account' }}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   </div>
 </template>
