@@ -1,6 +1,9 @@
 import { documentCategorySchema } from '#shared/schemas/documents'
 import { readMultipartFormData } from 'h3'
+import { z } from 'zod'
 import { uploadDocument } from '../../services/documents.service'
+
+const classIdSchema = z.string().uuid()
 
 export default defineEventHandler(async (event) => {
   checkOrigin(event)
@@ -19,14 +22,25 @@ export default defineEventHandler(async (event) => {
   const titlePart = parts.find(p => p.name === 'title')
   const descPart = parts.find(p => p.name === 'description')
   const categoryPart = parts.find(p => p.name === 'category')
+  const classIdPart = parts.find(p => p.name === 'class_id')
 
   const rawTitle = titlePart ? new TextDecoder().decode(titlePart.data).trim() : ''
   const rawDescription = descPart ? new TextDecoder().decode(descPart.data).trim() : ''
   const rawCategory = categoryPart ? new TextDecoder().decode(categoryPart.data).trim() : 'general'
+  const rawClassId = classIdPart ? new TextDecoder().decode(classIdPart.data).trim() : ''
 
   const parsedCategory = documentCategorySchema.safeParse(rawCategory || 'general')
   if (!parsedCategory.success) {
     throw createError({ statusCode: 400, message: 'Invalid document category' })
+  }
+
+  let classId: string | null = null
+  if (rawClassId && rawClassId !== '__none__') {
+    const parsedClass = classIdSchema.safeParse(rawClassId)
+    if (!parsedClass.success) {
+      throw createError({ statusCode: 400, message: 'Invalid class_id' })
+    }
+    classId = parsedClass.data
   }
 
   return uploadDocument(createSupabaseAdmin(event), {
@@ -36,6 +50,7 @@ export default defineEventHandler(async (event) => {
     title: (rawTitle || filePart.filename).slice(0, 200),
     description: rawDescription ? rawDescription.slice(0, 1000) : null,
     category: parsedCategory.data,
+    classId,
     uploadedBy: user.userId,
   })
 })

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { AnnouncementDTO, DocumentDTO, ScheduleSlotDTO } from '#shared/types/domain'
+import type { AnnouncementDTO, ClassDTO, DocumentDTO, ScheduleSlotDTO } from '#shared/types/domain'
 import { DOCUMENT_CATEGORIES, WEEKDAYS_SHORT } from '#shared/constants/content'
 
 definePageMeta({
@@ -7,7 +7,7 @@ definePageMeta({
   middleware: 'auth',
 })
 
-const { formatBytes, formatDate, formatTime, documentFileIcon, documentCategoryLabel, announcementCategoryLabel } = useFormatters()
+const { formatBytes, formatDate, formatTime, formatPrice, documentFileIcon, documentCategoryLabel, announcementCategoryLabel } = useFormatters()
 
 const { data: announcements, pending: loadingAnn, refresh: refreshAnn } = useInstantFetch<AnnouncementDTO[]>('/api/announcements', {
   key: 'student-announcements',
@@ -18,10 +18,14 @@ const { data: documents, pending: loadingDocs, refresh: refreshDocs } = useInsta
 const { data: schedule, refresh: refreshSched } = useInstantFetch<ScheduleSlotDTO[]>('/api/schedule', {
   key: 'student-schedule',
 })
+const { data: classes, refresh: refreshClasses } = useInstantFetch<ClassDTO[]>('/api/classes', {
+  key: 'student-classes',
+})
 
 useLiveTopics(['announcements'], () => refreshAnn())
 useLiveTopics(['documents'], () => refreshDocs())
 useLiveTopics(['schedule'], () => refreshSched())
+useLiveTopics(['classes'], () => refreshClasses())
 
 const latestAnnouncement = computed(() => announcements.value?.[0] ?? null)
 const previousAnnouncements = computed(() => (announcements.value ?? []).slice(1))
@@ -29,6 +33,7 @@ const showAllAnnouncements = ref(false)
 
 const docSearch = ref('')
 const docCategory = ref('all')
+const selectedClass = ref('all')
 const docCategoryOptions = computed(() => [
   { value: 'all', label: 'All' },
   ...DOCUMENT_CATEGORIES.map(c => ({ value: c.value, label: c.label })),
@@ -39,12 +44,18 @@ const filteredDocuments = computed(() => {
   const q = docSearch.value.trim().toLowerCase()
   return list.filter((doc) => {
     const matchesCat = docCategory.value === 'all' || doc.category === docCategory.value
+    const matchesClass = selectedClass.value === 'all' || doc.class_id === selectedClass.value
     const matchesQuery = !q
       || doc.title.toLowerCase().includes(q)
       || (doc.description || '').toLowerCase().includes(q)
-    return matchesCat && matchesQuery
+      || (doc.classInfo?.subject || '').toLowerCase().includes(q)
+    return matchesCat && matchesClass && matchesQuery
   })
 })
+
+function toggleClassFilter(classId: string) {
+  selectedClass.value = selectedClass.value === classId ? 'all' : classId
+}
 </script>
 
 <template>
@@ -132,6 +143,61 @@ const filteredDocuments = computed(() => {
       </div>
     </MotionReveal>
 
+    <MotionReveal v-if="(classes?.length ?? 0) > 0" as="section" :delay="100" class="space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <h2 class="text-sm font-semibold tracking-wide text-muted-foreground uppercase">
+          Classes
+        </h2>
+        <Button
+          v-if="selectedClass !== 'all'"
+          variant="ghost"
+          size="sm"
+          class="pressable h-7 px-2 text-xs"
+          @click="selectedClass = 'all'"
+        >
+          Show All Classes
+        </Button>
+      </div>
+      <div class="grid gap-3 sm:grid-cols-2">
+        <button
+          v-for="cls in classes"
+          :key="cls.id"
+          type="button"
+          class="text-left"
+          @click="toggleClassFilter(cls.id)"
+        >
+          <Card
+            class="motion-card pressable h-full"
+            :class="selectedClass === cls.id ? 'border-primary bg-primary/5' : ''"
+          >
+            <CardContent class="space-y-2 p-4">
+              <div class="flex items-start justify-between gap-2">
+                <p class="font-semibold leading-snug">
+                  {{ cls.subject }}
+                </p>
+                <Badge variant="secondary" class="shrink-0 tabular-nums">
+                  {{ formatPrice(cls.price, cls.currency) }}
+                </Badge>
+              </div>
+              <div class="space-y-1 text-xs text-muted-foreground">
+                <p class="flex items-center gap-1.5">
+                  <Icon name="i-lucide-user" class="size-3.5 shrink-0" />
+                  <span>{{ cls.teacher_name }}</span>
+                </p>
+                <p class="flex items-center gap-1.5">
+                  <Icon name="i-lucide-clock" class="size-3.5 shrink-0" />
+                  <span>{{ cls.schedule_time }}</span>
+                </p>
+              </div>
+              <div class="pt-0.5 text-xs font-medium text-primary">
+                {{ cls.documentCount }} doc(s) · {{ selectedClass === cls.id ? 'Filtered (tap to clear)' : 'Tap to filter docs' }}
+              </div>
+            </CardContent>
+          </Card>
+        </button>
+      </div>
+    </MotionReveal>
+
     <MotionReveal as="section" :delay="130" class="space-y-3">
       <h2 class="text-lg font-semibold tracking-tight">
         Class Documents
@@ -165,6 +231,9 @@ const filteredDocuments = computed(() => {
                   <p class="font-medium leading-snug">
                     {{ doc.title }}
                   </p>
+                  <Badge v-if="doc.classInfo" variant="outline" class="text-xs">
+                    {{ doc.classInfo.subject }}
+                  </Badge>
                   <Badge variant="secondary" class="text-xs">
                     {{ documentCategoryLabel(doc.category) }}
                   </Badge>
@@ -210,7 +279,7 @@ const filteredDocuments = computed(() => {
         v-else
         illustration="empty-docs"
         card
-        :description="docSearch || docCategory !== 'all' ? 'No documents match your filter.' : 'No class documents have been uploaded yet.'"
+        :description="docSearch || docCategory !== 'all' || selectedClass !== 'all' ? 'No documents match your filter.' : 'No class documents have been uploaded yet.'"
       />
     </MotionReveal>
   </div>

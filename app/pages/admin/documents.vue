@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { DocumentDTO } from '#shared/types/domain'
+import type { ClassDTO, DocumentDTO } from '#shared/types/domain'
 import { DOCUMENT_CATEGORIES } from '#shared/constants/content'
 import { toast } from 'vue-sonner'
 
@@ -7,32 +7,67 @@ definePageMeta({
   middleware: 'auth',
 })
 
-const { formatBytes, formatDate, documentFileIcon, documentCategoryLabel } = useFormatters()
+const route = useRoute()
+const { formatBytes, formatDate, formatPrice, documentFileIcon, documentCategoryLabel } = useFormatters()
 
 const search = ref('')
 const selectedCategory = ref('all')
+const selectedClass = ref(typeof route.query.classId === 'string' && route.query.classId ? route.query.classId : 'all')
 const showUpload = ref(false)
 const editingDoc = ref<DocumentDTO | null>(null)
 const categoryOptions = computed(() => [
-  { value: 'all', label: 'All' },
+  { value: 'all', label: 'All Types' },
   ...DOCUMENT_CATEGORIES.map(c => ({ value: c.value, label: c.label })),
 ])
 
 const { data: documents, pending, error, refresh } = useInstantFetch<DocumentDTO[]>('/api/documents', {
   key: 'admin-documents',
 })
+const { data: classes, refresh: refreshClasses } = useInstantFetch<ClassDTO[]>('/api/classes', {
+  key: 'admin-classes',
+})
 
-useLiveTopics(['documents'], () => refresh())
+useLiveTopics(['documents', 'classes'], () => {
+  void refresh()
+  void refreshClasses()
+})
+
+watch(() => route.query.classId, (val) => {
+  selectedClass.value = typeof val === 'string' && val ? val : 'all'
+})
+
+const classFilterOptions = computed(() => {
+  const list = classes.value ?? []
+  const opts = [{ value: 'all', label: 'All Classes' }]
+  for (const cls of list) {
+    opts.push({ value: cls.id, label: cls.subject })
+  }
+  if (list.length > 0) {
+    opts.push({ value: 'unassigned', label: 'General (No Class)' })
+  }
+  return opts
+})
+
+const hasActiveFilter = computed(() =>
+  Boolean(search.value.trim()) || selectedCategory.value !== 'all' || selectedClass.value !== 'all',
+)
 
 const filteredDocuments = computed(() => {
   const list = documents.value ?? []
   const q = search.value.trim().toLowerCase()
   return list.filter((doc) => {
     const matchesCat = selectedCategory.value === 'all' || doc.category === selectedCategory.value
+    const matchesClass = selectedClass.value === 'all'
+      ? true
+      : selectedClass.value === 'unassigned'
+        ? !doc.class_id
+        : doc.class_id === selectedClass.value
     const matchesQuery = !q
       || doc.title.toLowerCase().includes(q)
       || (doc.description || '').toLowerCase().includes(q)
-    return matchesCat && matchesQuery
+      || (doc.classInfo?.subject || '').toLowerCase().includes(q)
+      || (doc.classInfo?.teacher_name || '').toLowerCase().includes(q)
+    return matchesCat && matchesClass && matchesQuery
   })
 })
 
@@ -44,7 +79,9 @@ async function removeDoc(doc: DocumentDTO) {
   try {
     await $fetch(`/api/documents/${doc.id}`, { method: 'DELETE' })
     invalidateFetchCache('student-documents')
-    notifyLiveChange(['documents'])
+    invalidateFetchCache('admin-classes')
+    invalidateFetchCache('student-classes')
+    notifyLiveChange(['documents', 'classes'])
     toast.success(`Deleted "${doc.title}"`)
   }
   catch (err: any) {
@@ -56,8 +93,11 @@ async function removeDoc(doc: DocumentDTO) {
 
 function handleDocumentsChanged() {
   invalidateFetchCache('student-documents')
-  notifyLiveChange(['documents'])
+  invalidateFetchCache('admin-classes')
+  invalidateFetchCache('student-classes')
+  notifyLiveChange(['documents', 'classes'])
   void refresh()
+  void refreshClasses()
 }
 </script>
 
@@ -65,9 +105,15 @@ function handleDocumentsChanged() {
   <div class="flex flex-col gap-6">
     <MotionPageHeader
       title="Documents"
-      description="Organize study materials by category in private storage (max 20 MB)."
+      description="Organize study materials by class and category in private storage (max 20 MB)."
     >
       <template #actions>
+        <Button variant="outline" class="pressable" as-child>
+          <NuxtLink to="/admin/classes">
+            <Icon name="i-lucide-book-open" class="mr-2 size-4" />
+            Manage Classes
+          </NuxtLink>
+        </Button>
         <Button class="pressable" @click="showUpload = true">
           <Icon name="i-lucide-upload" class="mr-2 size-4" />
           Upload File
@@ -75,13 +121,20 @@ function handleDocumentsChanged() {
       </template>
     </MotionPageHeader>
 
-    <MotionReveal :delay="60" class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-      <Input
-        v-model="search"
-        placeholder="Search documents by title or description..."
-        class="sm:max-w-sm"
-      />
-      <MotionFilterPills v-model="selectedCategory" :options="categoryOptions" />
+    <MotionReveal :delay="60" class="space-y-3">
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <Input
+          v-model="search"
+          placeholder="Search documents by title, class, or teacher..."
+          class="sm:max-w-sm"
+        />
+        <MotionFilterPills v-model="selectedCategory" :options="categoryOptions" />
+      </div>
+
+      <div v-if="(classes?.length ?? 0) > 0" class="flex flex-wrap items-center gap-2">
+        <span class="text-xs font-medium text-muted-foreground">Class:</span>
+        <MotionFilterPills v-model="selectedClass" :options="classFilterOptions" />
+      </div>
     </MotionReveal>
 
     <Alert v-if="error" variant="destructive">
@@ -119,10 +172,18 @@ function handleDocumentsChanged() {
                   </p>
                 </div>
               </div>
-              <Badge variant="secondary" class="shrink-0">
-                {{ documentCategoryLabel(doc.category) }}
-              </Badge>
+              <div class="flex flex-wrap justify-end gap-1">
+                <Badge v-if="doc.classInfo" variant="outline" class="shrink-0">
+                  {{ doc.classInfo.subject }}
+                </Badge>
+                <Badge variant="secondary" class="shrink-0">
+                  {{ documentCategoryLabel(doc.category) }}
+                </Badge>
+              </div>
             </div>
+            <p v-if="doc.classInfo" class="text-xs text-muted-foreground">
+              {{ doc.classInfo.teacher_name }} · {{ doc.classInfo.schedule_time }} · {{ formatPrice(doc.classInfo.price, doc.classInfo.currency) }}
+            </p>
             <div class="flex flex-wrap gap-2">
               <Button variant="outline" size="sm" class="pressable" as-child>
                 <a
@@ -153,7 +214,7 @@ function handleDocumentsChanged() {
           key="empty-docs-mobile"
           illustration="empty-docs"
           card
-          :description="search || selectedCategory !== 'all' ? 'No documents match your filter.' : 'No documents uploaded yet.'"
+          :description="hasActiveFilter ? 'No documents match your filter.' : 'No documents uploaded yet.'"
         />
       </TransitionGroup>
 
@@ -163,7 +224,8 @@ function handleDocumentsChanged() {
           <TableHeader>
             <TableRow>
               <TableHead>Document</TableHead>
-              <TableHead>Category</TableHead>
+              <TableHead>Class</TableHead>
+              <TableHead>Type</TableHead>
               <TableHead>Size</TableHead>
               <TableHead>Uploaded</TableHead>
               <TableHead class="text-right">
@@ -173,7 +235,7 @@ function handleDocumentsChanged() {
           </TableHeader>
           <TableBody v-if="pending && !documents">
             <TableRow>
-              <TableCell colspan="5" class="py-8 text-center text-muted-foreground">
+              <TableCell colspan="6" class="py-8 text-center text-muted-foreground">
                 Loading documents...
               </TableCell>
             </TableRow>
@@ -198,6 +260,17 @@ function handleDocumentsChanged() {
                     </p>
                   </div>
                 </div>
+              </TableCell>
+              <TableCell>
+                <div v-if="doc.classInfo" class="space-y-0.5">
+                  <Badge variant="outline">
+                    {{ doc.classInfo.subject }}
+                  </Badge>
+                  <p class="text-xs text-muted-foreground">
+                    {{ doc.classInfo.teacher_name }} · {{ doc.classInfo.schedule_time }}
+                  </p>
+                </div>
+                <span v-else class="text-xs text-muted-foreground">General</span>
               </TableCell>
               <TableCell>
                 <Badge variant="secondary">
@@ -232,10 +305,10 @@ function handleDocumentsChanged() {
               </TableCell>
             </TableRow>
             <TableRow v-if="filteredDocuments.length === 0" key="empty-docs-desktop">
-              <TableCell colspan="5">
+              <TableCell colspan="6">
                 <MotionEmptyState
                   illustration="empty-docs"
-                  :description="search || selectedCategory !== 'all' ? 'No documents match your filter.' : 'No documents uploaded yet.'"
+                  :description="hasActiveFilter ? 'No documents match your filter.' : 'No documents uploaded yet.'"
                 />
               </TableCell>
             </TableRow>
@@ -244,7 +317,17 @@ function handleDocumentsChanged() {
       </Card>
     </MotionReveal>
 
-    <ContentDocumentUploadDialog v-model:open="showUpload" @uploaded="handleDocumentsChanged()" />
-    <ContentDocumentEditDialog :document="editingDoc" @close="editingDoc = null" @updated="handleDocumentsChanged()" />
+    <ContentDocumentUploadDialog
+      v-model:open="showUpload"
+      :classes="classes ?? []"
+      :default-class-id="selectedClass !== 'all' && selectedClass !== 'unassigned' ? selectedClass : null"
+      @uploaded="handleDocumentsChanged()"
+    />
+    <ContentDocumentEditDialog
+      :document="editingDoc"
+      :classes="classes ?? []"
+      @close="editingDoc = null"
+      @updated="handleDocumentsChanged()"
+    />
   </div>
 </template>

@@ -1,5 +1,5 @@
 import type { UpdateDocumentInput } from '#shared/schemas/documents'
-import type { DocumentCategory, DocumentDTO } from '#shared/types/domain'
+import type { ClassSummaryDTO, DocumentCategory, DocumentDTO } from '#shared/types/domain'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
   ALLOWED_DOCUMENT_MIME_TYPES,
@@ -8,6 +8,7 @@ import {
 } from '#shared/constants/content'
 import { createError } from 'h3'
 import { resolveDownloadFilename } from '../utils/documentFilename'
+import { listClassSummariesMap } from './classes.service'
 
 function isMissingColumnError(err: { code?: string, message?: string } | null): boolean {
   if (!err)
@@ -17,20 +18,27 @@ function isMissingColumnError(err: { code?: string, message?: string } | null): 
     || /does not exist|schema cache/i.test(err.message || '')
 }
 
-function normalizeDocRow(row: {
-  id: string
-  title: string
-  description: string | null
-  category?: string | null
-  mime_type: string | null
-  size_bytes: number | null
-  created_at: string
-}): DocumentDTO {
+function normalizeDocRow(
+  row: {
+    id: string
+    title: string
+    description: string | null
+    category?: string | null
+    class_id?: string | null
+    mime_type: string | null
+    size_bytes: number | null
+    created_at: string
+  },
+  classMap?: Map<string, ClassSummaryDTO>,
+): DocumentDTO {
+  const classId = row.class_id ?? null
   return {
     id: row.id,
     title: row.title,
     description: row.description,
     category: (row.category || 'general') as DocumentCategory,
+    class_id: classId,
+    classInfo: classId && classMap ? (classMap.get(classId) ?? null) : null,
     mime_type: row.mime_type,
     size_bytes: row.size_bytes,
     created_at: row.created_at,
@@ -39,33 +47,50 @@ function normalizeDocRow(row: {
 
 export async function listDocuments(
   supabase: SupabaseClient,
-  opts: { q?: string, category?: string } = {},
+  opts: { q?: string, category?: string, classId?: string } = {},
 ): Promise<DocumentDTO[]> {
-  const primaryRes = await supabase
-    .from('documents')
-    .select('id, title, description, category, mime_type, size_bytes, created_at')
-    .order('created_at', { ascending: false })
+  const [primaryRes, classMap] = await Promise.all([
+    supabase
+      .from('documents')
+      .select('id, title, description, category, class_id, mime_type, size_bytes, created_at')
+      .order('created_at', { ascending: false }),
+    listClassSummariesMap(supabase),
+  ])
 
   let rawRows: Array<{
     id: string
     title: string
     description: string | null
     category?: string | null
+    class_id?: string | null
     mime_type: string | null
     size_bytes: number | null
     created_at: string
   }>
 
   if (isMissingColumnError(primaryRes.error)) {
-    const fallbackRes = await supabase
+    const withCatRes = await supabase
       .from('documents')
-      .select('id, title, description, mime_type, size_bytes, created_at')
+      .select('id, title, description, category, mime_type, size_bytes, created_at')
       .order('created_at', { ascending: false })
 
-    if (fallbackRes.error) {
-      throw createError({ statusCode: 500, message: fallbackRes.error.message })
+    if (!withCatRes.error) {
+      rawRows = withCatRes.data ?? []
     }
-    rawRows = fallbackRes.data ?? []
+    else if (isMissingColumnError(withCatRes.error)) {
+      const fallbackRes = await supabase
+        .from('documents')
+        .select('id, title, description, mime_type, size_bytes, created_at')
+        .order('created_at', { ascending: false })
+
+      if (fallbackRes.error) {
+        throw createError({ statusCode: 500, message: fallbackRes.error.message })
+      }
+      rawRows = fallbackRes.data ?? []
+    }
+    else {
+      throw createError({ statusCode: 500, message: withCatRes.error.message })
+    }
   }
   else {
     if (primaryRes.error) {
@@ -74,18 +99,28 @@ export async function listDocuments(
     rawRows = primaryRes.data ?? []
   }
 
-  let items = rawRows.map(normalizeDocRow)
+  let items = rawRows.map(row => normalizeDocRow(row, classMap))
 
   const category = String(opts.category || '').trim()
   if (category && category !== 'all') {
     items = items.filter(d => d.category === category)
   }
 
+  const classId = String(opts.classId || '').trim()
+  if (classId === 'unassigned') {
+    items = items.filter(d => !d.class_id)
+  }
+  else if (classId && classId !== 'all') {
+    items = items.filter(d => d.class_id === classId)
+  }
+
   const q = String(opts.q || '').trim().toLowerCase()
   if (q) {
     items = items.filter(d =>
       d.title.toLowerCase().includes(q)
-      || (d.description || '').toLowerCase().includes(q),
+      || (d.description || '').toLowerCase().includes(q)
+      || (d.classInfo?.subject || '').toLowerCase().includes(q)
+      || (d.classInfo?.teacher_name || '').toLowerCase().includes(q),
     )
   }
 
@@ -101,6 +136,7 @@ export async function uploadDocument(
     title: string
     description: string | null
     category: DocumentCategory
+    classId?: string | null
     uploadedBy: string
   },
 ): Promise<DocumentDTO> {
@@ -145,15 +181,34 @@ export async function uploadDocument(
       title: params.title,
       description: params.description,
       category: params.category,
+      class_id: params.classId ?? null,
       storage_path: storagePath,
       mime_type: resolvedMime,
       size_bytes: sizeBytes,
       uploaded_by: params.uploadedBy,
     })
-    .select('id, title, description, category, mime_type, size_bytes, created_at')
+    .select('id, title, description, category, class_id, mime_type, size_bytes, created_at')
     .single()
 
   if (isMissingColumnError(primaryRes.error)) {
+    const withCatRes = await supabase
+      .from('documents')
+      .insert({
+        title: params.title,
+        description: params.description,
+        category: params.category,
+        storage_path: storagePath,
+        mime_type: resolvedMime,
+        size_bytes: sizeBytes,
+        uploaded_by: params.uploadedBy,
+      })
+      .select('id, title, description, category, mime_type, size_bytes, created_at')
+      .single()
+
+    if (!withCatRes.error && withCatRes.data) {
+      return normalizeDocRow(withCatRes.data)
+    }
+
     const fallbackRes = await supabase
       .from('documents')
       .insert({
@@ -179,7 +234,8 @@ export async function uploadDocument(
     throw createError({ statusCode: 500, message: primaryRes.error?.message || 'Failed to save document metadata' })
   }
 
-  return normalizeDocRow(primaryRes.data)
+  const classMap = primaryRes.data.class_id ? await listClassSummariesMap(supabase) : undefined
+  return normalizeDocRow(primaryRes.data, classMap)
 }
 
 export async function updateDocument(
@@ -194,6 +250,8 @@ export async function updateDocument(
     updateFields.description = input.description || null
   if (input.category !== undefined)
     updateFields.category = input.category
+  if (input.class_id !== undefined)
+    updateFields.class_id = input.class_id
 
   if (Object.keys(updateFields).length === 0) {
     throw createError({ statusCode: 400, message: 'No fields to update' })
@@ -203,7 +261,7 @@ export async function updateDocument(
     .from('documents')
     .update(updateFields)
     .eq('id', id)
-    .select('id, title, description, category, mime_type, size_bytes, created_at')
+    .select('id, title, description, category, class_id, mime_type, size_bytes, created_at')
     .maybeSingle()
 
   if (isMissingColumnError(primaryRes.error)) {
@@ -214,7 +272,6 @@ export async function updateDocument(
       fallbackFields.description = input.description || null
 
     if (Object.keys(fallbackFields).length === 0) {
-      // Only category was requested before migration 0002 ran; fetch current row gracefully
       const existing = await supabase
         .from('documents')
         .select('id, title, description, mime_type, size_bytes, created_at')
@@ -247,7 +304,8 @@ export async function updateDocument(
   if (!primaryRes.data)
     throw createError({ statusCode: 404, message: 'Document not found' })
 
-  return normalizeDocRow(primaryRes.data)
+  const classMap = primaryRes.data.class_id ? await listClassSummariesMap(supabase) : undefined
+  return normalizeDocRow(primaryRes.data, classMap)
 }
 
 export async function deleteDocument(supabase: SupabaseClient, id: string) {

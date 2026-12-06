@@ -21,8 +21,9 @@ const TOPIC_CACHE_PREFIXES: Record<LiveTopic, string[]> = {
   students: ['admin-students', 'student-', 'admin-approvals', 'payments-', 'admin-summary'],
   payments: ['payments-', 'student-', 'admin-summary'],
   announcements: ['admin-announcements', 'student-announcements', 'admin-summary'],
-  documents: ['admin-documents', 'student-documents'],
+  documents: ['admin-documents', 'student-documents', 'admin-classes', 'student-classes'],
   schedule: ['admin-schedule', 'student-schedule'],
+  classes: ['admin-classes', 'student-classes', 'admin-documents', 'student-documents'],
 }
 
 function invalidateTopics(topics: LiveTopic[]) {

@@ -1,5 +1,6 @@
 import { createAnnouncementSchema, updateAnnouncementSchema } from '#shared/schemas/announcements'
 import { patchApprovalSchema } from '#shared/schemas/approvals'
+import { createClassSchema, updateClassSchema } from '#shared/schemas/classes'
 import { updateDocumentSchema } from '#shared/schemas/documents'
 import { resolvePaymentState, upsertPaymentSchema } from '#shared/schemas/payments'
 import { createScheduleSchema } from '#shared/schemas/schedule'
@@ -59,9 +60,39 @@ describe('shared Zod validation schemas', () => {
     })
   })
 
-  it('validates document category updates', () => {
-    expect(updateDocumentSchema.safeParse({ title: 'Week 7 Notes', category: 'notes' }).success).toBe(true)
+  it('validates document category and class_id updates', () => {
+    expect(updateDocumentSchema.safeParse({ title: 'Week 7 Notes', category: 'notes', class_id: VALID_UUID }).success).toBe(true)
+    expect(updateDocumentSchema.safeParse({ class_id: null }).success).toBe(true)
+    expect(updateDocumentSchema.safeParse({ class_id: 'not-a-uuid' }).success).toBe(false)
     expect(updateDocumentSchema.safeParse({ category: 'invalid_cat' }).success).toBe(false)
+  })
+
+  it('validates class create and update schemas', () => {
+    const parsed = createClassSchema.parse({
+      subject: 'English Grammar',
+      teacher_name: 'Teacher Sros',
+      schedule_time: 'Mon & Wed 18:00–19:30',
+      price: '80',
+    })
+    expect(parsed.price).toBe(80)
+    expect(parsed.currency).toBe('USD')
+    expect(parsed.active).toBe(true)
+
+    expect(createClassSchema.safeParse({
+      subject: '   ',
+      teacher_name: 'Teacher Sros',
+      schedule_time: 'Mon 18:00',
+      price: 80,
+    }).success).toBe(false)
+
+    expect(createClassSchema.safeParse({
+      subject: 'Math',
+      teacher_name: 'Teacher Sros',
+      schedule_time: 'Mon 18:00',
+      price: -10,
+    }).success).toBe(false)
+
+    expect(updateClassSchema.safeParse({ price: 95, active: false }).success).toBe(true)
   })
 
   it('validates announcement create and update schemas', () => {

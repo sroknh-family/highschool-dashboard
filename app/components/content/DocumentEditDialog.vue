@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import type { DocumentCategory, DocumentDTO } from '#shared/types/domain'
+import type { ClassDTO, DocumentCategory, DocumentDTO } from '#shared/types/domain'
 import { DOCUMENT_CATEGORIES } from '#shared/constants/content'
 import { toast } from 'vue-sonner'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   document: DocumentDTO | null
-}>()
+  classes?: ClassDTO[]
+}>(), {
+  classes: () => [],
+})
 
 const emit = defineEmits<{
   close: []
@@ -15,6 +18,7 @@ const emit = defineEmits<{
 const title = ref('')
 const description = ref('')
 const category = ref<DocumentCategory>('general')
+const classId = ref<string>('__none__')
 const saving = ref(false)
 
 watch(() => props.document, (doc) => {
@@ -23,6 +27,7 @@ watch(() => props.document, (doc) => {
   title.value = doc.title
   description.value = doc.description || ''
   category.value = doc.category || 'general'
+  classId.value = doc.class_id || '__none__'
 }, { immediate: true })
 
 async function handleSave() {
@@ -37,6 +42,7 @@ async function handleSave() {
         title: title.value.trim(),
         description: description.value.trim() || null,
         category: category.value,
+        class_id: classId.value === '__none__' ? null : classId.value,
       },
     })
     toast.success('Document updated')
@@ -68,18 +74,37 @@ async function handleSave() {
           <Input id="edit-doc-title" v-model="title" required />
         </div>
 
-        <div class="space-y-2">
-          <Label for="edit-doc-cat">Category</Label>
-          <Select v-model="category">
-            <SelectTrigger id="edit-doc-cat">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem v-for="cat in DOCUMENT_CATEGORIES" :key="cat.value" :value="cat.value">
-                {{ cat.label }}
-              </SelectItem>
-            </SelectContent>
-          </Select>
+        <div class="grid gap-4 sm:grid-cols-2">
+          <div class="space-y-2">
+            <Label for="edit-doc-cat">Type</Label>
+            <Select v-model="category">
+              <SelectTrigger id="edit-doc-cat">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem v-for="cat in DOCUMENT_CATEGORIES" :key="cat.value" :value="cat.value">
+                  {{ cat.label }}
+                </SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div class="space-y-2">
+            <Label for="edit-doc-class">Class</Label>
+            <Select v-model="classId">
+              <SelectTrigger id="edit-doc-class">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__none__">
+                  General (All Students)
+                </SelectItem>
+                <SelectItem v-for="cls in classes" :key="cls.id" :value="cls.id">
+                  {{ cls.subject }} · {{ cls.teacher_name }}
+                </SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
         </div>
 
         <div class="space-y-2">
@@ -88,10 +113,10 @@ async function handleSave() {
         </div>
 
         <DialogFooter>
-          <Button type="button" variant="outline" @click="emit('close')">
+          <Button type="button" variant="outline" class="pressable" @click="emit('close')">
             Cancel
           </Button>
-          <Button type="submit" :disabled="saving">
+          <Button type="submit" class="pressable" :disabled="saving">
             {{ saving ? 'Saving...' : 'Save Changes' }}
           </Button>
         </DialogFooter>

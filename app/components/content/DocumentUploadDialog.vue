@@ -1,11 +1,19 @@
 <script setup lang="ts">
-import type { DocumentCategory } from '#shared/types/domain'
+import type { ClassDTO, DocumentCategory } from '#shared/types/domain'
 import {
   DOCUMENT_ACCEPT_ATTR,
   DOCUMENT_CATEGORIES,
   MAX_DOCUMENT_BYTES,
 } from '#shared/constants/content'
 import { toast } from 'vue-sonner'
+
+const props = withDefaults(defineProps<{
+  classes?: ClassDTO[]
+  defaultClassId?: string | null
+}>(), {
+  classes: () => [],
+  defaultClassId: null,
+})
 
 const emit = defineEmits<{ uploaded: [] }>()
 const open = defineModel<boolean>('open', { default: false })
@@ -14,6 +22,7 @@ const { formatBytes } = useFormatters()
 const title = ref('')
 const description = ref('')
 const category = ref<DocumentCategory>('general')
+const classId = ref<string>('__none__')
 const selectedFile = ref<File | null>(null)
 const dragging = ref(false)
 const uploading = ref(false)
@@ -46,6 +55,7 @@ function resetForm() {
   title.value = ''
   description.value = ''
   category.value = 'general'
+  classId.value = props.defaultClassId || '__none__'
   selectedFile.value = null
   dragging.value = false
   if (fileInput.value)
@@ -53,7 +63,9 @@ function resetForm() {
 }
 
 watch(open, (val) => {
-  if (!val)
+  if (val)
+    classId.value = props.defaultClassId || '__none__'
+  else
     resetForm()
 })
 
@@ -68,6 +80,8 @@ async function handleSubmit() {
     const formData = new FormData()
     formData.append('file', selectedFile.value)
     formData.append('category', category.value)
+    if (classId.value && classId.value !== '__none__')
+      formData.append('class_id', classId.value)
     if (title.value.trim())
       formData.append('title', title.value.trim())
     if (description.value.trim())
@@ -142,8 +156,8 @@ async function handleSubmit() {
             <Input id="upload-doc-title" v-model="title" placeholder="e.g. Week 6 Worksheet" />
           </div>
 
-          <div class="space-y-2 sm:col-span-2">
-            <Label for="upload-doc-cat">Category</Label>
+          <div class="space-y-2">
+            <Label for="upload-doc-cat">Type</Label>
             <Select v-model="category">
               <SelectTrigger id="upload-doc-cat">
                 <SelectValue />
@@ -156,6 +170,23 @@ async function handleSubmit() {
             </Select>
           </div>
 
+          <div class="space-y-2">
+            <Label for="upload-doc-class">Class</Label>
+            <Select v-model="classId">
+              <SelectTrigger id="upload-doc-class">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__none__">
+                  General (All Students)
+                </SelectItem>
+                <SelectItem v-for="cls in classes" :key="cls.id" :value="cls.id">
+                  {{ cls.subject }} · {{ cls.teacher_name }}
+                </SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
           <div class="space-y-2 sm:col-span-2">
             <Label for="upload-doc-desc">Description (optional)</Label>
             <Textarea id="upload-doc-desc" v-model="description" placeholder="Short summary for students..." rows="2" />
@@ -163,10 +194,10 @@ async function handleSubmit() {
         </div>
 
         <DialogFooter>
-          <Button type="button" variant="outline" @click="open = false">
+          <Button type="button" variant="outline" class="pressable" @click="open = false">
             Cancel
           </Button>
-          <Button type="submit" :disabled="uploading || !selectedFile">
+          <Button type="submit" class="pressable" :disabled="uploading || !selectedFile">
             {{ uploading ? 'Uploading...' : 'Upload' }}
           </Button>
         </DialogFooter>

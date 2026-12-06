@@ -10,6 +10,11 @@ export const navMenu: NavMenu[] = [
         link: '/admin',
       },
       {
+        title: 'Classes',
+        icon: 'i-lucide-book-open',
+        link: '/admin/classes',
+      },
+      {
         title: 'Students',
         icon: 'i-lucide-users',
         link: '/admin/students',

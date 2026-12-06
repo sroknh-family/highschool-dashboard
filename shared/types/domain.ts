@@ -3,7 +3,7 @@ export type AnnouncementCategory = 'general' | 'homework' | 'exam' | 'schedule' 
 export type PaymentStatus = 'paid' | 'partial' | 'unpaid'
 export type UserRole = 'admin' | 'student'
 export type UserStatus = 'pending' | 'approved' | 'rejected'
-export type LiveTopic = 'approvals' | 'students' | 'payments' | 'announcements' | 'documents' | 'schedule'
+export type LiveTopic = 'approvals' | 'students' | 'payments' | 'announcements' | 'documents' | 'schedule' | 'classes'
 
 export interface LivePulseDTO {
   role: UserRole
@@ -68,11 +68,30 @@ export interface PaymentsMonthDTO {
   items: PaymentItemDTO[]
 }
 
+export interface ClassSummaryDTO {
+  id: string
+  subject: string
+  teacher_name: string
+  schedule_time: string
+  price: number
+  currency: string
+}
+
+export interface ClassDTO extends ClassSummaryDTO {
+  description: string | null
+  active: boolean
+  documentCount: number
+  created_at: string
+  updated_at: string
+}
+
 export interface DocumentDTO {
   id: string
   title: string
   description: string | null
   category: DocumentCategory
+  class_id: string | null
+  classInfo: ClassSummaryDTO | null
   mime_type: string | null
   size_bytes: number | null
   created_at: string

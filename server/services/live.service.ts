@@ -3,12 +3,14 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { createError } from 'h3'
 import { computeRevisionHash } from '../utils/liveHash'
 
-function isMissingColumnError(err: { code?: string, message?: string } | null): boolean {
+function isMissingSchemaError(err: { code?: string, message?: string } | null): boolean {
   if (!err)
     return false
   return err.code === '42703'
     || err.code === 'PGRST204'
-    || /does not exist|schema cache/i.test(err.message || '')
+    || err.code === '42P01'
+    || err.code === 'PGRST205'
+    || /does not exist|schema cache|could not find the table/i.test(err.message || '')
 }
 
 async function fetchAnnouncementsRevision(supabase: SupabaseClient, includeDrafts: boolean): Promise<string> {
@@ -28,13 +30,44 @@ async function fetchAnnouncementsRevision(supabase: SupabaseClient, includeDraft
 }
 
 async function fetchDocumentsRevision(supabase: SupabaseClient): Promise<string> {
-  const { data, error } = await supabase
+  const primary = await supabase
     .from('documents')
-    .select('id, title, description, created_at')
+    .select('id, title, description, category, class_id, created_at')
     .order('created_at', { ascending: false })
 
-  if (error)
+  if (isMissingSchemaError(primary.error)) {
+    const fallback = await supabase
+      .from('documents')
+      .select('id, title, description, created_at')
+      .order('created_at', { ascending: false })
+
+    if (fallback.error)
+      throw createError({ statusCode: 500, message: fallback.error.message })
+
+    return computeRevisionHash(fallback.data ?? [])
+  }
+
+  if (primary.error)
+    throw createError({ statusCode: 500, message: primary.error.message })
+
+  return computeRevisionHash(primary.data ?? [])
+}
+
+async function fetchClassesRevision(supabase: SupabaseClient, includeInactive: boolean): Promise<string> {
+  let query = supabase
+    .from('classes')
+    .select('id, subject, teacher_name, schedule_time, price, currency, active, updated_at')
+    .order('created_at', { ascending: false })
+
+  if (!includeInactive)
+    query = query.eq('active', true)
+
+  const { data, error } = await query
+  if (error) {
+    if (isMissingSchemaError(error))
+      return 'unmigrated'
     throw createError({ statusCode: 500, message: error.message })
+  }
 
   return computeRevisionHash(data ?? [])
 }
@@ -81,7 +114,7 @@ async function fetchPaymentsRevision(supabase: SupabaseClient): Promise<string> 
     .select('id, student_id, period, amount, paid_amount, status, paid_at, note')
     .order('period', { ascending: false })
 
-  if (isMissingColumnError(primary.error)) {
+  if (isMissingSchemaError(primary.error)) {
     const fallback = await supabase
       .from('payments')
       .select('id, student_id, period, amount, status, paid_at, note')
@@ -103,13 +136,14 @@ export async function getLivePulse(supabase: SupabaseClient, role: UserRole): Pr
   const isAdmin = role === 'admin'
 
   if (isAdmin) {
-    const [announcements, documents, schedule, approvals, students, payments] = await Promise.all([
+    const [announcements, documents, schedule, approvals, students, payments, classes] = await Promise.all([
       fetchAnnouncementsRevision(supabase, true),
       fetchDocumentsRevision(supabase),
       fetchScheduleRevision(supabase),
       fetchApprovalsRevision(supabase),
       fetchStudentsRevision(supabase),
       fetchPaymentsRevision(supabase),
+      fetchClassesRevision(supabase, true),
     ])
 
     const revisions: Partial<Record<LiveTopic, string>> = {
@@ -119,6 +153,7 @@ export async function getLivePulse(supabase: SupabaseClient, role: UserRole): Pr
       approvals,
       students,
       payments,
+      classes,
     }
 
     return {
@@ -128,16 +163,18 @@ export async function getLivePulse(supabase: SupabaseClient, role: UserRole): Pr
     }
   }
 
-  const [announcements, documents, schedule] = await Promise.all([
+  const [announcements, documents, schedule, classes] = await Promise.all([
     fetchAnnouncementsRevision(supabase, false),
     fetchDocumentsRevision(supabase),
     fetchScheduleRevision(supabase),
+    fetchClassesRevision(supabase, false),
   ])
 
   const revisions: Partial<Record<LiveTopic, string>> = {
     announcements,
     documents,
     schedule,
+    classes,
   }
 
   return {

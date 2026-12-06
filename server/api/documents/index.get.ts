@@ -6,5 +6,6 @@ export default defineEventHandler(async (event) => {
   return listDocuments(createSupabaseAdmin(event), {
     q: query.q ? String(query.q) : undefined,
     category: query.category ? String(query.category) : undefined,
+    classId: query.classId ? String(query.classId) : undefined,
   })
 })

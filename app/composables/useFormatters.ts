@@ -59,11 +59,20 @@ export function useFormatters() {
     return ANNOUNCEMENT_CATEGORIES.find(c => c.value === category)?.label || 'General'
   }
 
+  function formatPrice(price: number | null | undefined, currency = 'USD'): string {
+    const safe = Number.isFinite(Number(price)) ? Number(price) : 0
+    const formatted = Number.isInteger(safe) ? String(safe) : safe.toFixed(2)
+    if (!currency || currency.toUpperCase() === 'USD')
+      return `$${formatted}`
+    return `${formatted} ${currency}`
+  }
+
   return {
     formatBytes,
     formatDate,
     formatDateTime,
     formatTime,
+    formatPrice,
     documentFileIcon,
     documentCategoryLabel,
     announcementCategoryLabel,
