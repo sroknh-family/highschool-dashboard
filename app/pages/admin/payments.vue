@@ -133,6 +133,7 @@ function applyOptimisticItem(studentId: string, updater: (item: PaymentItemDTO) 
 }
 
 async function markFullPaid(item: PaymentItemDTO) {
+  markLocalMutation()
   const snapshot = data.value ? { ...data.value, items: data.value.items.map(i => ({ ...i })) } : null
   applyOptimisticItem(item.studentId, row => ({
     ...row,
@@ -179,6 +180,7 @@ async function markFullPaid(item: PaymentItemDTO) {
 }
 
 async function markUnpaid(item: PaymentItemDTO) {
+  markLocalMutation()
   const snapshot = data.value ? { ...data.value, items: data.value.items.map(i => ({ ...i })) } : null
   applyOptimisticItem(item.studentId, row => ({
     ...row,
@@ -227,6 +229,7 @@ async function markUnpaid(item: PaymentItemDTO) {
 async function deletePayment(item: PaymentItemDTO) {
   if (!item.paymentId)
     return
+  markLocalMutation()
   const snapshot = data.value ? { ...data.value, items: data.value.items.map(i => ({ ...i })) } : null
   applyOptimisticItem(item.studentId, row => ({
     ...row,

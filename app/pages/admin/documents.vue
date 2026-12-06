@@ -72,6 +72,7 @@ const filteredDocuments = computed(() => {
 })
 
 async function removeDoc(doc: DocumentDTO) {
+  markLocalMutation()
   const snapshot = documents.value ? [...documents.value] : null
   if (documents.value) {
     documents.value = documents.value.filter(d => d.id !== doc.id)

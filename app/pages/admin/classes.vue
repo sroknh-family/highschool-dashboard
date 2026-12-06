@@ -108,6 +108,7 @@ async function handleSaveClass(payload: {
 }
 
 async function toggleActive(item: ClassDTO) {
+  markLocalMutation()
   const snapshot = classes.value ? classes.value.map(c => ({ ...c })) : null
   const nextActive = !item.active
   if (classes.value) {
@@ -133,6 +134,7 @@ async function toggleActive(item: ClassDTO) {
 }
 
 async function deleteClassItem(item: ClassDTO) {
+  markLocalMutation()
   const snapshot = classes.value ? classes.value.map(c => ({ ...c })) : null
   if (classes.value) {
     classes.value = classes.value.filter(c => c.id !== item.id)

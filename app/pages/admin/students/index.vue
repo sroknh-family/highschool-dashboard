@@ -92,6 +92,7 @@ async function saveEdit(payload: { fullName: string, contact: string | null }) {
 }
 
 async function toggleActive(student: StudentDTO) {
+  markLocalMutation()
   const snapshot = students.value ? students.value.map(s => ({ ...s })) : null
   const nextActive = !student.active
   if (students.value) {
@@ -128,6 +129,7 @@ async function confirmDeleteStudent() {
   if (!student)
     return
 
+  markLocalMutation()
   const includeUser = Boolean(student.linkedUser) && deleteAlsoUser.value
   const snapshot = students.value ? students.value.map(s => ({ ...s })) : null
   if (students.value) {

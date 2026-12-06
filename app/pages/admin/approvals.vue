@@ -42,6 +42,7 @@ async function updateUser(
   payload: { status?: 'pending' | 'approved' | 'rejected', role?: 'admin' | 'student', studentId?: string | null },
   successMessage: string,
 ) {
+  markLocalMutation()
   const snapshot = data.value
     ? {
         ...data.value,
@@ -80,6 +81,7 @@ async function updateUser(
       method: 'PATCH',
       body: payload,
     })
+    invalidateFetchCache('admin-approvals')
     invalidateFetchCache('admin-summary')
     invalidateFetchCache('admin-students')
     notifyLiveChange(['approvals', 'students'])
@@ -111,6 +113,7 @@ async function confirmDeleteUser() {
   if (!user)
     return
 
+  markLocalMutation()
   const includeStudent = Boolean(linkedStudentForUser(user.id)) && deleteAlsoStudent.value
   const snapshot = data.value
     ? {
@@ -135,6 +138,7 @@ async function confirmDeleteUser() {
   try {
     await $fetch(`/api/approvals/${user.id}${includeStudent ? '?deleteStudent=1' : ''}`, { method: 'DELETE' })
     deletingUser.value = null
+    invalidateFetchCache('admin-approvals')
     invalidateFetchCache('admin-summary')
     invalidateFetchCache('admin-students')
     invalidateFetchCache('payments-')
@@ -188,6 +192,7 @@ function openFillAndApprove(user: AppUserDTO) {
 }
 
 async function submitFillAndApprove(payload: { userId: string, fullName: string, contact: string | null }) {
+  markLocalMutation()
   fillSaving.value = true
   try {
     await $fetch(`/api/approvals/${payload.userId}`, {
@@ -203,6 +208,7 @@ async function submitFillAndApprove(payload: { userId: string, fullName: string,
     })
     toast.success(`Created student "${payload.fullName}" & approved account`)
     fillApproveUser.value = null
+    invalidateFetchCache('admin-approvals')
     invalidateFetchCache('admin-summary')
     invalidateFetchCache('admin-students')
     invalidateFetchCache('payments-')

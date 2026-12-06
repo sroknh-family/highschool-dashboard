@@ -1,5 +1,6 @@
 import type { UseFetchOptions } from 'nuxt/app'
 import type { MaybeRefOrGetter, Ref } from 'vue'
+import { shouldUseInstantCache } from '#shared/utils/fetchCache'
 
 /**
  * Client-side timestamps for stale-while-revalidate (SWR) background refreshes.
@@ -34,7 +35,8 @@ export function invalidateFetchCache(keyOrPrefix?: string) {
 /**
  * Non-blocking stale-while-revalidate wrapper around `useFetch`:
  *  - Switches routes immediately (`lazy: true`) without blocking navigation.
- *  - Serves cached Nuxt payload immediately when revisiting a route.
+ *  - Serves cached Nuxt payload on initial revisit only (`cause === 'initial'`).
+ *  - Always fetches fresh data on `refresh()` (`refresh:manual`), `watch`, or invalidated keys.
  *  - Revalidates silently in the background when older than `staleMs` (default 15s).
  */
 export function useInstantFetch<T>(
@@ -51,9 +53,11 @@ export function useInstantFetch<T>(
     query: opts.query,
     watch: opts.watch,
     lazy: true,
-    dedupe: 'defer',
-    getCachedData(key, nuxtApp) {
+    dedupe: 'cancel',
+    getCachedData(key, nuxtApp, ctx) {
       if (!import.meta.client)
+        return undefined
+      if (!shouldUseInstantCache(ctx?.cause, fetchedAtMap.has(key)))
         return undefined
       const cached = nuxtApp.payload.data[key] ?? nuxtApp.static.data[key]
       if (cached !== undefined) {

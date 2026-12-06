@@ -14,6 +14,7 @@ let pollTimer: ReturnType<typeof setTimeout> | undefined
 let inFlight = false
 let hasBaseline = false
 let lastRevisions: Partial<Record<LiveTopic, string>> = {}
+let lastLocalMutationAt = 0
 let channel: BroadcastChannel | null = null
 
 const TOPIC_CACHE_PREFIXES: Record<LiveTopic, string[]> = {
@@ -76,11 +77,13 @@ async function pollPulse() {
     return
 
   inFlight = true
+  const pollStartedAt = Date.now()
   try {
     const pulse = await $fetch<LivePulseDTO>('/api/live/pulse')
+    const staleAgainstLocalMutation = pollStartedAt < lastLocalMutationAt
     const changed: LiveTopic[] = []
 
-    if (hasBaseline) {
+    if (hasBaseline && !staleAgainstLocalMutation) {
       for (const [key, nextHash] of Object.entries(pulse.revisions)) {
         const topic = key as LiveTopic
         if (nextHash && lastRevisions[topic] !== nextHash) {
@@ -93,7 +96,7 @@ async function pollPulse() {
     hasBaseline = true
     liveStatus.value = 'live'
 
-    if (changed.length > 0) {
+    if (changed.length > 0 && !staleAgainstLocalMutation) {
       invalidateTopics(changed)
       dispatchTopicCallbacks(changed)
     }
@@ -174,6 +177,13 @@ function stopEngine() {
   lastRevisions = {}
 }
 
+/** Record that a local optimistic mutation is starting so in-flight polls don't revert it. */
+export function markLocalMutation() {
+  if (!import.meta.client)
+    return
+  lastLocalMutationAt = Date.now()
+}
+
 /**
  * Notify other open browser tabs in 0ms over BroadcastChannel after a mutation,
  * while invalidating related client caches cleanly.
@@ -181,6 +191,7 @@ function stopEngine() {
 export function notifyLiveChange(topics: LiveTopic[]) {
   if (!import.meta.client || topics.length === 0)
     return
+  lastLocalMutationAt = Date.now()
   invalidateTopics(topics)
   channel?.postMessage({ topics })
 }

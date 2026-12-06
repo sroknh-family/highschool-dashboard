@@ -84,6 +84,7 @@ function sortAnnouncements(list: AnnouncementDTO[]): AnnouncementDTO[] {
 }
 
 async function togglePin(item: AnnouncementDTO) {
+  markLocalMutation()
   const snapshot = announcements.value ? [...announcements.value] : null
   if (announcements.value) {
     announcements.value = sortAnnouncements(
@@ -107,6 +108,7 @@ async function togglePin(item: AnnouncementDTO) {
 }
 
 async function togglePublished(item: AnnouncementDTO) {
+  markLocalMutation()
   const snapshot = announcements.value ? [...announcements.value] : null
   if (announcements.value) {
     announcements.value = announcements.value.map(a =>
@@ -130,6 +132,7 @@ async function togglePublished(item: AnnouncementDTO) {
 }
 
 async function deleteAnnouncement(item: AnnouncementDTO) {
+  markLocalMutation()
   const snapshot = announcements.value ? [...announcements.value] : null
   if (announcements.value) {
     announcements.value = announcements.value.filter(a => a.id !== item.id)
@@ -175,6 +178,7 @@ async function addScheduleSlot() {
 }
 
 async function deleteScheduleSlot(id: string) {
+  markLocalMutation()
   const snapshot = schedule.value ? [...schedule.value] : null
   if (schedule.value) {
     schedule.value = schedule.value.filter(s => s.id !== id)
