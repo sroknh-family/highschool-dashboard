@@ -10,20 +10,29 @@ on:
       - main
 
 jobs:
-  lint:
+  verify:
     runs-on: ubuntu-latest
     steps:
-      - id: checkout
-        name: Checkout
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - id: setup-ni
-        name: Setup
-        run: npm i -g @antfu/ni
+      - name: Enable Corepack
+        run: corepack enable
 
-      - id: install-deps
-        name: Install dependencies
-        run: nci
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
 
       - name: Lint
-        run: nr lint
+        run: pnpm lint
+
+      - name: Test
+        run: pnpm test
+
+      - name: Build
+        run: pnpm build

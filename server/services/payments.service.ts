@@ -68,7 +68,7 @@ async function fetchActiveStudentsForBilling(supabase: SupabaseClient): Promise<
         .order('full_name', { ascending: true })
 
       if (!res.error)
-        return (res.data ?? []) as StudentBillingRow[]
+        return (res.data ?? []) as unknown as StudentBillingRow[]
       lastError = res.error
       if (!isMissingColumnError(res.error) && !isMissingClassesSchemaError(res.error))
         throw createError({ statusCode: 500, message: res.error.message })
@@ -436,9 +436,19 @@ export async function upsertPayment(
     : roundCurrency(Number(existing?.adjustment_amount) || 0)
 
   const paymentMethod: PaymentMethod = input.paymentMethod || (existing?.payment_method as PaymentMethod) || 'cash'
-  const paidAt = resolved.paidAmount > 0 || resolved.status === 'paid'
-    ? (input.paymentDate ? new Date(input.paymentDate).toISOString() : new Date().toISOString())
-    : null
+  const hasExplicitPaymentDate = Boolean(input.paymentDate && !Number.isNaN(new Date(input.paymentDate).getTime()))
+  let paidAt: string | null = null
+  if (resolved.paidAmount > 0 || resolved.status === 'paid') {
+    if (hasExplicitPaymentDate) {
+      paidAt = new Date(input.paymentDate!).toISOString()
+    }
+    else if (existing?.paid_at && resolved.paidAmount <= prevPaidAmount) {
+      paidAt = existing.paid_at
+    }
+    else {
+      paidAt = new Date().toISOString()
+    }
+  }
 
   const primaryRes = await supabase
     .from('payments')

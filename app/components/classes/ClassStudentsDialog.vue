@@ -49,6 +49,7 @@ watch([() => props.classItem, () => props.students], ([cls, list]) => {
 async function assignStudent() {
   if (!props.classItem || selectedAssignId.value === '__none__')
     return
+  markLocalMutation()
   busyId.value = selectedAssignId.value
   try {
     await $fetch(`/api/students/${selectedAssignId.value}`, {
@@ -68,6 +69,7 @@ async function assignStudent() {
 }
 
 async function unassignStudent(student: StudentDTO) {
+  markLocalMutation()
   busyId.value = student.id
   try {
     await $fetch(`/api/students/${student.id}`, {
@@ -96,6 +98,7 @@ async function saveCustomOverride(student: StudentDTO) {
     }
     parsed = n
   }
+  markLocalMutation()
   busyId.value = student.id
   try {
     await $fetch(`/api/students/${student.id}`, {

@@ -46,6 +46,9 @@ export async function downloadReceiptPdf(
     exchangeRateKhr: number
   },
 ) {
+  if (typeof document !== 'undefined' && document.fonts?.ready)
+    await document.fonts.ready.catch(() => {})
+
   const width = 1190
   const height = 1684
   const canvas = document.createElement('canvas')
@@ -152,6 +155,9 @@ export async function downloadFinancialReportPdf(
     exchangeRateKhr: number
   },
 ) {
+  if (typeof document !== 'undefined' && document.fonts?.ready)
+    await document.fonts.ready.catch(() => {})
+
   const width = 1190
   const height = 1684
   const rowsPerPage = 16

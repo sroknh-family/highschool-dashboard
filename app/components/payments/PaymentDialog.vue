@@ -35,7 +35,7 @@ const saving = ref(false)
 
 const enabledMethods = computed<PaymentMethod[]>(() => {
   const configured = settings.value.payment_methods
-  return configured && configured.length > 0 ? configured : ['cash', 'bank_transfer', 'khqr']
+  return configured && configured.length > 0 ? [...configured] : ['cash', 'bank_transfer', 'khqr']
 })
 
 watch(() => props.item, (val) => {
@@ -48,7 +48,7 @@ watch(() => props.item, (val) => {
   paidAmount.value = val.paidAmount ?? 0
   addAmount.value = undefined
   paymentMethod.value = val.paymentMethod || 'cash'
-  paymentDate.value = new Date().toISOString().slice(0, 10)
+  paymentDate.value = 'paidAt' in val && val.paidAt ? val.paidAt.slice(0, 10) : new Date().toISOString().slice(0, 10)
   dueDate.value = val.dueDate || ''
   referenceNo.value = val.referenceNo || ''
   note.value = val.note || ''
@@ -86,6 +86,7 @@ function applyQuickAdd() {
 async function handleSave() {
   if (!props.item)
     return
+  markLocalMutation()
   saving.value = true
   try {
     const res = await $fetch<{ receipt?: ReceiptDTO | null }>('/api/payments', {

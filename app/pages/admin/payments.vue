@@ -65,6 +65,9 @@ const assigningClassItem = ref<PaymentItemDTO | null>(null)
 const selectedAssignClassId = ref('__none__')
 const assigningClass = ref(false)
 
+const clearingItem = ref<PaymentItemDTO | null>(null)
+const clearing = ref(false)
+
 const removingItem = ref<PaymentItemDTO | null>(null)
 const removeMode = ref<'deactivate' | 'delete'>('deactivate')
 const removeAlsoUser = ref(true)
@@ -322,6 +325,26 @@ async function markUnpaid(item: PaymentItemDTO) {
   }
   finally {
     busyStudentId.value = null
+  }
+}
+
+function requestClearPayment(item: PaymentItemDTO) {
+  if (!item.paymentId)
+    return
+  clearingItem.value = item
+}
+
+async function confirmClearPayment() {
+  const item = clearingItem.value
+  if (!item?.paymentId)
+    return
+  clearing.value = true
+  try {
+    await deletePayment(item)
+    clearingItem.value = null
+  }
+  finally {
+    clearing.value = false
   }
 }
 
@@ -602,7 +625,7 @@ async function confirmRemoveStudent() {
               @pay-full="markFullPaid"
               @partial-pay="editingItem = $event"
               @mark-unpaid="markUnpaid"
-              @delete="deletePayment"
+              @delete="requestClearPayment"
               @remove="requestRemoveStudent"
               @edit-class="openAssignClass"
               @view-receipt="id => openReceiptModal(id)"
@@ -728,7 +751,7 @@ async function confirmRemoveStudent() {
                         variant="ghost"
                         class="pressable text-muted-foreground"
                         :disabled="busyStudentId === item.studentId"
-                        @click="deletePayment(item)"
+                        @click="requestClearPayment(item)"
                       >
                         Clear
                       </Button>
@@ -942,6 +965,25 @@ async function confirmRemoveStudent() {
           </Button>
           <Button type="button" class="pressable" :disabled="assigningClass" @click="saveAssignClass">
             {{ assigningClass ? t('common.saving') : t('common.save') }}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+
+    <Dialog :open="Boolean(clearingItem)" @update:open="val => { if (!val && !clearing) clearingItem = null }">
+      <DialogContent class="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Clear Payment Record?</DialogTitle>
+          <DialogDescription>
+            This removes the {{ selectedMonth }} payment record and any receipts issued for <strong>{{ clearingItem?.fullName }}</strong>.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button type="button" variant="outline" class="pressable" :disabled="clearing" @click="clearingItem = null">
+            {{ t('common.cancel') }}
+          </Button>
+          <Button type="button" variant="destructive" class="pressable" :disabled="clearing" @click="confirmClearPayment">
+            {{ clearing ? 'Clearing...' : 'Confirm Clear' }}
           </Button>
         </DialogFooter>
       </DialogContent>

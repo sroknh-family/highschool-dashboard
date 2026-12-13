@@ -65,8 +65,9 @@ export async function getFinancialReport(
   const todayIso = new Date().toISOString().slice(0, 10)
   const currentMonth = todayIso.slice(0, 7)
   const currentYear = todayIso.slice(0, 4)
-  const from = filters.from || `${currentYear}-01-01`
-  const to = filters.to || `${currentMonth}-${String(new Date(Date.UTC(Number(currentYear), Number(currentMonth.slice(5, 7)), 0)).getUTCDate()).padStart(2, '0')}`
+  const rawFrom = filters.from || `${currentYear}-01-01`
+  const rawTo = filters.to || `${currentMonth}-${String(new Date(Date.UTC(Number(currentYear), Number(currentMonth.slice(5, 7)), 0)).getUTCDate()).padStart(2, '0')}`
+  const [from, to] = rawFrom <= rawTo ? [rawFrom, rawTo] : [rawTo, rawFrom]
 
   const [studentsRes, classMap, paymentsRes, receiptsRes] = await Promise.all([
     supabase.from('students').select('id, full_name, student_code, class_id'),
