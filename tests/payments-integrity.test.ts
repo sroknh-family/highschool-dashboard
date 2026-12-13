@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { describe, expect, it, vi } from 'vitest'
-import { upsertPayment } from '../server/services/payments.service'
+import { getPaymentsByMonth, upsertPayment } from '../server/services/payments.service'
 import { getFinancialReport } from '../server/services/reports.service'
 
 vi.mock('h3', () => ({
@@ -255,5 +255,139 @@ describe('payment timestamp preservation and report date range normalization', (
     expect(report.to).toBe('2026-12-31')
     expect(report.filteredRevenue).toBe(25)
     expect(report.payments).toHaveLength(1)
+  })
+
+  it('recovers stale $0 unbilled payment rows after class assignment while keeping waived and paid rows intact', async () => {
+    const classId = '33333333-3333-4333-8333-333333333333'
+    const waivedStudentId = '44444444-4444-4444-8444-444444444444'
+    const paidStudentId = '55555555-5555-4555-8555-555555555555'
+
+    const sb = createIntegritySupabase({
+      classes: [{
+        id: classId,
+        subject: 'Chemistry',
+        grade: 'Grade 12',
+        teacher_name: 'Teacher',
+        schedule_time: 'Mon-Wed',
+        price: 12.5,
+        currency: 'USD',
+      }],
+      students: [
+        {
+          id: studentId,
+          full_name: 'Sok Kha',
+          contact: null,
+          active: true,
+          app_user_id: null,
+          class_id: classId,
+          student_code: 'STU-2026-0001',
+          custom_fee_override: null,
+          discount_amount: 0,
+          is_free_tuition: false,
+        },
+        {
+          id: waivedStudentId,
+          full_name: 'Waived Student',
+          contact: null,
+          active: true,
+          app_user_id: null,
+          class_id: classId,
+          student_code: 'STU-2026-0002',
+          custom_fee_override: null,
+          discount_amount: 0,
+          is_free_tuition: true,
+        },
+        {
+          id: paidStudentId,
+          full_name: 'Paid Legacy Student',
+          contact: null,
+          active: true,
+          app_user_id: null,
+          class_id: classId,
+          student_code: 'STU-2026-0003',
+          custom_fee_override: null,
+          discount_amount: 0,
+          is_free_tuition: false,
+        },
+      ],
+      payments: [
+        {
+          id: paymentId,
+          student_id: studentId,
+          period: '2026-12-01',
+          base_amount: 0,
+          discount_amount: 0,
+          adjustment_amount: 0,
+          amount: 0,
+          paid_amount: 0,
+          currency: 'USD',
+          status: 'paid',
+          due_date: '2026-12-05',
+          payment_method: 'cash',
+          paid_at: originalPaidAt,
+          note: null,
+        },
+        {
+          id: '66666666-6666-4666-8666-666666666666',
+          student_id: waivedStudentId,
+          period: '2026-12-01',
+          base_amount: 12.5,
+          discount_amount: 0,
+          adjustment_amount: 0,
+          amount: 0,
+          paid_amount: 0,
+          currency: 'USD',
+          status: 'waived',
+          due_date: '2026-12-05',
+          payment_method: 'cash',
+          paid_at: null,
+          note: 'Free tuition',
+        },
+        {
+          id: '77777777-7777-4777-8777-777777777777',
+          student_id: paidStudentId,
+          period: '2026-12-01',
+          base_amount: 15,
+          discount_amount: 0,
+          adjustment_amount: 0,
+          amount: 15,
+          paid_amount: 15,
+          currency: 'USD',
+          status: 'paid',
+          due_date: '2026-12-05',
+          payment_method: 'khqr',
+          paid_at: originalPaidAt,
+          note: null,
+        },
+      ],
+    })
+
+    const monthData = await getPaymentsByMonth(sb, '2026-12')
+    const recovered = monthData.items.find(i => i.studentId === studentId)
+    const waived = monthData.items.find(i => i.studentId === waivedStudentId)
+    const legacyPaid = monthData.items.find(i => i.studentId === paidStudentId)
+
+    expect(recovered).toMatchObject({
+      paymentId,
+      baseAmount: 12.5,
+      amount: 12.5,
+      paidAmount: 0,
+      remaining: 12.5,
+    })
+    expect(['unpaid', 'overdue']).toContain(recovered?.status)
+
+    expect(waived).toMatchObject({
+      amount: 0,
+      paidAmount: 0,
+      remaining: 0,
+      status: 'waived',
+    })
+
+    expect(legacyPaid).toMatchObject({
+      amount: 15,
+      paidAmount: 15,
+      remaining: 0,
+      status: 'paid',
+    })
   })
 })

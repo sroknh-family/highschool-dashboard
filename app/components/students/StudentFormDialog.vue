@@ -34,8 +34,8 @@ const emit = defineEmits<{
   'submit': [payload: StudentFormSubmitPayload]
 }>()
 
-const { t } = useLocale()
-const { formatPrice, formatMoney, formatClassLabel } = useFormatters()
+const { t, displayCurrency } = useLocale()
+const { formatMoney, formatClassLabel } = useFormatters()
 
 const studentCode = ref('')
 const fullName = ref('')
@@ -51,6 +51,9 @@ const discountAmount = ref<number>(0)
 const isFreeTuition = ref(false)
 const notes = ref('')
 
+const showTuitionAdjustments = ref(false)
+const showAdditionalDetails = ref(false)
+
 const availableClasses = computed(() => {
   const currentId = props.student?.class_id
   return (props.classes ?? []).filter(c => c.active || c.id === currentId)
@@ -62,6 +65,9 @@ const selectedClass = computed(() => {
   return (props.classes ?? []).find(c => c.id === classId.value) ?? null
 })
 
+const classCurrency = computed(() => (selectedClass.value?.currency || 'USD').toUpperCase())
+const showKhrHint = computed(() => displayCurrency.value === 'KHR' && classCurrency.value === 'USD')
+
 const effectivePreview = computed(() => {
   const overrideVal = customFeeOverride.value.trim() !== '' ? Number(customFeeOverride.value) : null
   return calculateEffectiveTuition({
@@ -70,6 +76,16 @@ const effectivePreview = computed(() => {
     discountAmount: Number(discountAmount.value) || 0,
     isFreeTuition: isFreeTuition.value,
   })
+})
+
+const feeModeLabel = computed(() => {
+  if (isFreeTuition.value)
+    return t('status.waived')
+  if (customFeeOverride.value.trim() !== '')
+    return 'Custom Fee'
+  if ((Number(discountAmount.value) || 0) > 0)
+    return 'Discount'
+  return 'Default'
 })
 
 watch([() => props.open, () => props.student], ([isOpen, st]) => {
@@ -90,6 +106,17 @@ watch([() => props.open, () => props.student], ([isOpen, st]) => {
   discountAmount.value = st?.discount_amount ?? 0
   isFreeTuition.value = st?.is_free_tuition ?? false
   notes.value = st?.notes ?? ''
+
+  showTuitionAdjustments.value = Boolean(
+    st && (
+      st.is_free_tuition
+      || (st.custom_fee_override !== null && st.custom_fee_override !== undefined)
+      || (st.discount_amount ?? 0) > 0
+    ),
+  )
+  showAdditionalDetails.value = Boolean(
+    st && (st.gender || st.address || st.study_time || st.notes),
+  )
 }, { immediate: true })
 
 const isEditing = computed(() => Boolean(props.student))
@@ -119,70 +146,23 @@ function handleSubmit() {
 
 <template>
   <Dialog :open="open" @update:open="$emit('update:open', $event)">
-    <DialogContent class="max-h-[92svh] overflow-y-auto sm:max-w-xl">
+    <DialogContent class="max-h-[92svh] overflow-y-auto sm:max-w-lg">
       <DialogHeader>
         <DialogTitle>{{ isEditing ? t('students.edit') : t('students.add') }}</DialogTitle>
         <DialogDescription>
-          {{ isEditing ? 'Update student profile, class assignment, or custom tuition settings.' : 'Student ID is auto-generated if left blank.' }}
+          {{ isEditing ? 'Update student profile, class assignment, or custom tuition settings.' : 'Enter the student name and class. Extra details can be expanded below.' }}
         </DialogDescription>
       </DialogHeader>
 
       <form class="space-y-4" @submit.prevent="handleSubmit">
+        <!-- Core Info (always visible) -->
         <div class="grid gap-3 sm:grid-cols-2">
-          <div class="space-y-1.5">
+          <div class="space-y-1.5 sm:col-span-2">
             <Label for="student-form-name">{{ t('students.fullName') }}</Label>
             <Input id="student-form-name" v-model="fullName" placeholder="e.g. Sokha Dara" required />
           </div>
 
-          <div class="space-y-1.5">
-            <Label for="student-form-code">{{ t('students.code') }}</Label>
-            <Input id="student-form-code" v-model="studentCode" placeholder="Auto (e.g. STU-2026-0001)" />
-          </div>
-
-          <div class="space-y-1.5">
-            <Label for="student-form-gender">{{ t('students.gender') }}</Label>
-            <Select v-model="gender">
-              <SelectTrigger id="student-form-gender" class="w-full">
-                <SelectValue placeholder="Select gender" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="__none__">
-                  —
-                </SelectItem>
-                <SelectItem value="male">
-                  {{ t('students.genderMale') }}
-                </SelectItem>
-                <SelectItem value="female">
-                  {{ t('students.genderFemale') }}
-                </SelectItem>
-                <SelectItem value="other">
-                  {{ t('students.genderOther') }}
-                </SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div class="space-y-1.5">
-            <Label for="student-form-enroll">{{ t('students.enrollmentDate') }}</Label>
-            <Input id="student-form-enroll" v-model="enrollmentDate" type="date" />
-          </div>
-
-          <div class="space-y-1.5">
-            <Label for="student-form-contact">{{ t('students.contact') }}</Label>
-            <Input id="student-form-contact" v-model="contact" placeholder="Phone or @username" />
-          </div>
-
-          <div class="space-y-1.5">
-            <Label for="student-form-parent">{{ t('students.parentPhone') }}</Label>
-            <Input id="student-form-parent" v-model="parentPhone" placeholder="e.g. 012 345 678" />
-          </div>
-
           <div class="space-y-1.5 sm:col-span-2">
-            <Label for="student-form-address">{{ t('students.address') }}</Label>
-            <Input id="student-form-address" v-model="address" placeholder="Village, Commune, District..." />
-          </div>
-
-          <div class="space-y-1.5">
             <Label for="student-form-class">{{ t('nav.classes') }}</Label>
             <Select v-model="classId">
               <SelectTrigger id="student-form-class" class="w-full">
@@ -197,63 +177,159 @@ function handleSubmit() {
                   :key="cls.id"
                   :value="cls.id"
                 >
-                  {{ formatClassLabel(cls) }} · {{ formatPrice(cls.price, cls.currency) }} ({{ cls.schedule_time }}){{ cls.active ? '' : ' [Inactive]' }}
+                  {{ formatClassLabel(cls) }} · {{ formatMoney(cls.price, cls.currency) }} ({{ cls.schedule_time }}){{ cls.active ? '' : ' [Inactive]' }}
                 </SelectItem>
               </SelectContent>
             </Select>
           </div>
 
           <div class="space-y-1.5">
-            <Label for="student-form-time">{{ t('students.studyTime') }}</Label>
-            <Input id="student-form-time" v-model="studyTime" placeholder="e.g. 5:30 PM – 6:30 PM" />
+            <Label for="student-form-contact">{{ t('students.contact') }}</Label>
+            <Input id="student-form-contact" v-model="contact" placeholder="Phone or @username" />
+          </div>
+
+          <div class="space-y-1.5">
+            <Label for="student-form-parent">{{ t('students.parentPhone') }}</Label>
+            <Input id="student-form-parent" v-model="parentPhone" placeholder="e.g. 012 345 678" />
           </div>
         </div>
 
-        <div class="space-y-3 rounded-lg border bg-muted/30 p-3.5">
-          <div class="flex items-center justify-between text-xs font-medium">
-            <span>{{ t('students.effectiveFee') }}</span>
-            <Badge variant="secondary" class="text-sm font-bold tabular-nums">
-              {{ effectivePreview.waived ? t('status.waived') : formatMoney(effectivePreview.netAmount, selectedClass?.currency || 'USD') }}
+        <!-- Effective Monthly Fee Strip -->
+        <div class="flex items-center justify-between gap-3 rounded-xl border bg-muted/30 px-3.5 py-2.5">
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-medium text-muted-foreground">{{ t('students.effectiveFee') }}</span>
+            <Badge variant="outline" class="text-[11px] font-normal">
+              {{ feeModeLabel }}
             </Badge>
           </div>
-
-          <div class="grid gap-3 sm:grid-cols-2">
-            <div class="space-y-1.5">
-              <Label for="student-form-override">{{ t('students.customFee') }}</Label>
-              <Input
-                id="student-form-override"
-                v-model="customFeeOverride"
-                type="number"
-                min="0"
-                step="0.01"
-                placeholder="Use class default"
-                :disabled="isFreeTuition"
-              />
-            </div>
-
-            <div class="space-y-1.5">
-              <Label for="student-form-discount">{{ t('students.discount') }}</Label>
-              <Input
-                id="student-form-discount"
-                v-model.number="discountAmount"
-                type="number"
-                min="0"
-                step="0.01"
-                :disabled="isFreeTuition"
-              />
-            </div>
-          </div>
-
-          <label class="flex cursor-pointer items-center gap-2 text-sm">
-            <input v-model="isFreeTuition" type="checkbox" class="size-4 rounded border-input accent-primary">
-            <span>{{ t('students.freeTuition') }}</span>
-          </label>
+          <span class="text-base font-bold text-primary tabular-nums">
+            {{ effectivePreview.waived ? t('status.waived') : formatMoney(effectivePreview.netAmount, classCurrency) }}
+          </span>
         </div>
 
-        <div class="space-y-1.5">
-          <Label for="student-form-notes">{{ t('students.notes') }}</Label>
-          <Textarea id="student-form-notes" v-model="notes" rows="2" placeholder="Scholarship, sibling discount, or notes..." />
-        </div>
+        <!-- Collapsible: Tuition Adjustments -->
+        <Collapsible v-model:open="showTuitionAdjustments" class="rounded-lg border">
+          <CollapsibleTrigger as-child>
+            <button
+              type="button"
+              class="flex w-full items-center justify-between px-3.5 py-2.5 text-left text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground"
+            >
+              <span>Tuition Adjustments</span>
+              <Icon
+                name="i-lucide-chevron-down"
+                class="size-4 transition-transform duration-200"
+                :class="showTuitionAdjustments ? 'rotate-180' : ''"
+              />
+            </button>
+          </CollapsibleTrigger>
+          <CollapsibleContent class="space-y-3 border-t px-3.5 py-3">
+            <div class="grid gap-3 sm:grid-cols-2">
+              <div class="space-y-1.5">
+                <Label for="student-form-override" class="text-xs">{{ t('students.customFee') }} ({{ classCurrency }})</Label>
+                <Input
+                  id="student-form-override"
+                  v-model="customFeeOverride"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  placeholder="Use class default"
+                  :disabled="isFreeTuition"
+                />
+                <p v-if="showKhrHint && customFeeOverride.trim() !== ''" class="text-[11px] text-muted-foreground tabular-nums">
+                  ≈ {{ formatMoney(Number(customFeeOverride) || 0, classCurrency) }}
+                </p>
+              </div>
+
+              <div class="space-y-1.5">
+                <Label for="student-form-discount" class="text-xs">{{ t('students.discount') }} ({{ classCurrency }})</Label>
+                <Input
+                  id="student-form-discount"
+                  v-model.number="discountAmount"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  :disabled="isFreeTuition"
+                />
+                <p v-if="showKhrHint && discountAmount > 0" class="text-[11px] text-muted-foreground tabular-nums">
+                  ≈ {{ formatMoney(discountAmount, classCurrency) }}
+                </p>
+              </div>
+            </div>
+
+            <label class="flex cursor-pointer items-center justify-between rounded-md border bg-muted/20 px-3 py-2 text-sm">
+              <span>{{ t('students.freeTuition') }}</span>
+              <input v-model="isFreeTuition" type="checkbox" class="size-4 rounded border-input accent-primary">
+            </label>
+          </CollapsibleContent>
+        </Collapsible>
+
+        <!-- Collapsible: Additional Details -->
+        <Collapsible v-model:open="showAdditionalDetails" class="rounded-lg border">
+          <CollapsibleTrigger as-child>
+            <button
+              type="button"
+              class="flex w-full items-center justify-between px-3.5 py-2.5 text-left text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground"
+            >
+              <span>Additional Details</span>
+              <Icon
+                name="i-lucide-chevron-down"
+                class="size-4 transition-transform duration-200"
+                :class="showAdditionalDetails ? 'rotate-180' : ''"
+              />
+            </button>
+          </CollapsibleTrigger>
+          <CollapsibleContent class="space-y-3 border-t px-3.5 py-3">
+            <div class="grid gap-3 sm:grid-cols-2">
+              <div class="space-y-1.5">
+                <Label for="student-form-code" class="text-xs">{{ t('students.code') }}</Label>
+                <Input id="student-form-code" v-model="studentCode" placeholder="Auto (e.g. STU-2026-0001)" />
+              </div>
+
+              <div class="space-y-1.5">
+                <Label for="student-form-gender" class="text-xs">{{ t('students.gender') }}</Label>
+                <Select v-model="gender">
+                  <SelectTrigger id="student-form-gender" class="w-full">
+                    <SelectValue placeholder="Select gender" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__none__">
+                      —
+                    </SelectItem>
+                    <SelectItem value="male">
+                      {{ t('students.genderMale') }}
+                    </SelectItem>
+                    <SelectItem value="female">
+                      {{ t('students.genderFemale') }}
+                    </SelectItem>
+                    <SelectItem value="other">
+                      {{ t('students.genderOther') }}
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div class="space-y-1.5">
+                <Label for="student-form-enroll" class="text-xs">{{ t('students.enrollmentDate') }}</Label>
+                <Input id="student-form-enroll" v-model="enrollmentDate" type="date" />
+              </div>
+
+              <div class="space-y-1.5">
+                <Label for="student-form-time" class="text-xs">{{ t('students.studyTime') }}</Label>
+                <Input id="student-form-time" v-model="studyTime" placeholder="e.g. 5:30 PM – 6:30 PM" />
+              </div>
+
+              <div class="space-y-1.5 sm:col-span-2">
+                <Label for="student-form-address" class="text-xs">{{ t('students.address') }}</Label>
+                <Input id="student-form-address" v-model="address" placeholder="Village, Commune, District..." />
+              </div>
+
+              <div class="space-y-1.5 sm:col-span-2">
+                <Label for="student-form-notes" class="text-xs">{{ t('students.notes') }}</Label>
+                <Textarea id="student-form-notes" v-model="notes" rows="2" placeholder="Scholarship, sibling discount, or notes..." />
+              </div>
+            </div>
+          </CollapsibleContent>
+        </Collapsible>
 
         <DialogFooter>
           <Button type="button" variant="outline" class="pressable" @click="$emit('update:open', false)">

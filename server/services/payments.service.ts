@@ -152,37 +152,53 @@ export async function getPaymentsByMonth(
       isFreeTuition: Boolean(student.is_free_tuition),
     })
 
-    const rawAmount = existing ? Number(existing.amount) : previewTuition.netAmount
+    const existingRawAmount = existing ? Number(existing.amount) : Number.NaN
+    const existingRawPaid
+      = existing && existing.paid_amount !== undefined && existing.paid_amount !== null
+        ? Number(existing.paid_amount)
+        : (existing?.status === 'paid' && Number.isFinite(existingRawAmount) ? existingRawAmount : 0)
+
+    const isStaleZeroRow = Boolean(
+      existing
+      && existing.status !== 'waived'
+      && !student.is_free_tuition
+      && (Number.isFinite(existingRawAmount) ? existingRawAmount === 0 : true)
+      && (Number.isFinite(existingRawPaid) ? existingRawPaid === 0 : true)
+      && previewTuition.netAmount > 0,
+    )
+
+    const effectiveExisting = isStaleZeroRow ? null : existing
+    const rawAmount = effectiveExisting ? Number(effectiveExisting.amount) : previewTuition.netAmount
     const amount = Number.isFinite(rawAmount) ? rawAmount : previewTuition.netAmount
-    const baseAmount = existing && existing.base_amount !== null && existing.base_amount !== undefined
-      ? (Number(existing.base_amount) || amount)
-      : (existing ? amount : previewTuition.baseAmount)
-    const discountAmount = existing && existing.discount_amount !== undefined && existing.discount_amount !== null
-      ? (Number(existing.discount_amount) || 0)
-      : (existing ? 0 : previewTuition.discountAmount)
-    const adjustmentAmount = existing && existing.adjustment_amount !== undefined && existing.adjustment_amount !== null
-      ? (Number(existing.adjustment_amount) || 0)
+    const baseAmount = effectiveExisting && effectiveExisting.base_amount !== null && effectiveExisting.base_amount !== undefined
+      ? (Number(effectiveExisting.base_amount) || amount)
+      : (effectiveExisting ? amount : previewTuition.baseAmount)
+    const discountAmount = effectiveExisting && effectiveExisting.discount_amount !== undefined && effectiveExisting.discount_amount !== null
+      ? (Number(effectiveExisting.discount_amount) || 0)
+      : (effectiveExisting ? 0 : previewTuition.discountAmount)
+    const adjustmentAmount = effectiveExisting && effectiveExisting.adjustment_amount !== undefined && effectiveExisting.adjustment_amount !== null
+      ? (Number(effectiveExisting.adjustment_amount) || 0)
       : 0
 
     const currency = existing?.currency || classInfo?.currency || 'USD'
 
     const rawPaid
-      = existing && existing.paid_amount !== undefined && existing.paid_amount !== null
-        ? Number(existing.paid_amount)
-        : existing?.status === 'paid'
+      = effectiveExisting && effectiveExisting.paid_amount !== undefined && effectiveExisting.paid_amount !== null
+        ? Number(effectiveExisting.paid_amount)
+        : effectiveExisting?.status === 'paid'
           ? amount
           : 0
     const paidAmount = Number.isFinite(rawPaid) ? rawPaid : 0
 
-    const initialStatus: PaymentStatus = existing
-      ? ((existing.status || 'unpaid') as PaymentStatus)
+    const initialStatus: PaymentStatus = effectiveExisting
+      ? ((effectiveExisting.status || 'unpaid') as PaymentStatus)
       : (previewTuition.waived ? 'waived' : 'unpaid')
 
     const dueDate: string | null = existing?.due_date ?? null
 
     const derived = resolvePaymentState(
       amount,
-      existing ? paidAmount : undefined,
+      effectiveExisting ? paidAmount : undefined,
       initialStatus,
       dueDate ? { dueDate, today: todayIso } : undefined,
     )

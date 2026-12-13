@@ -36,9 +36,40 @@ const { formatMoney } = useFormatters()
             </Badge>
           </div>
         </div>
-        <span class="shrink-0 rounded-full bg-primary/10 px-3 py-1 text-sm font-bold text-primary tabular-nums">
-          {{ formatMoney(item.price, item.currency) }}
-        </span>
+        <div class="flex shrink-0 items-center gap-1.5">
+          <span class="rounded-full bg-primary/10 px-3 py-1 text-sm font-bold text-primary tabular-nums">
+            {{ formatMoney(item.price, item.currency) }}
+          </span>
+          <DropdownMenu>
+            <DropdownMenuTrigger as-child>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                class="size-8 text-muted-foreground"
+                :disabled="busy"
+                aria-label="Class actions"
+              >
+                <Icon name="i-lucide-more-horizontal" class="size-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem @click="$emit('edit', item)">
+                <Icon name="i-lucide-pencil" class="mr-2 size-4" />
+                {{ t('common.edit') }}
+              </DropdownMenuItem>
+              <DropdownMenuItem @click="$emit('toggleActive', item)">
+                <Icon :name="item.active ? 'i-lucide-archive' : 'i-lucide-check-circle-2'" class="mr-2 size-4" />
+                {{ item.active ? 'Archive' : 'Activate' }}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem class="text-destructive focus:text-destructive" @click="$emit('delete', item)">
+                <Icon name="i-lucide-trash-2" class="mr-2 size-4" />
+                {{ t('common.delete') }}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
       </div>
     </CardHeader>
 
@@ -66,7 +97,7 @@ const { formatMoney } = useFormatters()
       </p>
     </CardContent>
 
-    <CardFooter class="flex flex-wrap gap-1.5 pt-2">
+    <CardFooter class="flex gap-2 pt-2">
       <Button variant="outline" size="sm" class="pressable flex-1" :disabled="busy" @click="$emit('manageStudents', item)">
         <Icon name="i-lucide-users" class="mr-1.5 size-3.5" />
         {{ t('classes.manageStudents') }}
@@ -76,15 +107,6 @@ const { formatMoney } = useFormatters()
           <Icon name="i-lucide-folder-open" class="mr-1.5 size-3.5" />
           Docs
         </NuxtLink>
-      </Button>
-      <Button variant="outline" size="sm" class="pressable" :disabled="busy" @click="$emit('edit', item)">
-        {{ t('common.edit') }}
-      </Button>
-      <Button variant="ghost" size="sm" class="pressable" :disabled="busy" @click="$emit('toggleActive', item)">
-        {{ item.active ? 'Archive' : 'Activate' }}
-      </Button>
-      <Button variant="ghost" size="sm" class="pressable text-destructive" :disabled="busy" @click="$emit('delete', item)">
-        {{ t('common.delete') }}
       </Button>
     </CardFooter>
   </Card>

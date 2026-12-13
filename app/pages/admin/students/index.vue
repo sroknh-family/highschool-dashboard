@@ -299,15 +299,27 @@ async function confirmDeleteStudent() {
                   {{ t('common.view') }}
                 </NuxtLink>
               </Button>
-              <Button variant="outline" size="sm" class="pressable" @click="openEdit(student)">
+              <Button variant="outline" size="sm" class="pressable flex-1" @click="openEdit(student)">
                 {{ t('common.edit') }}
               </Button>
-              <Button variant="ghost" size="sm" class="pressable" @click="toggleActive(student)">
-                {{ student.active ? 'Deactivate' : 'Activate' }}
-              </Button>
-              <Button variant="ghost" size="sm" class="pressable text-destructive" @click="requestDeleteStudent(student)">
-                {{ t('common.delete') }}
-              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger as-child>
+                  <Button type="button" variant="ghost" size="icon" class="size-8 shrink-0 text-muted-foreground" aria-label="More actions">
+                    <Icon name="i-lucide-more-horizontal" class="size-4" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem @click="toggleActive(student)">
+                    <Icon :name="student.active ? 'i-lucide-user-x' : 'i-lucide-user-check'" class="mr-2 size-4" />
+                    {{ student.active ? 'Deactivate' : 'Activate' }}
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem class="text-destructive focus:text-destructive" @click="requestDeleteStudent(student)">
+                    <Icon name="i-lucide-trash-2" class="mr-2 size-4" />
+                    {{ t('common.delete') }}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
           </CardContent>
         </Card>
@@ -326,19 +338,17 @@ async function confirmDeleteStudent() {
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>{{ t('students.code') }}</TableHead>
               <TableHead>{{ t('students.fullName') }}</TableHead>
               <TableHead>{{ t('nav.classes') }}</TableHead>
               <TableHead>{{ t('students.effectiveFee') }}</TableHead>
-              <TableHead>Contact</TableHead>
-              <TableHead>Telegram</TableHead>
+              <TableHead>Contact &amp; Telegram</TableHead>
               <TableHead>{{ t('common.status') }}</TableHead>
               <TableHead class="text-right">
                 {{ t('common.actions') }}
               </TableHead>
             </TableRow>
           </TableHeader>
-          <MotionTableSkeleton v-if="pending && !students" :columns="8" :rows="4" />
+          <MotionTableSkeleton v-if="pending && !students" :columns="6" :rows="4" />
           <TransitionGroup
             v-else
             tag="tbody"
@@ -347,13 +357,13 @@ async function confirmDeleteStudent() {
             class="[&_tr:last-child]:border-0"
           >
             <TableRow v-for="student in filteredStudents" :key="student.id">
-              <TableCell class="font-mono text-xs text-muted-foreground">
-                {{ student.student_code || '—' }}
-              </TableCell>
               <TableCell class="font-medium">
                 <NuxtLink :to="`/admin/students/${student.id}`" class="hover:underline">
                   {{ student.full_name }}
                 </NuxtLink>
+                <p v-if="student.student_code" class="font-mono text-[11px] text-muted-foreground">
+                  {{ student.student_code }}
+                </p>
               </TableCell>
               <TableCell>
                 <Badge v-if="student.classInfo" variant="outline" class="font-normal">
@@ -368,15 +378,12 @@ async function confirmDeleteStudent() {
                 <span v-else>{{ formatMoney(student.effectiveMonthlyFee, student.classInfo?.currency || 'USD') }}</span>
               </TableCell>
               <TableCell class="text-muted-foreground">
-                {{ student.contact || student.parent_phone || '—' }}
-              </TableCell>
-              <TableCell class="text-muted-foreground">
-                <template v-if="student.linkedUser">
+                <p class="text-sm text-foreground/90">
+                  {{ student.contact || student.parent_phone || '—' }}
+                </p>
+                <p v-if="student.linkedUser" class="text-[11px] text-muted-foreground">
                   {{ student.linkedUser.username ? `@${student.linkedUser.username}` : student.linkedUser.name || 'Linked' }}
-                </template>
-                <template v-else>
-                  Not linked
-                </template>
+                </p>
               </TableCell>
               <TableCell>
                 <Badge :variant="student.active ? 'default' : 'secondary'">
@@ -384,7 +391,7 @@ async function confirmDeleteStudent() {
                 </Badge>
               </TableCell>
               <TableCell class="text-right">
-                <div class="flex flex-wrap justify-end gap-2">
+                <div class="flex items-center justify-end gap-1.5">
                   <Button variant="outline" size="sm" class="pressable" as-child>
                     <NuxtLink :to="`/admin/students/${student.id}`">
                       {{ t('common.view') }}
@@ -393,17 +400,29 @@ async function confirmDeleteStudent() {
                   <Button variant="outline" size="sm" class="pressable" @click="openEdit(student)">
                     {{ t('common.edit') }}
                   </Button>
-                  <Button variant="ghost" size="sm" class="pressable" @click="toggleActive(student)">
-                    {{ student.active ? 'Deactivate' : 'Activate' }}
-                  </Button>
-                  <Button variant="ghost" size="sm" class="pressable text-destructive" @click="requestDeleteStudent(student)">
-                    {{ t('common.delete') }}
-                  </Button>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger as-child>
+                      <Button type="button" variant="ghost" size="icon" class="size-8 text-muted-foreground" aria-label="More actions">
+                        <Icon name="i-lucide-more-horizontal" class="size-4" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem @click="toggleActive(student)">
+                        <Icon :name="student.active ? 'i-lucide-user-x' : 'i-lucide-user-check'" class="mr-2 size-4" />
+                        {{ student.active ? 'Deactivate' : 'Activate' }}
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem class="text-destructive focus:text-destructive" @click="requestDeleteStudent(student)">
+                        <Icon name="i-lucide-trash-2" class="mr-2 size-4" />
+                        {{ t('common.delete') }}
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
                 </div>
               </TableCell>
             </TableRow>
             <TableRow v-if="filteredStudents.length === 0" key="empty-students-desktop">
-              <TableCell colspan="8">
+              <TableCell colspan="6">
                 <MotionEmptyState
                   illustration="empty-students"
                   :description="search || classFilter !== 'all' || statusFilter !== 'all' ? 'No students match your filter.' : 'No students yet. Click Add Student to create one.'"

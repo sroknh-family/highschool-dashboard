@@ -53,9 +53,9 @@ const barTone = computed(() => {
       <div class="flex items-start justify-between gap-2">
         <div class="min-w-0">
           <div class="flex items-center gap-2">
-            <p class="truncate font-medium">
+            <NuxtLink :to="`/admin/students/${item.studentId}`" class="truncate font-medium hover:underline">
               {{ item.fullName }}
-            </p>
+            </NuxtLink>
             <span v-if="item.studentCode" class="font-mono text-[11px] text-muted-foreground">
               {{ item.studentCode }}
             </span>
@@ -82,19 +82,65 @@ const barTone = computed(() => {
               · {{ t('payments.dueDate') }}: {{ item.dueDate }}
             </template>
           </p>
-          <p v-else-if="item.note" class="mt-1 text-xs text-muted-foreground">
+          <p v-else-if="item.note" class="mt-1 truncate text-xs text-muted-foreground">
             {{ item.note }}
           </p>
         </div>
-        <Badge :variant="statusBadgeVariant(item.status)" class="shrink-0 capitalize">
-          {{ t(`status.${item.status}` as any) }}
-        </Badge>
+
+        <div class="flex shrink-0 items-center gap-1.5">
+          <Badge :variant="statusBadgeVariant(item.status)" class="capitalize">
+            {{ t(`status.${item.status}` as any) }}
+          </Badge>
+          <DropdownMenu>
+            <DropdownMenuTrigger as-child>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                class="size-7 text-muted-foreground"
+                :disabled="busy"
+                aria-label="More actions"
+              >
+                <Icon name="i-lucide-more-horizontal" class="size-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem @click="$emit('editClass', item)">
+                <Icon name="i-lucide-book-open" class="mr-2 size-4" />
+                Assign Class
+              </DropdownMenuItem>
+              <DropdownMenuItem @click="navigateTo(`/admin/students/${item.studentId}`)">
+                <Icon name="i-lucide-user" class="mr-2 size-4" />
+                Student Profile
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                v-if="mode === 'all' && item.status !== 'unpaid' && item.status !== 'waived'"
+                @click="$emit('markUnpaid', item)"
+              >
+                <Icon name="i-lucide-rotate-ccw" class="mr-2 size-4" />
+                {{ t('payments.markUnpaid') }}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                v-if="mode === 'all' && item.paymentId"
+                @click="$emit('delete', item)"
+              >
+                <Icon name="i-lucide-eraser" class="mr-2 size-4" />
+                Clear Payment
+              </DropdownMenuItem>
+              <DropdownMenuItem class="text-destructive focus:text-destructive" @click="$emit('remove', item)">
+                <Icon name="i-lucide-trash-2" class="mr-2 size-4" />
+                Remove Student
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
       </div>
 
       <div class="space-y-1.5">
         <div class="flex items-center justify-between text-xs tabular-nums">
           <span class="text-muted-foreground">
-            {{ formatMoney(item.paidAmount, item.currency) }} {{ mode === 'alerts' ? '/' : 'of' }} {{ formatMoney(item.amount, item.currency) }}
+            {{ formatMoney(item.paidAmount, item.currency) }} / {{ formatMoney(item.amount, item.currency) }}
           </span>
           <span
             class="font-semibold"
@@ -125,52 +171,32 @@ const barTone = computed(() => {
           {{ busy ? 'Updating...' : t('payments.payFull') }}
         </Button>
         <Button
+          v-if="item.latestReceiptId && (item.status === 'paid' || item.status === 'waived')"
+          size="sm"
+          variant="outline"
+          class="pressable flex-1"
+          @click="$emit('viewReceipt', item.latestReceiptId)"
+        >
+          <Icon name="i-lucide-receipt" class="mr-1.5 size-3.5" />
+          {{ t('dashboard.viewReceipt') }}
+        </Button>
+        <Button
           size="sm"
           variant="outline"
           class="pressable flex-1"
           :disabled="busy"
           @click="$emit('partialPay', item)"
         >
-          {{ t('payments.partialPay') }}
+          {{ item.status === 'paid' ? t('common.edit') : t('payments.partialPay') }}
         </Button>
         <Button
-          v-if="item.latestReceiptId"
+          v-if="item.latestReceiptId && item.status !== 'paid' && item.status !== 'waived'"
           size="sm"
           variant="outline"
           class="pressable"
           @click="$emit('viewReceipt', item.latestReceiptId)"
         >
-          <Icon name="i-lucide-receipt" class="mr-1 size-3.5" />
-          {{ t('dashboard.viewReceipt') }}
-        </Button>
-        <Button
-          v-if="mode === 'all' && item.status !== 'unpaid' && item.status !== 'waived'"
-          size="sm"
-          variant="ghost"
-          class="pressable"
-          :disabled="busy"
-          @click="$emit('markUnpaid', item)"
-        >
-          {{ t('payments.markUnpaid') }}
-        </Button>
-        <Button
-          v-if="mode === 'all' && item.paymentId"
-          size="sm"
-          variant="ghost"
-          class="pressable text-muted-foreground"
-          :disabled="busy"
-          @click="$emit('delete', item)"
-        >
-          Clear
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          class="pressable text-destructive"
-          :disabled="busy"
-          @click="$emit('remove', item)"
-        >
-          Remove
+          <Icon name="i-lucide-receipt" class="size-3.5" />
         </Button>
       </div>
     </CardContent>
