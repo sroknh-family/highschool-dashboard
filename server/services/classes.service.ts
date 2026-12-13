@@ -30,7 +30,7 @@ export function isMissingClassesSchemaError(err: { code?: string, message?: stri
     || /does not exist|schema cache|could not find the table/i.test(err.message || '')
 }
 
-function normalizeClassRow(row: ClassRow, documentCount = 0): ClassDTO {
+function normalizeClassRow(row: ClassRow, documentCount = 0, studentCount = 0): ClassDTO {
   const numericPrice = Number(row.price)
   return {
     id: row.id,
@@ -43,6 +43,7 @@ function normalizeClassRow(row: ClassRow, documentCount = 0): ClassDTO {
     description: row.description ?? null,
     active: Boolean(row.active),
     documentCount,
+    studentCount,
     created_at: row.created_at,
     updated_at: row.updated_at,
   }
@@ -102,9 +103,10 @@ export async function listClasses(
   if (opts.activeOnly)
     classesQuery = classesQuery.eq('active', true)
 
-  const [primaryClassesRes, docsRes] = await Promise.all([
+  const [primaryClassesRes, docsRes, studentsRes] = await Promise.all([
     classesQuery,
     supabase.from('documents').select('id, class_id'),
+    supabase.from('students').select('id, class_id').eq('active', true),
   ])
 
   let rawClasses: ClassRow[]
@@ -145,7 +147,22 @@ export async function listClasses(
     throw createError({ statusCode: 500, message: docsRes.error.message })
   }
 
-  let items = rawClasses.map(row => normalizeClassRow(row, docCounts.get(row.id) ?? 0))
+  const studentCounts = new Map<string, number>()
+  if (!studentsRes.error) {
+    for (const st of studentsRes.data ?? []) {
+      const cid = (st as { class_id?: string | null }).class_id
+      if (cid) {
+        studentCounts.set(cid, (studentCounts.get(cid) ?? 0) + 1)
+      }
+    }
+  }
+  else if (!isMissingClassesSchemaError(studentsRes.error)) {
+    throw createError({ statusCode: 500, message: studentsRes.error.message })
+  }
+
+  let items = rawClasses.map(row =>
+    normalizeClassRow(row, docCounts.get(row.id) ?? 0, studentCounts.get(row.id) ?? 0),
+  )
 
   if (opts.allowedClassIds !== undefined && opts.allowedClassIds !== null) {
     const allowed = new Set(opts.allowedClassIds)
@@ -208,14 +225,14 @@ export async function createClass(supabase: SupabaseClient, input: CreateClassIn
       throw createError({ statusCode: 500, message: fallback.error.message })
     }
 
-    return normalizeClassRow(fallback.data as ClassRow, 0)
+    return normalizeClassRow(fallback.data as ClassRow, 0, 0)
   }
 
   if (error) {
     throw createError({ statusCode: 500, message: error.message })
   }
 
-  return normalizeClassRow(data as ClassRow, 0)
+  return normalizeClassRow(data as ClassRow, 0, 0)
 }
 
 export async function updateClass(
@@ -289,13 +306,21 @@ export async function updateClass(
     throw createError({ statusCode: 404, message: 'Class not found' })
   }
 
-  const docsRes = await supabase
-    .from('documents')
-    .select('id', { count: 'exact', head: true })
-    .eq('class_id', id)
+  const [docsRes, stuRes] = await Promise.all([
+    supabase
+      .from('documents')
+      .select('id', { count: 'exact', head: true })
+      .eq('class_id', id),
+    supabase
+      .from('students')
+      .select('id', { count: 'exact', head: true })
+      .eq('class_id', id)
+      .eq('active', true),
+  ])
 
   const docCount = !docsRes.error ? (docsRes.count ?? 0) : 0
-  return normalizeClassRow(resolvedRow, docCount)
+  const stuCount = !stuRes.error ? (stuRes.count ?? 0) : 0
+  return normalizeClassRow(resolvedRow, docCount, stuCount)
 }
 
 export async function deleteClass(supabase: SupabaseClient, id: string) {

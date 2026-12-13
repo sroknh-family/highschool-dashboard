@@ -1,0 +1,279 @@
+import type { ReportQueryInput } from '#shared/schemas/reports'
+import type {
+  FinancialReportDTO,
+  FinancialReportPaymentDTO,
+  PaymentMethod,
+  PaymentStatus,
+} from '#shared/types/domain'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { resolvePaymentState } from '#shared/schemas/payments'
+import { roundCurrency } from '#shared/utils/tuition'
+import { createError } from 'h3'
+import { listClassSummariesMap } from './classes.service'
+import { listLatestReceiptsByPaymentIds } from './receipts.service'
+
+function isMissingSchemaError(err: { code?: string, message?: string } | null): boolean {
+  if (!err)
+    return false
+  return err.code === '42703'
+    || err.code === 'PGRST204'
+    || err.code === '42P01'
+    || err.code === 'PGRST205'
+    || /does not exist|schema cache|could not find the table/i.test(err.message || '')
+}
+
+function formatMonthShort(month: string): string {
+  const [y, m] = month.split('-')
+  const d = new Date(Date.UTC(Number(y), Number(m) - 1, 1))
+  return d.toLocaleDateString('en-US', { month: 'short', year: '2-digit', timeZone: 'UTC' })
+}
+
+export async function getFinancialReport(
+  supabase: SupabaseClient,
+  filters: ReportQueryInput = {},
+): Promise<FinancialReportDTO> {
+  const todayIso = new Date().toISOString().slice(0, 10)
+  const currentMonth = todayIso.slice(0, 7)
+  const currentYear = todayIso.slice(0, 4)
+  const from = filters.from || `${currentYear}-01-01`
+  const to = filters.to || `${currentMonth}-${String(new Date(Date.UTC(Number(currentYear), Number(currentMonth.slice(5, 7)), 0)).getUTCDate()).padStart(2, '0')}`
+
+  const [studentsRes, classMap, paymentsRes, receiptsRes] = await Promise.all([
+    supabase.from('students').select('id, full_name, student_code, class_id'),
+    listClassSummariesMap(supabase),
+    supabase
+      .from('payments')
+      .select('id, student_id, period, amount, paid_amount, currency, status, due_date, payment_method, reference_no, paid_at, note')
+      .order('period', { ascending: false }),
+    supabase
+      .from('receipts')
+      .select('id, payment_id, student_id, amount_paid, payment_date, period'),
+  ])
+
+  let studentRows: Array<Record<string, any>> = []
+  if (studentsRes.error && isMissingSchemaError(studentsRes.error)) {
+    const fbStu = await supabase.from('students').select('id, full_name, class_id')
+    if (fbStu.error)
+      throw createError({ statusCode: 500, message: fbStu.error.message })
+    studentRows = fbStu.data ?? []
+  }
+  else {
+    if (studentsRes.error)
+      throw createError({ statusCode: 500, message: studentsRes.error.message })
+    studentRows = studentsRes.data ?? []
+  }
+
+  let rawPayments: Array<Record<string, any>> = []
+  if (paymentsRes.error && isMissingSchemaError(paymentsRes.error)) {
+    const fbPay = await supabase
+      .from('payments')
+      .select('id, student_id, period, amount, paid_amount, currency, status, paid_at, note')
+      .order('period', { ascending: false })
+    if (!fbPay.error) {
+      rawPayments = fbPay.data ?? []
+    }
+    else if (isMissingSchemaError(fbPay.error)) {
+      const legacyPay = await supabase
+        .from('payments')
+        .select('id, student_id, period, amount, currency, status, paid_at, note')
+        .order('period', { ascending: false })
+      if (legacyPay.error)
+        throw createError({ statusCode: 500, message: legacyPay.error.message })
+      rawPayments = legacyPay.data ?? []
+    }
+    else {
+      throw createError({ statusCode: 500, message: fbPay.error.message })
+    }
+  }
+  else {
+    if (paymentsRes.error)
+      throw createError({ statusCode: 500, message: paymentsRes.error.message })
+    rawPayments = paymentsRes.data ?? []
+  }
+
+  const receiptRows: Array<Record<string, any>> = (!receiptsRes.error && receiptsRes.data) ? receiptsRes.data : []
+
+  const studentMap = new Map(studentRows.map(s => [s.id, {
+    full_name: s.full_name,
+    student_code: s.student_code ?? null,
+    class_id: s.class_id ?? null,
+  }]))
+
+  const paymentIds = rawPayments.map(p => p.id).filter(Boolean) as string[]
+  const latestReceiptsMap = await listLatestReceiptsByPaymentIds(supabase, paymentIds)
+
+  // Cash-basis KPIs using receipts where available, falling back to payment.paid_at for legacy rows
+  const paymentIdsWithReceipts = new Set(receiptRows.map(r => r.payment_id))
+  let dailyRevenue = 0
+  let monthlyRevenue = 0
+  let yearlyRevenue = 0
+
+  for (const r of receiptRows) {
+    const stu = studentMap.get(r.student_id)
+    if (filters.studentId && r.student_id !== filters.studentId)
+      continue
+    if (filters.classId && stu?.class_id !== filters.classId)
+      continue
+    const dateStr = String(r.payment_date || '').slice(0, 10)
+    const amt = Number(r.amount_paid) || 0
+    if (dateStr === todayIso)
+      dailyRevenue += amt
+    if (dateStr.startsWith(currentMonth))
+      monthlyRevenue += amt
+    if (dateStr.startsWith(currentYear))
+      yearlyRevenue += amt
+  }
+
+  for (const p of rawPayments) {
+    if (paymentIdsWithReceipts.has(p.id))
+      continue
+    const stu = studentMap.get(p.student_id)
+    if (filters.studentId && p.student_id !== filters.studentId)
+      continue
+    if (filters.classId && stu?.class_id !== filters.classId)
+      continue
+    const paidAt = p.paid_at ? String(p.paid_at).slice(0, 10) : ''
+    if (!paidAt)
+      continue
+    const amt = p.paid_amount !== undefined && p.paid_amount !== null
+      ? Number(p.paid_amount) || 0
+      : p.status === 'paid'
+        ? Number(p.amount) || 0
+        : 0
+    if (paidAt === todayIso)
+      dailyRevenue += amt
+    if (paidAt.startsWith(currentMonth))
+      monthlyRevenue += amt
+    if (paidAt.startsWith(currentYear))
+      yearlyRevenue += amt
+  }
+
+  let filteredRevenue = 0
+  let totalUnpaidTuition = 0
+  let totalOutstandingBalance = 0
+  let unpaidInvoiceCount = 0
+
+  const monthAgg = new Map<string, { collected: number, expected: number }>()
+  const classAgg = new Map<string, { classId: string | null, className: string, collected: number, outstanding: number, count: number }>()
+  const filteredPayments: FinancialReportPaymentDTO[] = []
+
+  for (const p of rawPayments) {
+    const stu = studentMap.get(p.student_id)
+    const classId = stu?.class_id ?? null
+    if (filters.studentId && p.student_id !== filters.studentId)
+      continue
+    if (filters.classId && classId !== filters.classId)
+      continue
+
+    const periodDate = String(p.period || '').slice(0, 10)
+    const paidDate = p.paid_at ? String(p.paid_at).slice(0, 10) : ''
+    const referenceDate = paidDate || periodDate
+    const inRange = ((!from || referenceDate >= from) && (!to || referenceDate <= to))
+      || ((!from || periodDate >= from) && (!to || periodDate <= to))
+
+    if (!inRange)
+      continue
+
+    const rawAmount = Number(p.amount) || 0
+    const rawPaid = p.paid_amount !== undefined && p.paid_amount !== null
+      ? Number(p.paid_amount) || 0
+      : p.status === 'paid'
+        ? rawAmount
+        : 0
+
+    const resolved = resolvePaymentState(
+      rawAmount,
+      rawPaid,
+      (p.status || 'unpaid') as PaymentStatus,
+      p.due_date ? { dueDate: p.due_date, today: todayIso } : undefined,
+    )
+
+    const cls = classId ? classMap.get(classId) : null
+    const className = cls ? (cls.grade ? `${cls.subject} · ${cls.grade}` : cls.subject) : 'Unassigned'
+
+    filteredRevenue += resolved.paidAmount
+    if (resolved.remaining > 0) {
+      totalOutstandingBalance += resolved.remaining
+      unpaidInvoiceCount++
+      if (resolved.paidAmount === 0) {
+        totalUnpaidTuition += resolved.remaining
+      }
+    }
+
+    const monthKey = periodDate.slice(0, 7)
+    if (monthKey) {
+      const mBucket = monthAgg.get(monthKey) ?? { collected: 0, expected: 0 }
+      mBucket.collected += resolved.paidAmount
+      mBucket.expected += resolved.amount
+      monthAgg.set(monthKey, mBucket)
+    }
+
+    const classKey = classId || '__unassigned__'
+    const cBucket = classAgg.get(classKey) ?? {
+      classId,
+      className,
+      collected: 0,
+      outstanding: 0,
+      count: 0,
+    }
+    cBucket.collected += resolved.paidAmount
+    cBucket.outstanding += resolved.remaining
+    cBucket.count++
+    classAgg.set(classKey, cBucket)
+
+    const receipt = latestReceiptsMap.get(p.id)
+    filteredPayments.push({
+      paymentId: p.id,
+      studentId: p.student_id,
+      studentCode: stu?.student_code ?? null,
+      studentName: stu?.full_name || 'Student',
+      classId,
+      className: cls ? className : null,
+      period: monthKey,
+      amount: resolved.amount,
+      paidAmount: resolved.paidAmount,
+      remaining: resolved.remaining,
+      currency: p.currency || 'USD',
+      status: resolved.status,
+      paymentMethod: (p.payment_method || 'cash') as PaymentMethod,
+      referenceNo: p.reference_no ?? null,
+      paidAt: p.paid_at ?? null,
+      dueDate: p.due_date ?? null,
+      note: p.note ?? null,
+      receiptId: receipt?.id ?? null,
+      receiptNumber: receipt?.receipt_number ?? null,
+    })
+  }
+
+  const revenueByMonth = [...monthAgg.entries()]
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([month, v]) => ({
+      month,
+      label: formatMonthShort(month),
+      collected: roundCurrency(v.collected),
+      expected: roundCurrency(v.expected),
+    }))
+
+  const revenueByClass = [...classAgg.values()]
+    .map(c => ({
+      ...c,
+      collected: roundCurrency(c.collected),
+      outstanding: roundCurrency(c.outstanding),
+    }))
+    .sort((a, b) => b.collected - a.collected)
+
+  return {
+    from,
+    to,
+    dailyRevenue: roundCurrency(dailyRevenue),
+    monthlyRevenue: roundCurrency(monthlyRevenue),
+    yearlyRevenue: roundCurrency(yearlyRevenue),
+    filteredRevenue: roundCurrency(filteredRevenue),
+    totalUnpaidTuition: roundCurrency(totalUnpaidTuition),
+    totalOutstandingBalance: roundCurrency(totalOutstandingBalance),
+    unpaidInvoiceCount,
+    revenueByMonth,
+    revenueByClass,
+    payments: filteredPayments,
+  }
+}

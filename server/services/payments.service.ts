@@ -1,20 +1,85 @@
 import type { UpsertPaymentInput } from '#shared/schemas/payments'
-import type { PaymentsMonthDTO, PaymentStatus } from '#shared/types/domain'
+import type {
+  ClassSummaryDTO,
+  PaymentItemDTO,
+  PaymentMethod,
+  PaymentsMonthDTO,
+  PaymentStatus,
+  ReceiptDTO,
+} from '#shared/types/domain'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { resolvePaymentState } from '#shared/schemas/payments'
+import { calculateEffectiveTuition, computeDueDate, isPaymentOverdue, roundCurrency } from '#shared/utils/tuition'
 import { createError } from 'h3'
 import { isMissingClassesSchemaError, listClassSummariesMap } from './classes.service'
+import { createReceiptForPayment, listLatestReceiptsByPaymentIds } from './receipts.service'
+import { getSchoolSettings } from './settings.service'
 
 function isMissingColumnError(err: { code?: string, message?: string } | null): boolean {
   if (!err)
     return false
   return err.code === '42703'
     || err.code === 'PGRST204'
-    || /does not exist|schema cache/i.test(err.message || '')
+    || err.code === '42P01'
+    || err.code === 'PGRST205'
+    || /does not exist|schema cache|could not find the table/i.test(err.message || '')
 }
 
 function isCheckConstraintError(err: { code?: string, message?: string } | null): boolean {
   return err?.code === '23514'
+}
+
+interface StudentBillingRow {
+  id: string
+  full_name: string
+  contact: string | null
+  active: boolean
+  app_user_id: string | null
+  class_id?: string | null
+  student_code?: string | null
+  custom_fee_override?: number | null
+  discount_amount?: number | null
+  is_free_tuition?: boolean | null
+}
+
+async function fetchActiveStudentsForBilling(supabase: SupabaseClient): Promise<StudentBillingRow[]> {
+  const primary = await supabase
+    .from('students')
+    .select('id, full_name, contact, active, app_user_id, class_id, student_code, custom_fee_override, discount_amount, is_free_tuition')
+    .eq('active', true)
+    .order('full_name', { ascending: true })
+
+  if (!primary.error) {
+    return (primary.data ?? []) as StudentBillingRow[]
+  }
+
+  if (isMissingColumnError(primary.error)) {
+    const classRes = await supabase
+      .from('students')
+      .select('id, full_name, contact, active, app_user_id, class_id')
+      .eq('active', true)
+      .order('full_name', { ascending: true })
+
+    if (!classRes.error) {
+      return (classRes.data ?? []) as StudentBillingRow[]
+    }
+
+    if (isMissingClassesSchemaError(classRes.error)) {
+      const fallbackRes = await supabase
+        .from('students')
+        .select('id, full_name, contact, active, app_user_id')
+        .eq('active', true)
+        .order('full_name', { ascending: true })
+
+      if (fallbackRes.error)
+        throw createError({ statusCode: 500, message: fallbackRes.error.message })
+      return (fallbackRes.data ?? []) as StudentBillingRow[]
+    }
+
+    throw createError({ statusCode: 500, message: classRes.error.message })
+  }
+
+  throw createError({ statusCode: 500, message: primary.error.message })
 }
 
 export async function getPaymentsByMonth(
@@ -22,69 +87,41 @@ export async function getPaymentsByMonth(
   month: string,
 ): Promise<PaymentsMonthDTO> {
   const period = `${month}-01`
+  const todayIso = new Date().toISOString().slice(0, 10)
 
-  const [primaryStudentsRes, primaryPaymentsRes, classMap] = await Promise.all([
-    supabase
-      .from('students')
-      .select('id, full_name, contact, active, app_user_id, class_id')
-      .eq('active', true)
-      .order('full_name', { ascending: true }),
+  const [rawStudents, primaryPaymentsRes, classMap] = await Promise.all([
+    fetchActiveStudentsForBilling(supabase),
     supabase
       .from('payments')
-      .select('id, student_id, amount, paid_amount, currency, status, paid_at, note')
+      .select('id, student_id, base_amount, discount_amount, adjustment_amount, amount, paid_amount, currency, status, due_date, payment_method, reference_no, paid_at, note')
       .eq('period', period),
     listClassSummariesMap(supabase),
   ])
 
-  let rawStudents: Array<{
-    id: string
-    full_name: string
-    contact: string | null
-    active: boolean
-    app_user_id: string | null
-    class_id?: string | null
-  }>
-
-  if (isMissingClassesSchemaError(primaryStudentsRes.error)) {
-    const fallbackStudentsRes = await supabase
-      .from('students')
-      .select('id, full_name, contact, active, app_user_id')
-      .eq('active', true)
-      .order('full_name', { ascending: true })
-
-    if (fallbackStudentsRes.error)
-      throw createError({ statusCode: 500, message: fallbackStudentsRes.error.message })
-
-    rawStudents = fallbackStudentsRes.data ?? []
-  }
-  else {
-    if (primaryStudentsRes.error)
-      throw createError({ statusCode: 500, message: primaryStudentsRes.error.message })
-
-    rawStudents = primaryStudentsRes.data ?? []
-  }
-
-  let rawPayments: Array<{
-    id: string
-    student_id: string
-    amount: number
-    paid_amount?: number | null
-    currency: string
-    status: string
-    paid_at: string | null
-    note: string | null
-  }>
-
+  let rawPayments: Array<Record<string, any>>
   if (isMissingColumnError(primaryPaymentsRes.error)) {
-    const fallbackRes = await supabase
+    const partialRes = await supabase
       .from('payments')
-      .select('id, student_id, amount, currency, status, paid_at, note')
+      .select('id, student_id, amount, paid_amount, currency, status, paid_at, note')
       .eq('period', period)
 
-    if (fallbackRes.error)
-      throw createError({ statusCode: 500, message: fallbackRes.error.message })
+    if (!partialRes.error) {
+      rawPayments = partialRes.data ?? []
+    }
+    else if (isMissingColumnError(partialRes.error)) {
+      const fallbackRes = await supabase
+        .from('payments')
+        .select('id, student_id, amount, currency, status, paid_at, note')
+        .eq('period', period)
 
-    rawPayments = fallbackRes.data ?? []
+      if (fallbackRes.error)
+        throw createError({ statusCode: 500, message: fallbackRes.error.message })
+
+      rawPayments = fallbackRes.data ?? []
+    }
+    else {
+      throw createError({ statusCode: 500, message: partialRes.error.message })
+    }
   }
   else {
     if (primaryPaymentsRes.error)
@@ -92,6 +129,8 @@ export async function getPaymentsByMonth(
     rawPayments = primaryPaymentsRes.data ?? []
   }
 
+  const paymentIds = rawPayments.map(p => p.id).filter(Boolean) as string[]
+  const receiptsMap = await listLatestReceiptsByPaymentIds(supabase, paymentIds)
   const byStudent = new Map(rawPayments.map(p => [p.student_id, p]))
 
   let monthlyTotalExpected = 0
@@ -100,14 +139,34 @@ export async function getPaymentsByMonth(
   let paidCount = 0
   let partialCount = 0
   let unpaidCount = 0
+  let overdueCount = 0
+  let waivedCount = 0
 
-  const items = rawStudents.map((student) => {
+  const items: PaymentItemDTO[] = rawStudents.map((student) => {
     const existing = byStudent.get(student.id)
     const classId = student.class_id ?? null
     const classInfo = classId ? (classMap.get(classId) ?? null) : null
-    const defaultAmount = classInfo ? classInfo.price : 0
-    const rawAmount = existing ? Number(existing.amount) : defaultAmount
-    const amount = Number.isFinite(rawAmount) ? rawAmount : defaultAmount
+    const classPrice = classInfo ? classInfo.price : 0
+
+    const previewTuition = calculateEffectiveTuition({
+      classPrice,
+      customFeeOverride: student.custom_fee_override ?? null,
+      discountAmount: student.discount_amount ?? 0,
+      isFreeTuition: Boolean(student.is_free_tuition),
+    })
+
+    const rawAmount = existing ? Number(existing.amount) : previewTuition.netAmount
+    const amount = Number.isFinite(rawAmount) ? rawAmount : previewTuition.netAmount
+    const baseAmount = existing && existing.base_amount !== null && existing.base_amount !== undefined
+      ? (Number(existing.base_amount) || amount)
+      : (existing ? amount : previewTuition.baseAmount)
+    const discountAmount = existing && existing.discount_amount !== undefined && existing.discount_amount !== null
+      ? (Number(existing.discount_amount) || 0)
+      : (existing ? 0 : previewTuition.discountAmount)
+    const adjustmentAmount = existing && existing.adjustment_amount !== undefined && existing.adjustment_amount !== null
+      ? (Number(existing.adjustment_amount) || 0)
+      : 0
+
     const currency = existing?.currency || classInfo?.currency || 'USD'
 
     const rawPaid
@@ -118,11 +177,20 @@ export async function getPaymentsByMonth(
           : 0
     const paidAmount = Number.isFinite(rawPaid) ? rawPaid : 0
 
+    const initialStatus: PaymentStatus = existing
+      ? ((existing.status || 'unpaid') as PaymentStatus)
+      : (previewTuition.waived ? 'waived' : 'unpaid')
+
+    const dueDate: string | null = existing?.due_date ?? null
+
     const derived = resolvePaymentState(
       amount,
       existing ? paidAmount : undefined,
-      (existing?.status || 'unpaid') as PaymentStatus,
+      initialStatus,
+      dueDate ? { dueDate, today: todayIso } : undefined,
     )
+
+    const overdue = isPaymentOverdue(derived.status, dueDate, todayIso)
 
     monthlyTotalExpected += derived.amount
     monthlyTotalPaid += derived.paidAmount
@@ -130,46 +198,237 @@ export async function getPaymentsByMonth(
 
     if (derived.status === 'paid')
       paidCount++
+    else if (derived.status === 'waived')
+      waivedCount++
+    else if (derived.status === 'overdue')
+      overdueCount++
     else if (derived.status === 'partial')
       partialCount++
     else
       unpaidCount++
 
+    const latestReceipt = existing?.id ? receiptsMap.get(existing.id) : undefined
+
     return {
       paymentId: existing?.id ?? null,
       studentId: student.id,
+      studentCode: student.student_code ?? null,
       fullName: student.full_name,
       contact: student.contact ?? null,
       classId,
       classInfo,
       hasLinkedUser: Boolean(student.app_user_id),
+      baseAmount: roundCurrency(baseAmount),
+      discountAmount: roundCurrency(discountAmount),
+      adjustmentAmount: roundCurrency(adjustmentAmount),
       amount: derived.amount,
       paidAmount: derived.paidAmount,
       remaining: derived.remaining,
       currency,
       status: derived.status,
+      dueDate,
+      isOverdue: overdue,
+      isFreeTuition: Boolean(student.is_free_tuition) || derived.status === 'waived',
+      paymentMethod: (existing?.payment_method || 'cash') as PaymentMethod,
+      referenceNo: existing?.reference_no ?? null,
       paidAt: existing?.paid_at ?? null,
       note: existing?.note ?? '',
+      latestReceiptId: latestReceipt?.id ?? null,
+      latestReceiptNumber: latestReceipt?.receipt_number ?? null,
     }
   })
 
   return {
     month,
     period,
-    monthlyTotalExpected: Number(monthlyTotalExpected.toFixed(2)),
-    monthlyTotalPaid: Number(monthlyTotalPaid.toFixed(2)),
-    monthlyTotalRemaining: Number(monthlyTotalRemaining.toFixed(2)),
+    monthlyTotalExpected: roundCurrency(monthlyTotalExpected),
+    monthlyTotalPaid: roundCurrency(monthlyTotalPaid),
+    monthlyTotalRemaining: roundCurrency(monthlyTotalRemaining),
     paidCount,
     partialCount,
     unpaidCount,
+    overdueCount,
+    waivedCount,
     items,
   }
 }
 
-export async function upsertPayment(supabase: SupabaseClient, input: UpsertPaymentInput) {
+export async function generateMonthlyInvoices(
+  supabase: SupabaseClient,
+  month: string,
+  opts: { recordedById?: string } = {},
+): Promise<{ month: string, period: string, createdCount: number, skippedCount: number }> {
+  const period = `${month}-01`
+  const todayIso = new Date().toISOString().slice(0, 10)
+
+  const [students, existingRes, classMap, settings] = await Promise.all([
+    fetchActiveStudentsForBilling(supabase),
+    supabase.from('payments').select('student_id').eq('period', period),
+    listClassSummariesMap(supabase),
+    getSchoolSettings(supabase),
+  ])
+
+  if (existingRes.error) {
+    throw createError({ statusCode: 500, message: existingRes.error.message })
+  }
+
+  const existingStudentIds = new Set((existingRes.data ?? []).map(r => r.student_id))
+  const dueDate = computeDueDate(month, settings.default_due_day)
+  const isPastDue = todayIso > dueDate
+
+  const rowsToInsert: Array<Record<string, unknown>> = []
+  let skippedCount = 0
+
+  for (const stu of students) {
+    if (existingStudentIds.has(stu.id)) {
+      skippedCount++
+      continue
+    }
+
+    const classInfo = stu.class_id ? (classMap.get(stu.class_id) ?? null) : null
+    const tuition = calculateEffectiveTuition({
+      classPrice: classInfo?.price ?? 0,
+      customFeeOverride: stu.custom_fee_override ?? null,
+      discountAmount: stu.discount_amount ?? 0,
+      isFreeTuition: Boolean(stu.is_free_tuition),
+    })
+
+    const status: PaymentStatus = tuition.waived
+      ? 'waived'
+      : isPastDue && tuition.netAmount > 0
+        ? 'overdue'
+        : 'unpaid'
+
+    rowsToInsert.push({
+      student_id: stu.id,
+      period,
+      base_amount: tuition.baseAmount,
+      discount_amount: tuition.discountAmount,
+      adjustment_amount: 0,
+      amount: tuition.netAmount,
+      paid_amount: 0,
+      currency: classInfo?.currency || settings.default_currency || 'USD',
+      status,
+      due_date: dueDate,
+      payment_method: 'cash',
+      recorded_by: opts.recordedById ?? null,
+      note: tuition.waived ? 'Free tuition waiver' : null,
+    })
+  }
+
+  if (rowsToInsert.length === 0) {
+    return { month, period, createdCount: 0, skippedCount }
+  }
+
+  const insertRes = await supabase
+    .from('payments')
+    .insert(rowsToInsert)
+    .select('id')
+
+  if (isMissingColumnError(insertRes.error) || isCheckConstraintError(insertRes.error)) {
+    const legacyRows = rowsToInsert.map(r => ({
+      student_id: r.student_id,
+      period: r.period,
+      amount: r.amount,
+      paid_amount: 0,
+      currency: r.currency,
+      status: r.status === 'waived' ? 'paid' : 'unpaid',
+      note: r.note,
+    }))
+    const fallbackRes = await supabase.from('payments').insert(legacyRows).select('id')
+    if (fallbackRes.error) {
+      throw createError({ statusCode: 500, message: fallbackRes.error.message })
+    }
+    return {
+      month,
+      period,
+      createdCount: (fallbackRes.data ?? []).length,
+      skippedCount,
+    }
+  }
+
+  if (insertRes.error) {
+    throw createError({ statusCode: 500, message: insertRes.error.message })
+  }
+
+  return {
+    month,
+    period,
+    createdCount: (insertRes.data ?? []).length,
+    skippedCount,
+  }
+}
+
+export async function upsertPayment(
+  supabase: SupabaseClient,
+  input: UpsertPaymentInput,
+  opts: { recordedById?: string, issuedByName?: string } = {},
+) {
   const period = `${input.month}-01`
-  const resolved = resolvePaymentState(input.amount, input.paidAmount, input.status)
-  const paidAt = resolved.status === 'unpaid' ? null : new Date().toISOString()
+  const todayIso = new Date().toISOString().slice(0, 10)
+
+  // Look up existing payment + student info so we preserve base_amount and issue accurate receipts
+  const [existingRes, studentRes, classMap] = await Promise.all([
+    supabase
+      .from('payments')
+      .select('*')
+      .eq('student_id', input.studentId)
+      .eq('period', period)
+      .maybeSingle(),
+    supabase
+      .from('students')
+      .select('id, full_name, student_code, class_id')
+      .eq('id', input.studentId)
+      .maybeSingle(),
+    listClassSummariesMap(supabase),
+  ])
+
+  let studentRow: { id: string, full_name: string, student_code?: string | null, class_id?: string | null } | null = null
+  if (studentRes.error && isMissingColumnError(studentRes.error)) {
+    const fallbackStu = await supabase
+      .from('students')
+      .select('id, full_name, class_id')
+      .eq('id', input.studentId)
+      .maybeSingle()
+    studentRow = fallbackStu.data ?? null
+  }
+  else {
+    studentRow = studentRes.data ?? null
+  }
+
+  const existing = existingRes.error ? null : (existingRes.data as Record<string, any> | null)
+  const prevPaidAmount = existing && existing.paid_amount !== undefined && existing.paid_amount !== null
+    ? Number(existing.paid_amount) || 0
+    : existing?.status === 'paid'
+      ? Number(existing.amount) || 0
+      : 0
+
+  const effectiveDueDate = input.dueDate !== undefined ? input.dueDate : (existing?.due_date ?? null)
+  const resolved = resolvePaymentState(
+    input.amount,
+    input.paidAmount,
+    input.status,
+    effectiveDueDate ? { dueDate: effectiveDueDate, today: todayIso } : undefined,
+  )
+
+  const baseAmount = input.baseAmount !== undefined
+    ? roundCurrency(input.baseAmount)
+    : existing?.base_amount !== null && existing?.base_amount !== undefined
+      ? roundCurrency(Number(existing.base_amount))
+      : resolved.amount
+
+  const discountAmount = input.discountAmount !== undefined
+    ? roundCurrency(input.discountAmount)
+    : roundCurrency(Number(existing?.discount_amount) || 0)
+
+  const adjustmentAmount = input.adjustmentAmount !== undefined
+    ? roundCurrency(input.adjustmentAmount)
+    : roundCurrency(Number(existing?.adjustment_amount) || 0)
+
+  const paymentMethod: PaymentMethod = input.paymentMethod || (existing?.payment_method as PaymentMethod) || 'cash'
+  const paidAt = resolved.paidAmount > 0 || resolved.status === 'paid'
+    ? (input.paymentDate ? new Date(input.paymentDate).toISOString() : new Date().toISOString())
+    : null
 
   const primaryRes = await supabase
     .from('payments')
@@ -177,54 +436,127 @@ export async function upsertPayment(supabase: SupabaseClient, input: UpsertPayme
       {
         student_id: input.studentId,
         period,
+        base_amount: baseAmount,
+        discount_amount: discountAmount,
+        adjustment_amount: adjustmentAmount,
         amount: resolved.amount,
         paid_amount: resolved.paidAmount,
         currency: input.currency,
         status: resolved.status,
+        due_date: effectiveDueDate,
+        payment_method: paymentMethod,
+        reference_no: input.referenceNo !== undefined ? (input.referenceNo || null) : (existing?.reference_no ?? null),
+        recorded_by: opts.recordedById ?? existing?.recorded_by ?? null,
         paid_at: paidAt,
-        note: input.note || null,
+        note: input.note !== undefined ? (input.note || null) : (existing?.note ?? null),
+        updated_at: new Date().toISOString(),
       },
       { onConflict: 'student_id,period' },
     )
-    .select('id, student_id, period, amount, paid_amount, currency, status, paid_at, note')
+    .select('id, student_id, period, base_amount, discount_amount, adjustment_amount, amount, paid_amount, currency, status, due_date, payment_method, reference_no, paid_at, note')
     .single()
 
+  let savedRow: Record<string, any>
   if (isMissingColumnError(primaryRes.error) || isCheckConstraintError(primaryRes.error)) {
-    if (resolved.status === 'partial') {
-      throw createError({
-        statusCode: 400,
-        message: 'Partial payments require running supabase/migrations/0003_partial_payments.sql in Supabase SQL Editor first.',
-      })
-    }
+    const legacyStatus: 'paid' | 'partial' | 'unpaid'
+      = resolved.status === 'paid' || resolved.status === 'waived'
+        ? 'paid'
+        : resolved.status === 'partial' || (resolved.status === 'overdue' && resolved.paidAmount > 0)
+          ? 'partial'
+          : 'unpaid'
 
-    const fallbackRes = await supabase
+    const partialRes = await supabase
       .from('payments')
       .upsert(
         {
           student_id: input.studentId,
           period,
           amount: resolved.amount,
+          paid_amount: resolved.paidAmount,
           currency: input.currency,
-          status: resolved.status,
+          status: legacyStatus,
           paid_at: paidAt,
           note: input.note || null,
         },
         { onConflict: 'student_id,period' },
       )
-      .select('id, student_id, period, amount, currency, status, paid_at, note')
+      .select('id, student_id, period, amount, paid_amount, currency, status, paid_at, note')
       .single()
 
-    if (fallbackRes.error) {
-      throw createError({ statusCode: 500, message: fallbackRes.error.message })
+    if (!partialRes.error && partialRes.data) {
+      savedRow = partialRes.data
     }
-    return fallbackRes.data
+    else if (isMissingColumnError(partialRes.error) || isCheckConstraintError(partialRes.error)) {
+      if (legacyStatus === 'partial') {
+        throw createError({
+          statusCode: 400,
+          message: 'Partial payments require running supabase/migrations/0003_partial_payments.sql in Supabase SQL Editor first.',
+        })
+      }
+
+      const fallbackRes = await supabase
+        .from('payments')
+        .upsert(
+          {
+            student_id: input.studentId,
+            period,
+            amount: resolved.amount,
+            currency: input.currency,
+            status: legacyStatus,
+            paid_at: paidAt,
+            note: input.note || null,
+          },
+          { onConflict: 'student_id,period' },
+        )
+        .select('id, student_id, period, amount, currency, status, paid_at, note')
+        .single()
+
+      if (fallbackRes.error) {
+        throw createError({ statusCode: 500, message: fallbackRes.error.message })
+      }
+      savedRow = fallbackRes.data
+    }
+    else {
+      throw createError({ statusCode: 500, message: partialRes.error?.message || 'Failed to save payment' })
+    }
+  }
+  else {
+    if (primaryRes.error) {
+      throw createError({ statusCode: 500, message: primaryRes.error.message })
+    }
+    savedRow = primaryRes.data
   }
 
-  if (primaryRes.error) {
-    throw createError({ statusCode: 500, message: primaryRes.error.message })
+  let receipt: ReceiptDTO | null = null
+  const shouldIssueReceipt = resolved.paidAmount > 0 && (!existing || resolved.paidAmount !== prevPaidAmount)
+  if (shouldIssueReceipt && savedRow?.id) {
+    const incrementalPaid = resolved.paidAmount > prevPaidAmount
+      ? roundCurrency(resolved.paidAmount - prevPaidAmount)
+      : resolved.paidAmount
+    const cls: ClassSummaryDTO | null = studentRow?.class_id ? (classMap.get(studentRow.class_id) ?? null) : null
+    const className = cls ? (cls.grade ? `${cls.subject} · ${cls.grade}` : cls.subject) : null
+
+    receipt = await createReceiptForPayment(supabase, {
+      paymentId: savedRow.id,
+      studentId: input.studentId,
+      studentName: studentRow?.full_name || 'Student',
+      studentCode: studentRow?.student_code ?? null,
+      className,
+      period,
+      amountPaid: incrementalPaid,
+      remainingBalance: resolved.remaining,
+      currency: input.currency,
+      paymentMethod,
+      paymentDate: paidAt || new Date().toISOString(),
+      issuedByName: opts.issuedByName || 'Admin',
+      note: input.note ?? null,
+    })
   }
 
-  return primaryRes.data
+  return {
+    ...savedRow,
+    receipt,
+  }
 }
 
 export async function deletePayment(supabase: SupabaseClient, paymentId: string) {

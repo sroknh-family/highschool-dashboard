@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { AnnouncementDTO, ClassDTO, DocumentDTO, ScheduleSlotDTO } from '#shared/types/domain'
+import type { AnnouncementDTO, ClassDTO, DocumentDTO, ReceiptDTO, ScheduleSlotDTO, StudentPortalMeDTO } from '#shared/types/domain'
 import { CLASS_GRADES, CLASS_SUBJECTS, DOCUMENT_CATEGORIES, normalizeClassSubject, WEEKDAYS_SHORT } from '#shared/constants/content'
 
 definePageMeta({
@@ -7,8 +7,22 @@ definePageMeta({
   middleware: 'auth',
 })
 
-const { formatBytes, formatDate, formatTime, formatPrice, formatClassLabel, documentFileIcon, documentCategoryLabel, announcementCategoryLabel } = useFormatters()
+const { t } = useLocale()
+const {
+  formatBytes,
+  formatDate,
+  formatTime,
+  formatMoney,
+  formatClassLabel,
+  formatPaymentMethod,
+  documentFileIcon,
+  documentCategoryLabel,
+  announcementCategoryLabel,
+} = useFormatters()
 
+const { data: portalMe, refresh: refreshPortalMe } = useInstantFetch<StudentPortalMeDTO>('/api/student/me', {
+  key: 'student-me',
+})
 const { data: announcements, pending: loadingAnn, refresh: refreshAnnouncements } = useInstantFetch<AnnouncementDTO[]>('/api/announcements', {
   key: 'student-announcements',
 })
@@ -22,7 +36,8 @@ const { data: classes, refresh: refreshClasses } = useInstantFetch<ClassDTO[]>('
   key: 'student-classes',
 })
 
-useLiveTopics(['announcements', 'documents', 'schedule', 'classes'], () => {
+useLiveTopics(['announcements', 'documents', 'schedule', 'classes', 'settings'], () => {
+  void refreshPortalMe()
   void refreshAnnouncements()
   void refreshDocuments()
   void refreshSchedule()
@@ -32,6 +47,9 @@ useLiveTopics(['announcements', 'documents', 'schedule', 'classes'], () => {
 const latestAnnouncement = computed(() => announcements.value?.[0] ?? null)
 const previousAnnouncements = computed(() => (announcements.value ?? []).slice(1))
 const showAllAnnouncements = ref(false)
+const showKhqrDialog = ref(false)
+const viewingReceiptId = ref<string | null>(null)
+const preloadedReceipt = ref<ReceiptDTO | null>(null)
 
 const docSearch = ref('')
 const docCategory = ref('all')
@@ -85,10 +103,154 @@ const filteredDocuments = computed(() => {
 function toggleClassFilter(classId: string) {
   selectedClass.value = selectedClass.value === classId ? 'all' : classId
 }
+
+function openReceipt(receipt: ReceiptDTO) {
+  preloadedReceipt.value = receipt
+  viewingReceiptId.value = receipt.id
+}
 </script>
 
 <template>
   <div class="flex flex-col gap-6">
+    <!-- My Tuition Status & Receipts + My Attendance -->
+    <MotionReveal v-if="portalMe?.student" as="section" class="grid gap-4 sm:grid-cols-2">
+      <Card class="motion-card">
+        <CardHeader class="space-y-1 pb-2">
+          <div class="flex items-center justify-between gap-2">
+            <CardTitle class="text-base">
+              {{ t('portal.tuitionTitle') }}
+            </CardTitle>
+            <Badge
+              v-if="portalMe.currentPayment"
+              :variant="portalMe.currentPayment.status === 'paid' ? 'default' : portalMe.currentPayment.status === 'waived' ? 'outline' : portalMe.currentPayment.status === 'partial' ? 'secondary' : 'destructive'"
+              class="capitalize"
+            >
+              {{ t(`status.${portalMe.currentPayment.status}` as any) }}
+            </Badge>
+          </div>
+          <CardDescription>
+            {{ portalMe.student.full_name }}
+            <span v-if="portalMe.student.student_code" class="font-mono">
+              · {{ portalMe.student.student_code }}
+            </span>
+          </CardDescription>
+        </CardHeader>
+        <CardContent class="space-y-3 text-sm">
+          <template v-if="portalMe.currentPayment">
+            <div class="flex items-center justify-between tabular-nums">
+              <span class="text-muted-foreground">{{ portalMe.currentMonth }}</span>
+              <span class="font-semibold">
+                {{ formatMoney(portalMe.currentPayment.paidAmount, portalMe.currentPayment.currency) }} / {{ formatMoney(portalMe.currentPayment.amount, portalMe.currentPayment.currency) }}
+              </span>
+            </div>
+            <MotionProgressBar
+              :value="portalMe.currentPayment.paidAmount"
+              :max="portalMe.currentPayment.amount"
+              :tone="portalMe.currentPayment.status === 'paid' || portalMe.currentPayment.status === 'waived' ? 'emerald' : portalMe.currentPayment.status === 'partial' ? 'amber' : 'destructive'"
+            />
+            <div class="flex items-center justify-between text-xs">
+              <span class="text-muted-foreground">{{ t('payments.remaining') }}</span>
+              <span class="font-semibold tabular-nums" :class="portalMe.currentPayment.remaining > 0 ? 'text-destructive' : 'text-emerald-600'">
+                {{ formatMoney(portalMe.currentPayment.remaining, portalMe.currentPayment.currency) }}
+              </span>
+            </div>
+          </template>
+
+          <Button
+            v-if="portalMe.paymentQrUrl"
+            type="button"
+            variant="outline"
+            size="sm"
+            class="pressable w-full"
+            @click="showKhqrDialog = true"
+          >
+            <Icon name="i-lucide-qr-code" class="mr-2 size-4 text-primary" />
+            {{ t('portal.payKhqr') }}
+          </Button>
+        </CardContent>
+      </Card>
+
+      <Card class="motion-card">
+        <CardHeader class="space-y-1 pb-2">
+          <div class="flex items-center justify-between gap-2">
+            <CardTitle class="text-base">
+              {{ t('portal.attendanceTitle') }}
+            </CardTitle>
+            <Badge variant="secondary" class="tabular-nums">
+              {{ portalMe.attendance.summary.rate }}%
+            </Badge>
+          </div>
+          <CardDescription>
+            {{ t('status.present') }}: {{ portalMe.attendance.summary.present }} ·
+            {{ t('status.late') }}: {{ portalMe.attendance.summary.late }} ·
+            {{ t('status.absent') }}: {{ portalMe.attendance.summary.absent }}
+          </CardDescription>
+        </CardHeader>
+        <CardContent class="space-y-3 text-sm">
+          <MotionProgressBar
+            :value="portalMe.attendance.summary.present + portalMe.attendance.summary.late"
+            :max="Math.max(1, portalMe.attendance.summary.total)"
+            tone="emerald"
+          />
+          <div v-if="portalMe.attendance.records.length > 0" class="space-y-1.5">
+            <p class="text-xs font-medium text-muted-foreground">
+              {{ t('portal.recentAttendance') }}
+            </p>
+            <div class="flex flex-wrap gap-1.5">
+              <Badge
+                v-for="rec in portalMe.attendance.records.slice(0, 6)"
+                :key="rec.id"
+                :variant="rec.status === 'present' ? 'default' : rec.status === 'late' ? 'secondary' : 'destructive'"
+                class="text-[11px] tabular-nums"
+              >
+                {{ rec.date }} · {{ t(`status.${rec.status}` as any) }}
+              </Badge>
+            </div>
+          </div>
+          <p v-else class="text-xs text-muted-foreground">
+            {{ t('portal.noAttendance') }}
+          </p>
+        </CardContent>
+      </Card>
+    </MotionReveal>
+
+    <!-- Past Receipts -->
+    <MotionReveal v-if="portalMe?.receipts && portalMe.receipts.length > 0" as="section" class="space-y-2">
+      <h2 class="text-sm font-semibold tracking-wide text-muted-foreground uppercase">
+        {{ t('portal.pastReceipts') }}
+      </h2>
+      <div class="grid gap-2.5 sm:grid-cols-2">
+        <button
+          v-for="rcp in portalMe.receipts.slice(0, 6)"
+          :key="rcp.id"
+          type="button"
+          class="text-left"
+          @click="openReceipt(rcp)"
+        >
+          <Card class="motion-card pressable hover:border-primary/40">
+            <CardContent class="flex items-center justify-between gap-3 p-3.5 text-sm">
+              <div class="min-w-0">
+                <p class="font-mono text-xs font-semibold text-primary">
+                  {{ rcp.receipt_number }}
+                </p>
+                <p class="text-xs text-muted-foreground">
+                  {{ rcp.period.slice(0, 7) }} · {{ formatPaymentMethod(rcp.payment_method) }}
+                </p>
+              </div>
+              <div class="text-right">
+                <p class="font-semibold tabular-nums">
+                  {{ formatMoney(rcp.amount_paid, rcp.currency) }}
+                </p>
+                <p class="text-[11px] text-primary">
+                  {{ t('dashboard.viewReceipt') }}
+                </p>
+              </div>
+            </CardContent>
+          </Card>
+        </button>
+      </div>
+    </MotionReveal>
+
     <section v-if="loadingAnn && !announcements">
       <Skeleton class="h-36 w-full rounded-xl" />
     </section>
@@ -200,11 +362,11 @@ function toggleClassFilter(classId: string) {
         <MotionFilterPills v-model="selectedSubject" :options="subjectOptions" button-class="min-h-9" />
         <Select v-if="availableGrades.length > 0" v-model="selectedGrade">
           <SelectTrigger class="sm:w-40">
-            <SelectValue placeholder="All Grades" />
+            <SelectValue :placeholder="t('common.allGrades')" />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">
-              All Grades
+              {{ t('common.allGrades') }}
             </SelectItem>
             <SelectItem v-for="g in availableGrades" :key="g.value" :value="g.value">
               {{ g.label }}
@@ -236,7 +398,7 @@ function toggleClassFilter(classId: string) {
                   </Badge>
                 </div>
                 <Badge variant="secondary" class="shrink-0 tabular-nums">
-                  {{ formatPrice(cls.price, cls.currency) }}
+                  {{ formatMoney(cls.price, cls.currency) }}
                 </Badge>
               </div>
               <div class="space-y-1 text-xs text-muted-foreground">
@@ -269,7 +431,7 @@ function toggleClassFilter(classId: string) {
 
     <MotionReveal as="section" :delay="130" class="space-y-3">
       <h2 class="text-lg font-semibold tracking-tight">
-        Class Documents
+        {{ t('nav.documents') }}
       </h2>
 
       <div class="space-y-2.5">
@@ -324,7 +486,7 @@ function toggleClassFilter(classId: string) {
                   rel="noopener noreferrer"
                 >
                   <Icon name="i-lucide-eye" class="mr-2 size-4" />
-                  View
+                  {{ t('common.view') }}
                 </a>
               </Button>
               <Button
@@ -333,7 +495,7 @@ function toggleClassFilter(classId: string) {
               >
                 <a :href="`/api/documents/${doc.id}/download?redirect=1`">
                   <Icon name="i-lucide-download" class="mr-2 size-4" />
-                  Download
+                  {{ t('common.download') }}
                 </a>
               </Button>
             </div>
@@ -348,5 +510,39 @@ function toggleClassFilter(classId: string) {
         :description="docSearch || docCategory !== 'all' || selectedClass !== 'all' || selectedSubject !== 'all' || selectedGrade !== 'all' ? 'No documents match your filter.' : 'No class documents have been uploaded yet.'"
       />
     </MotionReveal>
+
+    <!-- KHQR Payment Dialog -->
+    <Dialog v-model:open="showKhqrDialog">
+      <DialogContent class="sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle>{{ t('portal.payKhqr') }}</DialogTitle>
+          <DialogDescription>
+            {{ portalMe?.schoolName }}
+          </DialogDescription>
+        </DialogHeader>
+        <div class="flex flex-col items-center gap-3 py-2">
+          <img
+            v-if="portalMe?.paymentQrUrl"
+            :src="portalMe.paymentQrUrl"
+            alt="KHQR Payment Code"
+            class="max-h-80 w-full rounded-xl border object-contain p-2"
+          >
+          <p v-if="portalMe?.currentPayment && portalMe.currentPayment.remaining > 0" class="text-sm font-semibold tabular-nums">
+            {{ t('payments.remaining') }}: {{ formatMoney(portalMe.currentPayment.remaining, portalMe.currentPayment.currency) }}
+          </p>
+        </div>
+        <DialogFooter>
+          <Button type="button" variant="outline" @click="showKhqrDialog = false">
+            {{ t('common.close') }}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+
+    <PaymentsReceiptModal
+      :receipt-id="viewingReceiptId"
+      :initial-receipt="preloadedReceipt"
+      @close="viewingReceiptId = null; preloadedReceipt = null"
+    />
   </div>
 </template>

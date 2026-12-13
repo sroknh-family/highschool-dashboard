@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ClassDTO } from '#shared/types/domain'
+import type { ClassDTO, StudentDTO } from '#shared/types/domain'
 import { CLASS_GRADES, CLASS_SUBJECTS, normalizeClassSubject } from '#shared/constants/content'
 import { toast } from 'vue-sonner'
 
@@ -7,11 +7,18 @@ definePageMeta({
   middleware: 'auth',
 })
 
+const { t } = useLocale()
 const { data: classes, pending, error, refresh } = useInstantFetch<ClassDTO[]>('/api/classes', {
   key: 'admin-classes',
 })
+const { data: students, refresh: refreshStudents } = useInstantFetch<StudentDTO[]>('/api/students', {
+  key: 'admin-students',
+})
 
-useLiveTopics(['classes', 'documents'], () => refresh())
+useLiveTopics(['classes', 'documents', 'students'], () => {
+  void refresh()
+  void refreshStudents()
+})
 
 const search = ref('')
 const subjectFilter = ref<'all' | 'Chemistry' | 'Mathematic'>('all')
@@ -29,8 +36,15 @@ const statusOptions: ReadonlyArray<{ value: 'all' | 'active' | 'archived', label
 
 const showForm = ref(false)
 const editingClass = ref<ClassDTO | null>(null)
+const managingStudentsClassId = ref<string | null>(null)
 const saving = ref(false)
 const busyId = ref<string | null>(null)
+
+const managingStudentsClass = computed(() => {
+  if (!managingStudentsClassId.value)
+    return null
+  return (classes.value ?? []).find(c => c.id === managingStudentsClassId.value) ?? null
+})
 
 const totalClasses = computed(() => classes.value?.length ?? 0)
 const activeClassesCount = computed(() => (classes.value ?? []).filter(c => c.active).length)
@@ -86,6 +100,15 @@ function syncCachesAfterClassChange() {
   invalidateFetchCache('admin-summary')
   invalidateFetchCache('admin-approvals')
   notifyLiveChange(['classes', 'documents', 'students', 'payments'])
+}
+
+async function handleClassStudentsUpdated() {
+  invalidateFetchCache('admin-students')
+  invalidateFetchCache('admin-classes')
+  invalidateFetchCache('payments-')
+  invalidateFetchCache('admin-summary')
+  notifyLiveChange(['students', 'classes', 'payments'])
+  await Promise.all([refreshStudents(), refresh()])
 }
 
 async function handleSaveClass(payload: {
@@ -182,19 +205,19 @@ async function deleteClassItem(item: ClassDTO) {
 <template>
   <div class="flex flex-col gap-6">
     <MotionPageHeader
-      title="Classes"
-      description="Create classes with subject, teacher, time, and price to organize student documents."
+      :title="t('classes.title')"
+      :description="t('classes.description')"
     >
       <template #actions>
         <Button variant="outline" class="pressable" as-child>
           <NuxtLink to="/admin/documents">
             <Icon name="i-lucide-file-text" class="mr-2 size-4" />
-            Manage Documents
+            {{ t('nav.documents') }}
           </NuxtLink>
         </Button>
         <Button class="pressable" @click="openCreate">
           <Icon name="i-lucide-plus" class="mr-2 size-4" />
-          Create Class
+          {{ t('classes.create') }}
         </Button>
       </template>
     </MotionPageHeader>
@@ -251,11 +274,11 @@ async function deleteClassItem(item: ClassDTO) {
           />
           <Select v-model="gradeFilter">
             <SelectTrigger class="sm:w-40">
-              <SelectValue placeholder="All Grades" />
+              <SelectValue :placeholder="t('common.allGrades')" />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">
-                All Grades
+                {{ t('common.allGrades') }}
               </SelectItem>
               <SelectItem
                 v-for="g in CLASS_GRADES"
@@ -296,6 +319,7 @@ async function deleteClassItem(item: ClassDTO) {
           :item="item"
           :busy="busyId === item.id"
           @edit="openEdit"
+          @manage-students="cls => managingStudentsClassId = cls.id"
           @toggle-active="toggleActive"
           @delete="deleteClassItem"
         />
@@ -322,6 +346,13 @@ async function deleteClassItem(item: ClassDTO) {
       :class-item="editingClass"
       :saving="saving"
       @submit="handleSaveClass"
+    />
+
+    <ClassesClassStudentsDialog
+      :class-item="managingStudentsClass"
+      :students="students ?? []"
+      @close="managingStudentsClassId = null"
+      @updated="handleClassStudentsUpdated"
     />
   </div>
 </template>

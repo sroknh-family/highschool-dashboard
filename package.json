@@ -1,25 +1,18 @@
 {
-  "name": "my-nuxt-shadcn-dashboard",
+  "name": "highschool-dashboard",
   "type": "module",
   "version": "1.0.2",
   "packageManager": "pnpm@10.10.0",
-  "description": "Shadcn Dashboard built with Nuxt",
-  "author": "Dian Pratama <dianpratama2@gmail.com>",
+  "description": "Part-time high school class management SaaS for teachers and students",
   "license": "MIT",
-  "homepage": "https://dashboard.dianprata.com/",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/dianprata/nuxt-shadcn-dashboard.git"
-  },
   "keywords": [
-    "dashboard",
-    "admin-dashboard",
+    "class-manager",
+    "highschool-dashboard",
     "vue",
     "nuxt",
     "shadcn-vue",
-    "shadcn-nuxt",
-    "shadcn-dashboard",
-    "tailwindcss"
+    "tailwindcss",
+    "supabase"
   ],
   "main": "./nuxt.config.ts",
   "files": [

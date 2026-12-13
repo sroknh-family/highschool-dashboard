@@ -2,10 +2,15 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { describe, expect, it, vi } from 'vitest'
 import { createAnnouncement, listAnnouncements } from '../server/services/announcements.service'
 import { listApprovals, updateApproval } from '../server/services/approvals.service'
-import { createClass, listClasses } from '../server/services/classes.service'
+import { getAttendanceByDate, getAttendanceReport, saveAttendance } from '../server/services/attendance.service'
+import { createClass, listClasses, updateClass } from '../server/services/classes.service'
 import { createDocumentDownloadUrl, listDocuments, uploadDocument } from '../server/services/documents.service'
-import { getPaymentsByMonth, upsertPayment } from '../server/services/payments.service'
-import { deleteStudent, getStudentClassIdsForUser, listStudents, updateStudent } from '../server/services/students.service'
+import { generateMonthlyInvoices, getPaymentsByMonth, upsertPayment } from '../server/services/payments.service'
+import { getReceiptById } from '../server/services/receipts.service'
+import { getFinancialReport } from '../server/services/reports.service'
+import { exportFullBackup, getSchoolSettings, updateSchoolSettings } from '../server/services/settings.service'
+import { getStudentPortalMe } from '../server/services/studentPortal.service'
+import { createStudent, deleteStudent, getStudentClassIdsForUser, getStudentDetail, listStudents, updateStudent } from '../server/services/students.service'
 import { getAdminSummary } from '../server/services/summary.service'
 
 vi.mock('h3', () => ({
@@ -16,7 +21,18 @@ vi.mock('h3', () => ({
   },
 }))
 
-type TableName = 'app_users' | 'classes' | 'students' | 'documents' | 'announcements' | 'payments' | 'attendance'
+type TableName
+  = | 'app_users'
+    | 'classes'
+    | 'students'
+    | 'documents'
+    | 'announcements'
+    | 'payments'
+    | 'receipts'
+    | 'class_sessions'
+    | 'attendance'
+    | 'class_schedule'
+    | 'school_settings'
 
 interface MemoryDb {
   app_users: Array<Record<string, any>>
@@ -25,7 +41,11 @@ interface MemoryDb {
   documents: Array<Record<string, any>>
   announcements: Array<Record<string, any>>
   payments: Array<Record<string, any>>
+  receipts: Array<Record<string, any>>
+  class_sessions: Array<Record<string, any>>
   attendance: Array<Record<string, any>>
+  class_schedule: Array<Record<string, any>>
+  school_settings: Array<Record<string, any>>
 }
 
 function createMemorySupabase(seed: Partial<MemoryDb> = {}): SupabaseClient {
@@ -36,7 +56,29 @@ function createMemorySupabase(seed: Partial<MemoryDb> = {}): SupabaseClient {
     documents: seed.documents ? [...seed.documents] : [],
     announcements: seed.announcements ? [...seed.announcements] : [],
     payments: seed.payments ? [...seed.payments] : [],
+    receipts: seed.receipts ? [...seed.receipts] : [],
+    class_sessions: seed.class_sessions ? [...seed.class_sessions] : [],
     attendance: seed.attendance ? [...seed.attendance] : [],
+    class_schedule: seed.class_schedule ? [...seed.class_schedule] : [],
+    school_settings: seed.school_settings
+      ? [...seed.school_settings]
+      : [{
+          id: 'default',
+          school_name: 'Class Manager',
+          teacher_name: null,
+          logo_storage_path: null,
+          logo_url: null,
+          payment_qr_path: null,
+          payment_qr_url: null,
+          default_currency: 'USD',
+          exchange_rate_khr: 4100,
+          default_language: 'en',
+          default_due_day: 5,
+          payment_methods: ['cash', 'bank_transfer', 'khqr'],
+          academic_year: '2026-2027',
+          last_backup_at: null,
+          updated_at: new Date().toISOString(),
+        }],
   }
 
   const pickFields = (row: Record<string, any>, selectExpr?: string) => {
@@ -99,6 +141,21 @@ function createMemorySupabase(seed: Partial<MemoryDb> = {}): SupabaseClient {
       return this
     }
 
+    neq(col: string, val: unknown) {
+      this.filters.push(row => row[col] !== val)
+      return this
+    }
+
+    gte(col: string, val: string | number) {
+      this.filters.push(row => row[col] !== null && row[col] !== undefined && row[col] >= val)
+      return this
+    }
+
+    lte(col: string, val: string | number) {
+      this.filters.push(row => row[col] !== null && row[col] !== undefined && row[col] <= val)
+      return this
+    }
+
     in(col: string, vals: unknown[]) {
       const set = new Set(vals)
       this.filters.push(row => set.has(row[col]))
@@ -155,23 +212,34 @@ function createMemorySupabase(seed: Partial<MemoryDb> = {}): SupabaseClient {
       }
 
       if (this.op === 'upsert') {
-        const item = this.payload as Record<string, any>
-        const existingIdx = this.table === 'payments'
-          ? rows.findIndex(r => r.student_id === item.student_id && r.period === item.period)
-          : -1
-        let saved: Record<string, any>
-        if (existingIdx >= 0) {
-          rows[existingIdx] = { ...rows[existingIdx], ...item, updated_at: now }
-          saved = rows[existingIdx]
+        const items = Array.isArray(this.payload) ? this.payload : [this.payload as Record<string, any>]
+        const savedList: Array<Record<string, any>> = []
+        for (const item of items) {
+          let existingIdx = -1
+          if (this.table === 'payments') {
+            existingIdx = rows.findIndex(r => r.student_id === item.student_id && r.period === item.period)
+          }
+          else if (this.table === 'attendance') {
+            existingIdx = rows.findIndex(r => r.session_id === item.session_id && r.student_id === item.student_id)
+          }
+          else if (this.table === 'school_settings') {
+            existingIdx = rows.findIndex(r => r.id === (item.id ?? 'default'))
+          }
+
+          let saved: Record<string, any>
+          if (existingIdx >= 0) {
+            rows[existingIdx] = { ...rows[existingIdx], ...item, updated_at: now }
+            saved = rows[existingIdx]
+          }
+          else {
+            saved = { id: item.id ?? crypto.randomUUID(), created_at: now, ...item }
+            rows.push(saved)
+          }
+          savedList.push(pickFields(saved, this.selectExpr))
         }
-        else {
-          saved = { id: crypto.randomUUID(), created_at: now, ...item }
-          rows.push(saved)
-        }
-        const picked = pickFields(saved, this.selectExpr)
         return Promise.resolve({
-          data: this.singleMode !== 'none' ? picked : [picked],
-          count: 1,
+          data: this.singleMode !== 'none' ? (savedList[0] ?? null) : savedList,
+          count: savedList.length,
           error: null,
         })
       }
@@ -506,5 +574,208 @@ describe('teacher multi-class part-time workflow (E2E)', () => {
     expect(deleteRes.deletedUserId).toBe(studentUserA)
     const afterDeletePayments = await getPaymentsByMonth(supabase, currentMonth)
     expect(afterDeletePayments.items).toHaveLength(0)
+  })
+
+  it('handles invoice generation, class price isolation, receipts, attendance, reports, student portal, and settings backup', async () => {
+    const teacherId = crypto.randomUUID()
+    const studentUserA = crypto.randomUUID()
+    const studentUserB = crypto.randomUUID()
+    const currentMonth = new Date().toISOString().slice(0, 7)
+    const todayIso = new Date().toISOString().slice(0, 10)
+
+    const supabase = createMemorySupabase({
+      app_users: [
+        {
+          id: teacherId,
+          telegram_id: 1481815475,
+          name: 'Teacher Sros',
+          username: 'srossangha',
+          photo_url: null,
+          role: 'admin',
+          status: 'approved',
+          created_at: '2026-12-01T00:00:00Z',
+        },
+        {
+          id: studentUserA,
+          telegram_id: 8488282271,
+          name: 'Dara',
+          username: 'dara_stu',
+          photo_url: null,
+          role: 'student',
+          status: 'approved',
+          created_at: '2026-12-01T00:00:00Z',
+        },
+        {
+          id: studentUserB,
+          telegram_id: 5506220846,
+          name: 'Nita',
+          username: 'nita_stu',
+          photo_url: null,
+          role: 'student',
+          status: 'approved',
+          created_at: '2026-12-01T00:00:00Z',
+        },
+      ],
+    })
+
+    // Configure school settings
+    const updatedSettings = await updateSchoolSettings(supabase, {
+      school_name: 'Sros Academy',
+      teacher_name: 'Teacher Sros',
+      default_currency: 'USD',
+      exchange_rate_khr: 4100,
+      default_language: 'km',
+      default_due_day: 28,
+      payment_methods: ['cash', 'khqr'],
+      academic_year: '2026-2027',
+    })
+    expect(updatedSettings.school_name).toBe('Sros Academy')
+    expect((await getSchoolSettings(supabase)).default_language).toBe('km')
+
+    const cls = await createClass(supabase, {
+      subject: 'Chemistry',
+      grade: 'Grade 12',
+      teacher_name: 'Teacher Sros',
+      schedule_time: 'Mon, Wed 4:00 PM - 5:30 PM',
+      price: 80,
+      currency: 'USD',
+      description: null,
+      active: true,
+    })
+
+    // Create 3 students: custom override + discount, free waiver, and standard
+    const stuA = await createStudent(supabase, {
+      full_name: 'Dara Chan',
+      class_id: cls.id,
+      custom_fee_override: 60,
+      discount_amount: 10,
+      is_free_tuition: false,
+      enrollment_date: todayIso,
+    })
+    await updateStudent(supabase, stuA.id, { app_user_id: studentUserA })
+
+    const stuB = await createStudent(supabase, {
+      full_name: 'Nita Free',
+      class_id: cls.id,
+      is_free_tuition: true,
+      enrollment_date: todayIso,
+    })
+    await updateStudent(supabase, stuB.id, { app_user_id: studentUserB })
+
+    const stuC = await createStudent(supabase, {
+      full_name: 'Kosal Standard',
+      class_id: cls.id,
+      enrollment_date: todayIso,
+    })
+
+    expect(stuA.student_code).toMatch(/^STU-\d{4}-0001$/)
+    expect(stuB.student_code).toMatch(/^STU-\d{4}-0002$/)
+
+    // Generate monthly invoices (no duplicates on second run)
+    const gen1 = await generateMonthlyInvoices(supabase, currentMonth, { recordedById: teacherId })
+    expect(gen1.createdCount).toBe(3)
+    expect(gen1.skippedCount).toBe(0)
+
+    const gen2 = await generateMonthlyInvoices(supabase, currentMonth, { recordedById: teacherId })
+    expect(gen2.createdCount).toBe(0)
+    expect(gen2.skippedCount).toBe(3)
+
+    const monthPayments = await getPaymentsByMonth(supabase, currentMonth)
+    const itemA = monthPayments.items.find(i => i.studentId === stuA.id)!
+    const itemB = monthPayments.items.find(i => i.studentId === stuB.id)!
+    const itemC = monthPayments.items.find(i => i.studentId === stuC.id)!
+    expect(itemA.amount).toBe(50) // 60 override - 10 discount
+    expect(itemB.status).toBe('waived')
+    expect(itemB.amount).toBe(0)
+    expect(itemC.amount).toBe(80)
+
+    // Changing class price later must NEVER mutate existing snapshotted payments!
+    await updateClass(supabase, cls.id, { price: 120 })
+    const afterPriceChange = await getPaymentsByMonth(supabase, currentMonth)
+    expect(afterPriceChange.items.find(i => i.studentId === stuA.id)?.amount).toBe(50)
+    expect(afterPriceChange.items.find(i => i.studentId === stuC.id)?.amount).toBe(80)
+
+    // Record partial payment for stuA and verify automatic receipt generation + student scoping
+    const paidRes = await upsertPayment(supabase, {
+      studentId: stuA.id,
+      month: currentMonth,
+      baseAmount: 60,
+      discountAmount: 10,
+      adjustmentAmount: 0,
+      amount: 50,
+      paidAmount: 30,
+      currency: 'USD',
+      paymentMethod: 'khqr',
+      referenceNo: 'KHQR-123',
+      note: 'First installment',
+    }, { recordedById: teacherId, issuedByName: 'Teacher Sros' })
+
+    expect(paidRes.receipt).toBeTruthy()
+    expect(paidRes.receipt?.receipt_number).toMatch(/^RCP-\d{6}-0001$/)
+    expect(paidRes.receipt?.amount_paid).toBe(30)
+    expect(paidRes.receipt?.remaining_balance).toBe(20)
+    expect(paidRes.receipt?.school_name_snapshot).toBe('Sros Academy')
+
+    // Student A can view their own receipt; Student B gets 403
+    const ownReceipt = await getReceiptById(supabase, paidRes.receipt!.id, { studentAppUserId: studentUserA })
+    expect(ownReceipt.id).toBe(paidRes.receipt!.id)
+    await expect(
+      getReceiptById(supabase, paidRes.receipt!.id, { studentAppUserId: studentUserB }),
+    ).rejects.toMatchObject({ statusCode: 403 })
+
+    // Attendance save & monthly report
+    const attSaved = await saveAttendance(supabase, {
+      date: todayIso,
+      classId: cls.id,
+      records: [
+        { studentId: stuA.id, status: 'present', note: 'On time' },
+        { studentId: stuB.id, status: 'late', note: '5m late' },
+        { studentId: stuC.id, status: 'absent', note: null },
+      ],
+    }, teacherId)
+    expect(attSaved.summary.present).toBe(1)
+    expect(attSaved.summary.late).toBe(1)
+    expect(attSaved.summary.absent).toBe(1)
+
+    const attDay = await getAttendanceByDate(supabase, todayIso, cls.id)
+    expect(attDay.entries).toHaveLength(3)
+
+    const attReport = await getAttendanceReport(supabase, currentMonth, cls.id)
+    expect(attReport.calendarDays).toHaveLength(1)
+    expect(attReport.students.find(s => s.studentId === stuA.id)?.rate).toBe(100)
+    expect(attReport.students.find(s => s.studentId === stuC.id)?.rate).toBe(0)
+
+    // Student detail includes receipt & attendance
+    const stuADetail = await getStudentDetail(supabase, stuA.id)
+    expect(stuADetail.receipts).toHaveLength(1)
+    expect(stuADetail.attendance.summary.present).toBe(1)
+
+    // Financial report & Admin summary
+    const report = await getFinancialReport(supabase, {
+      from: `${currentMonth}-01`,
+      to: todayIso,
+    })
+    expect(report.dailyRevenue).toBe(30)
+    expect(report.monthlyRevenue).toBe(30)
+    expect(report.totalOutstandingBalance).toBe(100) // 20 (stuA) + 80 (stuC)
+
+    const summary = await getAdminSummary(supabase)
+    expect(summary.totalStudents).toBe(3)
+    expect(summary.recentPayments).toHaveLength(1)
+    expect(summary.revenueByMonth).toHaveLength(6)
+
+    // Student Portal scoped payload
+    const portalA = await getStudentPortalMe(supabase, studentUserA)
+    expect(portalA.student?.id).toBe(stuA.id)
+    expect(portalA.currentPayment?.paidAmount).toBe(30)
+    expect(portalA.currentPayment?.remaining).toBe(20)
+    expect(portalA.receipts).toHaveLength(1)
+    expect(portalA.attendance.summary.present).toBe(1)
+
+    // Backup export
+    const backup = await exportFullBackup(supabase)
+    expect(backup.tables.students).toHaveLength(3)
+    expect(backup.tables.receipts).toHaveLength(1)
+    expect(backup.tables.attendance).toHaveLength(3)
   })
 })

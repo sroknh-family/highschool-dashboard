@@ -4,8 +4,13 @@ import { Toaster } from '@/components/ui/sonner'
 import 'vue-sonner/style.css'
 
 const colorMode = useColorMode()
-const color = computed(() => colorMode.value === 'dark' ? '#09090b' : '#ffffff')
+const color = computed(() => colorMode.value === 'dark' ? '#0f172a' : '#ffffff')
 const { theme } = useAppSettings()
+const { locale } = useLocale()
+const { settings } = useSchoolSettings()
+
+const pageTitle = computed(() => settings.value.school_name || 'Class Manager')
+const description = 'Part-time high school class management portal for teachers and students.'
 
 useHead({
   meta: [
@@ -17,20 +22,17 @@ useHead({
     { rel: 'icon', href: '/favicon.ico' },
   ],
   htmlAttrs: {
-    lang: 'en',
+    lang: computed(() => locale.value),
   },
   bodyAttrs: {
     class: computed(() => `color-${theme.value?.color || 'default'} theme-${theme.value?.type || 'default'}`),
   },
 })
 
-const title = 'Class Manager'
-const description = 'Part-time high school class management portal for teachers and students.'
-
 useSeoMeta({
-  title,
+  title: pageTitle,
   description,
-  ogTitle: title,
+  ogTitle: pageTitle,
   ogDescription: description,
 })
 
@@ -52,8 +54,6 @@ const dir = computed(() => textDirection.value === 'rtl' ? 'rtl' : 'ltr')
         <NuxtLayout>
           <NuxtPage />
         </NuxtLayout>
-
-        <AppSettings />
       </div>
 
       <Toaster :theme="colorMode.preference as any || 'system'" />

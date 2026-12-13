@@ -175,11 +175,42 @@ async function fetchPaymentsRevision(supabase: SupabaseClient): Promise<string> 
   return computeRevisionHash(primary.data ?? [])
 }
 
+async function fetchAttendanceRevision(supabase: SupabaseClient): Promise<string> {
+  const { data, error } = await supabase
+    .from('attendance')
+    .select('id, session_id, student_id, status')
+    .order('id', { ascending: true })
+
+  if (error) {
+    if (isMissingSchemaError(error))
+      return 'unmigrated'
+    throw createError({ statusCode: 500, message: error.message })
+  }
+
+  return computeRevisionHash(data ?? [])
+}
+
+async function fetchSettingsRevision(supabase: SupabaseClient): Promise<string> {
+  const { data, error } = await supabase
+    .from('school_settings')
+    .select('id, school_name, teacher_name, default_currency, exchange_rate_khr, default_language, default_due_day, academic_year, updated_at')
+    .eq('id', 'default')
+    .maybeSingle()
+
+  if (error) {
+    if (isMissingSchemaError(error))
+      return 'unmigrated'
+    throw createError({ statusCode: 500, message: error.message })
+  }
+
+  return computeRevisionHash(data ? [data] : [])
+}
+
 export async function getLivePulse(supabase: SupabaseClient, role: UserRole): Promise<LivePulseDTO> {
   const isAdmin = role === 'admin'
 
   if (isAdmin) {
-    const [announcements, documents, schedule, approvals, students, payments, classes] = await Promise.all([
+    const [announcements, documents, schedule, approvals, students, payments, classes, attendance, settings] = await Promise.all([
       fetchAnnouncementsRevision(supabase, true),
       fetchDocumentsRevision(supabase),
       fetchScheduleRevision(supabase),
@@ -187,6 +218,8 @@ export async function getLivePulse(supabase: SupabaseClient, role: UserRole): Pr
       fetchStudentsRevision(supabase),
       fetchPaymentsRevision(supabase),
       fetchClassesRevision(supabase, true),
+      fetchAttendanceRevision(supabase),
+      fetchSettingsRevision(supabase),
     ])
 
     const revisions: Partial<Record<LiveTopic, string>> = {
@@ -197,6 +230,8 @@ export async function getLivePulse(supabase: SupabaseClient, role: UserRole): Pr
       students,
       payments,
       classes,
+      attendance,
+      settings,
     }
 
     return {
@@ -206,11 +241,12 @@ export async function getLivePulse(supabase: SupabaseClient, role: UserRole): Pr
     }
   }
 
-  const [announcements, documents, schedule, classes] = await Promise.all([
+  const [announcements, documents, schedule, classes, settings] = await Promise.all([
     fetchAnnouncementsRevision(supabase, false),
     fetchDocumentsRevision(supabase),
     fetchScheduleRevision(supabase),
     fetchClassesRevision(supabase, false),
+    fetchSettingsRevision(supabase),
   ])
 
   const revisions: Partial<Record<LiveTopic, string>> = {
@@ -218,6 +254,7 @@ export async function getLivePulse(supabase: SupabaseClient, role: UserRole): Pr
     documents,
     schedule,
     classes,
+    settings,
   }
 
   return {

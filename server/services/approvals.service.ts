@@ -1,10 +1,44 @@
 import type { PatchApprovalInput } from '#shared/schemas/approvals'
 import type { ApprovalsResponseDTO, StudentLinkOptionDTO } from '#shared/types/domain'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { formatStudentCode } from '#shared/utils/tuition'
 import { createError } from 'h3'
 import { isMissingClassesSchemaError, listClassSummariesMap } from './classes.service'
 
 const CLASS_MIGRATION_HINT = 'Assigning a class requires running supabase/migrations/0004_classes.sql in Supabase SQL Editor first.'
+
+function isMissingStudentCodeColumn(err: { code?: string, message?: string } | null): boolean {
+  if (!err)
+    return false
+  return err.code === '42703'
+    || err.code === 'PGRST204'
+    || /student_code|does not exist|schema cache/i.test(err.message || '')
+}
+
+async function generateStudentCode(supabase: SupabaseClient): Promise<string | null> {
+  const year = new Date().getUTCFullYear()
+  const prefix = `STU-${year}-`
+  const { data, error } = await supabase
+    .from('students')
+    .select('student_code')
+
+  if (error) {
+    if (isMissingStudentCodeColumn(error))
+      return null
+    return null
+  }
+
+  let maxSeq = 0
+  for (const row of data ?? []) {
+    const code = String((row as { student_code?: string | null }).student_code || '')
+    if (!code.startsWith(prefix))
+      continue
+    const num = Number(code.slice(prefix.length))
+    if (Number.isInteger(num) && num > maxSeq)
+      maxSeq = num
+  }
+  return formatStudentCode(year, maxSeq + 1)
+}
 
 export async function listApprovals(
   supabase: SupabaseClient,
@@ -156,19 +190,42 @@ export async function updateApproval(
   let createdStudent: Record<string, unknown> | null = null
 
   if (input.createStudent !== undefined) {
+    const studentCode = await generateStudentCode(supabase)
+    const insertPayload: Record<string, unknown> = {
+      full_name: input.createStudent.full_name,
+      contact: input.createStudent.contact || null,
+      active: true,
+      app_user_id: targetUserId,
+      class_id: input.createStudent.class_id ?? null,
+    }
+    if (studentCode) {
+      insertPayload.student_code = studentCode
+    }
+
     const { data: insertedStudent, error: insertError } = await supabase
       .from('students')
-      .insert({
-        full_name: input.createStudent.full_name,
-        contact: input.createStudent.contact || null,
-        active: true,
-        app_user_id: targetUserId,
-        class_id: input.createStudent.class_id ?? null,
-      })
+      .insert(insertPayload)
       .select('id, full_name, contact, active, app_user_id, class_id')
       .single()
 
-    if (isMissingClassesSchemaError(insertError)) {
+    if (insertError && isMissingStudentCodeColumn(insertError) && !isMissingClassesSchemaError(insertError)) {
+      const retryNoCode = await supabase
+        .from('students')
+        .insert({
+          full_name: input.createStudent.full_name,
+          contact: input.createStudent.contact || null,
+          active: true,
+          app_user_id: targetUserId,
+          class_id: input.createStudent.class_id ?? null,
+        })
+        .select('id, full_name, contact, active, app_user_id, class_id')
+        .single()
+
+      if (retryNoCode.error)
+        throw createError({ statusCode: 500, message: retryNoCode.error.message })
+      createdStudent = retryNoCode.data
+    }
+    else if (isMissingClassesSchemaError(insertError)) {
       if (input.createStudent.class_id)
         throw createError({ statusCode: 400, message: CLASS_MIGRATION_HINT })
 

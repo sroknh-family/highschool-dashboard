@@ -17,7 +17,7 @@ describe('realtime websocket utilities', () => {
   })
 
   it('filters live topics based on role and approval status', () => {
-    const allTopics = ['approvals', 'students', 'payments', 'classes', 'documents', 'announcements', 'schedule', 'classes'] as const
+    const allTopics = ['approvals', 'students', 'payments', 'classes', 'documents', 'announcements', 'schedule', 'attendance', 'settings', 'classes'] as const
 
     expect(filterTopicsForUser([...allTopics], 'admin', 'approved')).toEqual([
       'approvals',
@@ -27,6 +27,8 @@ describe('realtime websocket utilities', () => {
       'documents',
       'announcements',
       'schedule',
+      'attendance',
+      'settings',
     ])
 
     expect(filterTopicsForUser([...allTopics], 'student', 'approved')).toEqual([
@@ -34,6 +36,7 @@ describe('realtime websocket utilities', () => {
       'documents',
       'announcements',
       'schedule',
+      'settings',
     ])
 
     expect(filterTopicsForUser([...allTopics], 'student', 'pending')).toEqual([])

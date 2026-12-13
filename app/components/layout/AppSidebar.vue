@@ -11,6 +11,7 @@ function resolveNavItemComponent(item: NavLink | NavGroup | NavSectionTitle): an
 
 // Real user from session via useAuth()
 const { user, logout } = useAuth()
+const { t } = useLocale()
 const displayUser = computed(() => ({
   name: user.value?.name || 'Teacher',
   email: user.value?.username ? `@${user.value.username}` : '',
@@ -28,8 +29,8 @@ const { sidebar } = useAppSettings()
     </SidebarHeader>
     <SidebarContent>
       <SidebarGroup v-for="(nav, indexGroup) in navMenu" :key="indexGroup">
-        <SidebarGroupLabel v-if="nav.heading">
-          {{ nav.heading }}
+        <SidebarGroupLabel v-if="nav.headingKey || nav.heading">
+          {{ nav.headingKey ? t(nav.headingKey) : nav.heading }}
         </SidebarGroupLabel>
         <component :is="resolveNavItemComponent(item)" v-for="(item, index) in nav.items" :key="index" :item="item" />
       </SidebarGroup>

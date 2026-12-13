@@ -9,6 +9,7 @@ const STUDENT_SAFE_TOPICS: ReadonlySet<LiveTopic> = new Set([
   'documents',
   'schedule',
   'classes',
+  'settings',
 ])
 
 export interface RealtimeBroadcastPayload {

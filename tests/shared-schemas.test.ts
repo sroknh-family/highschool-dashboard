@@ -1,9 +1,12 @@
 import { createAnnouncementSchema, updateAnnouncementSchema } from '#shared/schemas/announcements'
 import { patchApprovalSchema } from '#shared/schemas/approvals'
+import { saveAttendanceSchema } from '#shared/schemas/attendance'
 import { createClassSchema, updateClassSchema } from '#shared/schemas/classes'
 import { updateDocumentSchema } from '#shared/schemas/documents'
-import { resolvePaymentState, upsertPaymentSchema } from '#shared/schemas/payments'
+import { generateInvoicesSchema, resolvePaymentState, upsertPaymentSchema } from '#shared/schemas/payments'
+import { reportQuerySchema } from '#shared/schemas/reports'
 import { createScheduleSchema } from '#shared/schemas/schedule'
+import { updateSchoolSettingsSchema } from '#shared/schemas/settings'
 import { createStudentSchema, updateStudentSchema } from '#shared/schemas/students'
 import { describe, expect, it } from 'vitest'
 
@@ -196,5 +199,88 @@ describe('shared Zod validation schemas', () => {
         class_id: 'bad-id',
       },
     }).success).toBe(false)
+  })
+
+  it('validates upgraded student, payment waiver/overdue, attendance, settings, and report schemas', () => {
+    expect(createStudentSchema.safeParse({
+      full_name: 'Sokha Dara',
+      student_code: 'STU-2026-0001',
+      gender: 'female',
+      parent_phone: '012345678',
+      address: 'Phnom Penh',
+      enrollment_date: '2026-12-01',
+      study_time: '4:00 PM - 5:00 PM',
+      custom_fee_override: 45,
+      discount_amount: 5,
+      is_free_tuition: false,
+      class_id: VALID_UUID,
+    }).success).toBe(true)
+
+    expect(createStudentSchema.safeParse({
+      full_name: 'Bad Date',
+      enrollment_date: '2026/12/01',
+    }).success).toBe(false)
+
+    expect(generateInvoicesSchema.safeParse({ month: '2026-12' }).success).toBe(true)
+    expect(generateInvoicesSchema.safeParse({ month: '2026-130' }).success).toBe(false)
+
+    expect(upsertPaymentSchema.safeParse({
+      studentId: VALID_UUID,
+      month: '2026-12',
+      amount: 80,
+      paidAmount: 40,
+      paymentMethod: 'khqr',
+      referenceNo: 'TXN-9988',
+      status: 'partial',
+    }).success).toBe(true)
+
+    expect(resolvePaymentState(80, 0, 'waived')).toEqual({
+      amount: 0,
+      paidAmount: 0,
+      remaining: 0,
+      status: 'waived',
+    })
+
+    expect(resolvePaymentState(80, 20, 'partial', {
+      dueDate: '2026-12-05',
+      today: '2026-12-10',
+    })).toEqual({
+      amount: 80,
+      paidAmount: 20,
+      remaining: 60,
+      status: 'overdue',
+    })
+
+    expect(saveAttendanceSchema.safeParse({
+      date: '2026-12-13',
+      classId: VALID_UUID,
+      records: [
+        { studentId: VALID_UUID, status: 'present', note: 'On time' },
+      ],
+    }).success).toBe(true)
+
+    expect(saveAttendanceSchema.safeParse({
+      date: '2026-12-13',
+      records: [],
+    }).success).toBe(false)
+
+    expect(updateSchoolSettingsSchema.safeParse({
+      school_name: 'Newton Academy',
+      default_currency: 'KHR',
+      exchange_rate_khr: 4100,
+      default_language: 'km',
+      default_due_day: 10,
+      payment_methods: ['cash', 'khqr'],
+    }).success).toBe(true)
+
+    expect(updateSchoolSettingsSchema.safeParse({
+      default_due_day: 31,
+    }).success).toBe(false)
+
+    expect(reportQuerySchema.safeParse({
+      from: '2026-01-01',
+      to: '2026-12-31',
+      classId: VALID_UUID,
+    }).success).toBe(true)
   })
 })

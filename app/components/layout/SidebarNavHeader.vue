@@ -1,4 +1,6 @@
 <script setup lang="ts">
+const { settings } = useSchoolSettings()
+const { t } = useLocale()
 </script>
 
 <template>
@@ -6,12 +8,18 @@
     <SidebarMenuItem>
       <SidebarMenuButton size="lg" as-child>
         <NuxtLink to="/admin">
-          <div class="aspect-square size-8 flex items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
-            <Icon name="i-lucide-graduation-cap" class="size-4" />
+          <div class="aspect-square size-8 flex items-center justify-center overflow-hidden rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
+            <img
+              v-if="settings.logo_url"
+              :src="settings.logo_url"
+              alt="Logo"
+              class="size-full object-cover"
+            >
+            <Icon v-else name="i-lucide-graduation-cap" class="size-4" />
           </div>
           <div class="grid flex-1 text-left text-sm leading-tight">
-            <span class="truncate font-semibold">Class Manager</span>
-            <span class="truncate text-xs text-muted-foreground">Part-Time Class</span>
+            <span class="truncate font-semibold">{{ settings.school_name || 'Class Manager' }}</span>
+            <span class="truncate text-xs text-muted-foreground">{{ settings.academic_year || t('brand.subtitle') }}</span>
           </div>
         </NuxtLink>
       </SidebarMenuButton>

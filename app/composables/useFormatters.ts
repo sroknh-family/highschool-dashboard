@@ -1,7 +1,10 @@
-import type { AnnouncementCategory, DocumentCategory } from '#shared/types/domain'
+import type { AnnouncementCategory, DocumentCategory, PaymentMethod } from '#shared/types/domain'
 import { ANNOUNCEMENT_CATEGORIES, DOCUMENT_CATEGORIES } from '#shared/constants/content'
 
 export function useFormatters() {
+  const { displayCurrency, t } = useLocale()
+  const { exchangeRateKhr } = useSchoolSettings()
+
   function formatBytes(bytes: number | null | undefined): string {
     if (!bytes)
       return '—'
@@ -33,8 +36,8 @@ export function useFormatters() {
     })
   }
 
-  function formatTime(t: string): string {
-    return t.slice(0, 5)
+  function formatTime(tStr: string): string {
+    return tStr.slice(0, 5)
   }
 
   function documentFileIcon(mimeType: string | null | undefined, title = ''): string {
@@ -61,10 +64,45 @@ export function useFormatters() {
 
   function formatPrice(price: number | null | undefined, currency = 'USD'): string {
     const safe = Number.isFinite(Number(price)) ? Number(price) : 0
+    const cur = (currency || 'USD').toUpperCase()
+    if (cur === 'KHR') {
+      const rounded = Math.round(safe / 100) * 100
+      return `${new Intl.NumberFormat('en-US').format(rounded)} ៛`
+    }
     const formatted = Number.isInteger(safe) ? String(safe) : safe.toFixed(2)
-    if (!currency || currency.toUpperCase() === 'USD')
+    if (cur === 'USD')
       return `$${formatted}`
-    return `${formatted} ${currency}`
+    return `${formatted} ${cur}`
+  }
+
+  /**
+   * Formats an amount using the user's active display currency (USD or KHR),
+   * converting across USD <-> KHR using the configured school exchange rate.
+   */
+  function formatMoney(amount: number | null | undefined, sourceCurrency = 'USD'): string {
+    const safe = Number.isFinite(Number(amount)) ? Number(amount) : 0
+    const src = (sourceCurrency || 'USD').toUpperCase()
+    const target = displayCurrency.value
+    const rate = exchangeRateKhr.value
+
+    if (src === target)
+      return formatPrice(safe, target)
+
+    if (src === 'USD' && target === 'KHR')
+      return formatPrice(safe * rate, 'KHR')
+
+    if (src === 'KHR' && target === 'USD')
+      return formatPrice(safe / rate, 'USD')
+
+    return formatPrice(safe, src)
+  }
+
+  function formatPaymentMethod(method: PaymentMethod | string | null | undefined): string {
+    if (method === 'bank_transfer')
+      return t('method.bank_transfer')
+    if (method === 'khqr')
+      return t('method.khqr')
+    return t('method.cash')
   }
 
   function formatClassLabel(cls: { subject: string, grade?: string | null } | null | undefined): string {
@@ -79,6 +117,8 @@ export function useFormatters() {
     formatDateTime,
     formatTime,
     formatPrice,
+    formatMoney,
+    formatPaymentMethod,
     formatClassLabel,
     documentFileIcon,
     documentCategoryLabel,

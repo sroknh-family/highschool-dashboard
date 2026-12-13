@@ -1,11 +1,105 @@
 import type { CreateStudentInput, UpdateStudentInput } from '#shared/schemas/students'
-import type { PaymentStatus, StudentDetailDTO, StudentDTO } from '#shared/types/domain'
+import type {
+  AttendanceStatus,
+  ClassSummaryDTO,
+  PaymentMethod,
+  PaymentStatus,
+  StudentAttendanceRecordDTO,
+  StudentDetailDTO,
+  StudentDTO,
+  StudentGender,
+} from '#shared/types/domain'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { calculateAttendanceStats, calculateEffectiveTuition, formatStudentCode, roundCurrency } from '#shared/utils/tuition'
 import { createError } from 'h3'
 import { deleteAppUser } from './approvals.service'
 import { isMissingClassesSchemaError, listClassSummariesMap } from './classes.service'
+import { listLatestReceiptsByPaymentIds, listReceiptsByStudent } from './receipts.service'
 
 const CLASS_MIGRATION_HINT = 'Assigning a class requires running supabase/migrations/0004_classes.sql in Supabase SQL Editor first.'
+
+const FULL_STUDENT_SELECT = 'id, student_code, full_name, gender, contact, parent_phone, address, enrollment_date, study_time, custom_fee_override, discount_amount, is_free_tuition, notes, active, app_user_id, class_id, created_at'
+const CLASS_STUDENT_SELECT = 'id, full_name, contact, active, app_user_id, class_id, created_at'
+const LEGACY_STUDENT_SELECT = 'id, full_name, contact, active, app_user_id, created_at'
+
+function isMissingSchemaError(err: { code?: string, message?: string } | null): boolean {
+  if (!err)
+    return false
+  return err.code === '42703'
+    || err.code === 'PGRST204'
+    || err.code === '42P01'
+    || err.code === 'PGRST205'
+    || /does not exist|schema cache|could not find the table/i.test(err.message || '')
+}
+
+function normalizeStudentRow(
+  row: Record<string, any>,
+  classMap: Map<string, ClassSummaryDTO>,
+): StudentDTO {
+  const linked = Array.isArray(row.app_users) ? row.app_users[0] : row.app_users
+  const classId = (row.class_id as string | null | undefined) ?? null
+  const classInfo = classId ? (classMap.get(classId) ?? null) : null
+  const customOverride = row.custom_fee_override !== null && row.custom_fee_override !== undefined
+    ? Number(row.custom_fee_override)
+    : null
+  const discountAmount = Math.max(0, Number(row.discount_amount) || 0)
+  const isFreeTuition = Boolean(row.is_free_tuition)
+
+  const tuition = calculateEffectiveTuition({
+    classPrice: classInfo?.price ?? 0,
+    customFeeOverride: Number.isFinite(customOverride as number) ? customOverride : null,
+    discountAmount,
+    isFreeTuition,
+  })
+
+  return {
+    id: row.id,
+    student_code: row.student_code ?? null,
+    full_name: row.full_name,
+    gender: (row.gender as StudentGender | null | undefined) ?? null,
+    contact: row.contact ?? null,
+    parent_phone: row.parent_phone ?? null,
+    address: row.address ?? null,
+    enrollment_date: row.enrollment_date ?? (row.created_at ? String(row.created_at).slice(0, 10) : null),
+    study_time: row.study_time ?? null,
+    custom_fee_override: customOverride !== null && Number.isFinite(customOverride) ? roundCurrency(customOverride) : null,
+    discount_amount: roundCurrency(discountAmount),
+    is_free_tuition: isFreeTuition,
+    notes: row.notes ?? null,
+    effectiveMonthlyFee: tuition.netAmount,
+    active: Boolean(row.active),
+    app_user_id: row.app_user_id ?? null,
+    class_id: classId,
+    classInfo,
+    created_at: row.created_at,
+    linkedUser: linked ?? null,
+  }
+}
+
+export async function generateNextStudentCode(supabase: SupabaseClient, year = new Date().getUTCFullYear()): Promise<string | null> {
+  const prefix = `STU-${year}-`
+  const { data, error } = await supabase
+    .from('students')
+    .select('student_code')
+
+  if (error) {
+    if (isMissingSchemaError(error))
+      return null
+    throw createError({ statusCode: 500, message: error.message })
+  }
+
+  let maxSeq = 0
+  for (const row of data ?? []) {
+    const code = String((row as { student_code?: string | null }).student_code || '')
+    if (!code.startsWith(prefix))
+      continue
+    const num = Number(code.slice(prefix.length))
+    if (Number.isInteger(num) && num > maxSeq) {
+      maxSeq = num
+    }
+  }
+  return formatStudentCode(year, maxSeq + 1)
+}
 
 /**
  * Resolve active assigned class IDs for an authenticated Telegram account (`app_users.id`).
@@ -38,36 +132,46 @@ export async function getStudentClassIdsForUser(
   return [...ids]
 }
 
-function isMissingColumnError(err: { code?: string, message?: string } | null): boolean {
-  if (!err)
-    return false
-  return err.code === '42703'
-    || err.code === 'PGRST204'
-    || /does not exist|schema cache/i.test(err.message || '')
-}
-
-export async function listStudents(supabase: SupabaseClient, search?: string): Promise<StudentDTO[]> {
+export async function listStudents(
+  supabase: SupabaseClient,
+  search?: string,
+  filters: { classId?: string, status?: string } = {},
+): Promise<StudentDTO[]> {
   const [classMap, primaryRes] = await Promise.all([
     listClassSummariesMap(supabase),
     supabase
       .from('students')
-      .select('id, full_name, contact, active, app_user_id, class_id, created_at, app_users(id, name, username, status)')
+      .select(`${FULL_STUDENT_SELECT}, app_users(id, name, username, status)`)
       .order('active', { ascending: false })
       .order('full_name', { ascending: true }),
   ])
 
   let rawRows: Array<Record<string, any>>
-  if (isMissingClassesSchemaError(primaryRes.error)) {
-    const fallbackRes = await supabase
+  if (isMissingSchemaError(primaryRes.error)) {
+    const withClassRes = await supabase
       .from('students')
-      .select('id, full_name, contact, active, app_user_id, created_at, app_users(id, name, username, status)')
+      .select(`${CLASS_STUDENT_SELECT}, app_users(id, name, username, status)`)
       .order('active', { ascending: false })
       .order('full_name', { ascending: true })
 
-    if (fallbackRes.error) {
-      throw createError({ statusCode: 500, message: fallbackRes.error.message })
+    if (!withClassRes.error) {
+      rawRows = withClassRes.data ?? []
     }
-    rawRows = fallbackRes.data ?? []
+    else if (isMissingClassesSchemaError(withClassRes.error)) {
+      const fallbackRes = await supabase
+        .from('students')
+        .select(`${LEGACY_STUDENT_SELECT}, app_users(id, name, username, status)`)
+        .order('active', { ascending: false })
+        .order('full_name', { ascending: true })
+
+      if (fallbackRes.error) {
+        throw createError({ statusCode: 500, message: fallbackRes.error.message })
+      }
+      rawRows = fallbackRes.data ?? []
+    }
+    else {
+      throw createError({ statusCode: 500, message: withClassRes.error.message })
+    }
   }
   else {
     if (primaryRes.error) {
@@ -76,21 +180,21 @@ export async function listStudents(supabase: SupabaseClient, search?: string): P
     rawRows = primaryRes.data ?? []
   }
 
-  const students: StudentDTO[] = rawRows.map((row) => {
-    const linked = Array.isArray(row.app_users) ? row.app_users[0] : row.app_users
-    const classId = (row.class_id as string | null | undefined) ?? null
-    return {
-      id: row.id,
-      full_name: row.full_name,
-      contact: row.contact,
-      active: row.active,
-      app_user_id: row.app_user_id,
-      class_id: classId,
-      classInfo: classId ? (classMap.get(classId) ?? null) : null,
-      created_at: row.created_at,
-      linkedUser: linked ?? null,
-    }
-  })
+  let students = rawRows.map(row => normalizeStudentRow(row, classMap))
+
+  if (filters.status === 'active') {
+    students = students.filter(s => s.active)
+  }
+  else if (filters.status === 'inactive') {
+    students = students.filter(s => !s.active)
+  }
+
+  if (filters.classId === 'none' || filters.classId === 'unassigned') {
+    students = students.filter(s => !s.class_id)
+  }
+  else if (filters.classId && filters.classId !== 'all') {
+    students = students.filter(s => s.class_id === filters.classId)
+  }
 
   const q = String(search || '').trim().toLowerCase()
   if (!q)
@@ -98,47 +202,85 @@ export async function listStudents(supabase: SupabaseClient, search?: string): P
 
   return students.filter((s) => {
     const nameMatch = s.full_name.toLowerCase().includes(q)
+    const codeMatch = (s.student_code || '').toLowerCase().includes(q)
     const contactMatch = (s.contact || '').toLowerCase().includes(q)
+    const parentPhoneMatch = (s.parent_phone || '').toLowerCase().includes(q)
     const tgMatch = (s.linkedUser?.username || '').toLowerCase().includes(q)
     const classMatch = (s.classInfo?.subject || '').toLowerCase().includes(q)
-    return nameMatch || contactMatch || tgMatch || classMatch
+    const gradeMatch = (s.classInfo?.grade || '').toLowerCase().includes(q)
+    return nameMatch || codeMatch || contactMatch || parentPhoneMatch || tgMatch || classMatch || gradeMatch
   })
 }
 
 export async function createStudent(supabase: SupabaseClient, input: CreateStudentInput) {
+  const enrollmentDate = input.enrollment_date || new Date().toISOString().slice(0, 10)
+  const enrollmentYear = Number(enrollmentDate.slice(0, 4)) || new Date().getUTCFullYear()
+  const generatedCode = input.student_code?.trim() || (await generateNextStudentCode(supabase, enrollmentYear))
+
+  const fullPayload: Record<string, unknown> = {
+    full_name: input.full_name,
+    contact: input.contact || null,
+    active: true,
+    class_id: input.class_id ?? null,
+    student_code: generatedCode,
+    gender: input.gender ?? null,
+    parent_phone: input.parent_phone || null,
+    address: input.address || null,
+    enrollment_date: enrollmentDate,
+    study_time: input.study_time || null,
+    custom_fee_override: input.custom_fee_override ?? null,
+    discount_amount: input.discount_amount ?? 0,
+    is_free_tuition: input.is_free_tuition ?? false,
+    notes: input.notes || null,
+  }
+
   const { data, error } = await supabase
     .from('students')
-    .insert({
-      full_name: input.full_name,
-      contact: input.contact || null,
-      active: true,
-      class_id: input.class_id ?? null,
-    })
-    .select('id, full_name, contact, active, app_user_id, class_id, created_at')
+    .insert(fullPayload)
+    .select(FULL_STUDENT_SELECT)
     .single()
 
-  if (isMissingClassesSchemaError(error)) {
-    if (input.class_id) {
-      throw createError({ statusCode: 400, message: CLASS_MIGRATION_HINT })
-    }
-
-    const fallbackRes = await supabase
+  if (isMissingSchemaError(error)) {
+    const classRes = await supabase
       .from('students')
       .insert({
         full_name: input.full_name,
         contact: input.contact || null,
         active: true,
+        class_id: input.class_id ?? null,
       })
-      .select('id, full_name, contact, active, app_user_id, created_at')
+      .select(CLASS_STUDENT_SELECT)
       .single()
 
-    if (fallbackRes.error) {
-      throw createError({ statusCode: 500, message: fallbackRes.error.message })
+    if (!classRes.error) {
+      return classRes.data
     }
-    return {
-      ...fallbackRes.data,
-      class_id: null,
+
+    if (isMissingClassesSchemaError(classRes.error)) {
+      if (input.class_id) {
+        throw createError({ statusCode: 400, message: CLASS_MIGRATION_HINT })
+      }
+
+      const fallbackRes = await supabase
+        .from('students')
+        .insert({
+          full_name: input.full_name,
+          contact: input.contact || null,
+          active: true,
+        })
+        .select(LEGACY_STUDENT_SELECT)
+        .single()
+
+      if (fallbackRes.error) {
+        throw createError({ statusCode: 500, message: fallbackRes.error.message })
+      }
+      return {
+        ...fallbackRes.data,
+        class_id: null,
+      }
     }
+
+    throw createError({ statusCode: 500, message: classRes.error.message })
   }
 
   if (error) {
@@ -148,32 +290,128 @@ export async function createStudent(supabase: SupabaseClient, input: CreateStude
   return data
 }
 
+async function listStudentAttendanceRecords(
+  supabase: SupabaseClient,
+  studentId: string,
+  classMap: Map<string, ClassSummaryDTO>,
+): Promise<StudentAttendanceRecordDTO[]> {
+  const primary = await supabase
+    .from('attendance')
+    .select('id, session_id, status, class_id, attendance_date, note')
+    .eq('student_id', studentId)
+
+  let rows: Array<Record<string, any>>
+  if (isMissingSchemaError(primary.error)) {
+    const fallback = await supabase
+      .from('attendance')
+      .select('id, session_id, status')
+      .eq('student_id', studentId)
+
+    if (fallback.error) {
+      if (isMissingSchemaError(fallback.error))
+        return []
+      throw createError({ statusCode: 500, message: fallback.error.message })
+    }
+    rows = fallback.data ?? []
+  }
+  else {
+    if (primary.error)
+      throw createError({ statusCode: 500, message: primary.error.message })
+    rows = primary.data ?? []
+  }
+
+  if (rows.length === 0)
+    return []
+
+  const sessionIds = [...new Set(rows.map(r => r.session_id).filter(Boolean))]
+  const sessionMap = new Map<string, { session_date: string, class_id: string | null }>()
+  if (sessionIds.length > 0) {
+    const sessionPrimary = await supabase
+      .from('class_sessions')
+      .select('id, session_date, class_id')
+      .in('id', sessionIds)
+
+    let sessionRows: Array<Record<string, any>> = []
+    if (isMissingSchemaError(sessionPrimary.error)) {
+      const sessionFallback = await supabase
+        .from('class_sessions')
+        .select('id, session_date')
+        .in('id', sessionIds)
+      if (!sessionFallback.error)
+        sessionRows = sessionFallback.data ?? []
+    }
+    else if (!sessionPrimary.error) {
+      sessionRows = sessionPrimary.data ?? []
+    }
+
+    for (const s of sessionRows) {
+      sessionMap.set(s.id, {
+        session_date: s.session_date,
+        class_id: s.class_id ?? null,
+      })
+    }
+  }
+
+  return rows
+    .map((r) => {
+      const session = sessionMap.get(r.session_id)
+      const date = String(r.attendance_date || session?.session_date || '')
+      const cid = (r.class_id ?? session?.class_id ?? null) as string | null
+      const cls = cid ? classMap.get(cid) : null
+      return {
+        id: r.id,
+        date,
+        status: (r.status || 'present') as AttendanceStatus,
+        note: r.note ?? null,
+        class_id: cid,
+        className: cls ? (cls.grade ? `${cls.subject} · ${cls.grade}` : cls.subject) : null,
+      }
+    })
+    .filter(r => Boolean(r.date))
+    .sort((a, b) => b.date.localeCompare(a.date))
+}
+
 export async function getStudentDetail(supabase: SupabaseClient, studentId: string): Promise<StudentDetailDTO> {
-  const [classMap, primaryStudentRes, primaryPayRes] = await Promise.all([
+  const [classMap, primaryStudentRes, primaryPayRes, receipts] = await Promise.all([
     listClassSummariesMap(supabase),
     supabase
       .from('students')
-      .select('id, full_name, contact, active, app_user_id, class_id, created_at, app_users(id, name, username, status)')
+      .select(`${FULL_STUDENT_SELECT}, app_users(id, name, username, status)`)
       .eq('id', studentId)
       .maybeSingle(),
     supabase
       .from('payments')
-      .select('id, period, amount, paid_amount, currency, status, paid_at, note')
+      .select('id, period, base_amount, discount_amount, adjustment_amount, amount, paid_amount, currency, status, due_date, payment_method, reference_no, paid_at, note')
       .eq('student_id', studentId)
       .order('period', { ascending: false }),
+    listReceiptsByStudent(supabase, studentId),
   ])
 
   let studentRow: Record<string, any> | null
-  if (isMissingClassesSchemaError(primaryStudentRes.error)) {
-    const fallbackStudentRes = await supabase
+  if (isMissingSchemaError(primaryStudentRes.error)) {
+    const withClassRes = await supabase
       .from('students')
-      .select('id, full_name, contact, active, app_user_id, created_at, app_users(id, name, username, status)')
+      .select(`${CLASS_STUDENT_SELECT}, app_users(id, name, username, status)`)
       .eq('id', studentId)
       .maybeSingle()
 
-    if (fallbackStudentRes.error)
-      throw createError({ statusCode: 500, message: fallbackStudentRes.error.message })
-    studentRow = fallbackStudentRes.data
+    if (!withClassRes.error) {
+      studentRow = withClassRes.data
+    }
+    else if (isMissingClassesSchemaError(withClassRes.error)) {
+      const fallbackStudentRes = await supabase
+        .from('students')
+        .select(`${LEGACY_STUDENT_SELECT}, app_users(id, name, username, status)`)
+        .eq('id', studentId)
+        .maybeSingle()
+
+      if (fallbackStudentRes.error)
+        throw createError({ statusCode: 500, message: fallbackStudentRes.error.message })
+      studentRow = fallbackStudentRes.data
+    }
+    else {
+      throw createError({ statusCode: 500, message: withClassRes.error.message })
+    }
   }
   else {
     if (primaryStudentRes.error)
@@ -184,28 +422,32 @@ export async function getStudentDetail(supabase: SupabaseClient, studentId: stri
   if (!studentRow)
     throw createError({ statusCode: 404, message: 'Student not found' })
 
-  let rawPayments: Array<{
-    id: string
-    period: string
-    amount: number
-    paid_amount?: number | null
-    currency: string
-    status: string
-    paid_at: string | null
-    note: string | null
-  }>
-
-  if (isMissingColumnError(primaryPayRes.error)) {
-    const fallbackPay = await supabase
+  let rawPayments: Array<Record<string, any>>
+  if (isMissingSchemaError(primaryPayRes.error)) {
+    const withPartialRes = await supabase
       .from('payments')
-      .select('id, period, amount, currency, status, paid_at, note')
+      .select('id, period, amount, paid_amount, currency, status, paid_at, note')
       .eq('student_id', studentId)
       .order('period', { ascending: false })
 
-    if (fallbackPay.error)
-      throw createError({ statusCode: 500, message: fallbackPay.error.message })
+    if (!withPartialRes.error) {
+      rawPayments = withPartialRes.data ?? []
+    }
+    else if (isMissingSchemaError(withPartialRes.error)) {
+      const fallbackPay = await supabase
+        .from('payments')
+        .select('id, period, amount, currency, status, paid_at, note')
+        .eq('student_id', studentId)
+        .order('period', { ascending: false })
 
-    rawPayments = fallbackPay.data ?? []
+      if (fallbackPay.error)
+        throw createError({ statusCode: 500, message: fallbackPay.error.message })
+
+      rawPayments = fallbackPay.data ?? []
+    }
+    else {
+      throw createError({ statusCode: 500, message: withPartialRes.error.message })
+    }
   }
   else {
     if (primaryPayRes.error)
@@ -213,51 +455,79 @@ export async function getStudentDetail(supabase: SupabaseClient, studentId: stri
     rawPayments = primaryPayRes.data ?? []
   }
 
-  const linked = Array.isArray(studentRow.app_users)
-    ? studentRow.app_users[0]
-    : studentRow.app_users
-  const classId = (studentRow.class_id as string | null | undefined) ?? null
+  const paymentIds = rawPayments.map(p => p.id).filter(Boolean)
+  const [receiptsMap, attendanceRecords] = await Promise.all([
+    listLatestReceiptsByPaymentIds(supabase, paymentIds),
+    listStudentAttendanceRecords(supabase, studentId, classMap),
+  ])
 
   return {
-    student: {
-      id: studentRow.id,
-      full_name: studentRow.full_name,
-      contact: studentRow.contact,
-      active: studentRow.active,
-      app_user_id: studentRow.app_user_id,
-      class_id: classId,
-      classInfo: classId ? (classMap.get(classId) ?? null) : null,
-      created_at: studentRow.created_at,
-      linkedUser: linked ?? null,
-    },
+    student: normalizeStudentRow(studentRow, classMap),
     payments: rawPayments.map((p) => {
       const amount = Number(p.amount) || 0
+      const baseAmount = p.base_amount !== null && p.base_amount !== undefined ? (Number(p.base_amount) || 0) : amount
+      const discountAmount = Number(p.discount_amount) || 0
+      const adjustmentAmount = Number(p.adjustment_amount) || 0
       const paidAmount
         = p.paid_amount !== undefined && p.paid_amount !== null
           ? Number(p.paid_amount) || 0
           : p.status === 'paid'
             ? amount
             : 0
+      const latestReceipt = receiptsMap.get(p.id)
       return {
         id: p.id,
         period: p.period,
-        amount,
-        paid_amount: paidAmount,
-        currency: p.currency,
+        base_amount: roundCurrency(baseAmount),
+        discount_amount: roundCurrency(discountAmount),
+        adjustment_amount: roundCurrency(adjustmentAmount),
+        amount: roundCurrency(amount),
+        paid_amount: roundCurrency(paidAmount),
+        currency: p.currency || 'USD',
         status: (p.status || 'unpaid') as PaymentStatus,
-        paid_at: p.paid_at,
-        note: p.note,
+        due_date: p.due_date ?? null,
+        payment_method: (p.payment_method || 'cash') as PaymentMethod,
+        reference_no: p.reference_no ?? null,
+        paid_at: p.paid_at ?? null,
+        note: p.note ?? null,
+        receiptId: latestReceipt?.id ?? null,
+        receiptNumber: latestReceipt?.receipt_number ?? null,
       }
     }),
+    receipts,
+    attendance: {
+      summary: calculateAttendanceStats(attendanceRecords),
+      records: attendanceRecords,
+    },
   }
 }
 
 export async function updateStudent(supabase: SupabaseClient, studentId: string, input: UpdateStudentInput) {
   const updateFields: Record<string, unknown> = {}
+  if (input.student_code !== undefined)
+    updateFields.student_code = input.student_code || null
   if (input.full_name !== undefined)
     updateFields.full_name = input.full_name
+  if (input.gender !== undefined)
+    updateFields.gender = input.gender
   if (input.contact !== undefined)
     updateFields.contact = input.contact || null
+  if (input.parent_phone !== undefined)
+    updateFields.parent_phone = input.parent_phone || null
+  if (input.address !== undefined)
+    updateFields.address = input.address || null
+  if (input.enrollment_date !== undefined)
+    updateFields.enrollment_date = input.enrollment_date || null
+  if (input.study_time !== undefined)
+    updateFields.study_time = input.study_time || null
+  if (input.custom_fee_override !== undefined)
+    updateFields.custom_fee_override = input.custom_fee_override
+  if (input.discount_amount !== undefined)
+    updateFields.discount_amount = input.discount_amount
+  if (input.is_free_tuition !== undefined)
+    updateFields.is_free_tuition = input.is_free_tuition
+  if (input.notes !== undefined)
+    updateFields.notes = input.notes || null
   if (input.active !== undefined)
     updateFields.active = input.active
   if (input.app_user_id !== undefined)
@@ -273,39 +543,70 @@ export async function updateStudent(supabase: SupabaseClient, studentId: string,
     .from('students')
     .update(updateFields)
     .eq('id', studentId)
-    .select('id, full_name, contact, active, app_user_id, class_id, created_at')
+    .select(FULL_STUDENT_SELECT)
     .maybeSingle()
 
-  if (isMissingClassesSchemaError(error)) {
-    if (input.class_id !== undefined && input.class_id !== null) {
-      throw createError({ statusCode: 400, message: CLASS_MIGRATION_HINT })
-    }
+  if (isMissingSchemaError(error)) {
+    const classFields: Record<string, unknown> = {}
+    if (input.full_name !== undefined)
+      classFields.full_name = input.full_name
+    if (input.contact !== undefined)
+      classFields.contact = input.contact || null
+    if (input.active !== undefined)
+      classFields.active = input.active
+    if (input.app_user_id !== undefined)
+      classFields.app_user_id = input.app_user_id
+    if (input.class_id !== undefined)
+      classFields.class_id = input.class_id
 
-    const fallbackFields = { ...updateFields }
-    delete fallbackFields.class_id
-
-    if (Object.keys(fallbackFields).length > 0) {
-      const fallbackRes = await supabase
+    if (Object.keys(classFields).length > 0) {
+      const classRes = await supabase
         .from('students')
-        .update(fallbackFields)
+        .update(classFields)
         .eq('id', studentId)
-        .select('id, full_name, contact, active, app_user_id, created_at')
+        .select(CLASS_STUDENT_SELECT)
         .maybeSingle()
 
-      if (fallbackRes.error)
-        throw createError({ statusCode: 500, message: fallbackRes.error.message })
-      if (!fallbackRes.data)
-        throw createError({ statusCode: 404, message: 'Student not found' })
+      if (!classRes.error) {
+        if (!classRes.data)
+          throw createError({ statusCode: 404, message: 'Student not found' })
+        return classRes.data
+      }
 
-      return {
-        ...fallbackRes.data,
-        class_id: null,
+      if (isMissingClassesSchemaError(classRes.error)) {
+        if (input.class_id !== undefined && input.class_id !== null) {
+          throw createError({ statusCode: 400, message: CLASS_MIGRATION_HINT })
+        }
+        const legacyFields = { ...classFields }
+        delete legacyFields.class_id
+
+        if (Object.keys(legacyFields).length > 0) {
+          const fallbackRes = await supabase
+            .from('students')
+            .update(legacyFields)
+            .eq('id', studentId)
+            .select(LEGACY_STUDENT_SELECT)
+            .maybeSingle()
+
+          if (fallbackRes.error)
+            throw createError({ statusCode: 500, message: fallbackRes.error.message })
+          if (!fallbackRes.data)
+            throw createError({ statusCode: 404, message: 'Student not found' })
+
+          return {
+            ...fallbackRes.data,
+            class_id: null,
+          }
+        }
+      }
+      else {
+        throw createError({ statusCode: 500, message: classRes.error.message })
       }
     }
 
     const existingRes = await supabase
       .from('students')
-      .select('id, full_name, contact, active, app_user_id, created_at')
+      .select(LEGACY_STUDENT_SELECT)
       .eq('id', studentId)
       .maybeSingle()
 

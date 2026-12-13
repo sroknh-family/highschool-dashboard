@@ -1,54 +1,235 @@
-import type { AdminSummaryDTO } from '#shared/types/domain'
+import type {
+  AdminSummaryDTO,
+  MonthlyRevenuePointDTO,
+  PaymentMethod,
+  PaymentStatus,
+  RecentPaymentActivityDTO,
+} from '#shared/types/domain'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { getLastNMonths, roundCurrency } from '#shared/utils/tuition'
+import { listClassSummariesMap } from './classes.service'
 import { getPaymentsByMonth } from './payments.service'
+import { listLatestReceiptsByPaymentIds } from './receipts.service'
+
+function isMissingSchemaError(err: { code?: string, message?: string } | null): boolean {
+  if (!err)
+    return false
+  return err.code === '42703'
+    || err.code === 'PGRST204'
+    || err.code === '42P01'
+    || err.code === 'PGRST205'
+    || /does not exist|schema cache|could not find the table/i.test(err.message || '')
+}
+
+function formatMonthShort(month: string): string {
+  const [y, m] = month.split('-')
+  const date = new Date(Date.UTC(Number(y), Number(m) - 1, 1))
+  return date.toLocaleDateString('en-US', { month: 'short', year: '2-digit', timeZone: 'UTC' })
+}
 
 export async function getAdminSummary(supabase: SupabaseClient): Promise<AdminSummaryDTO> {
   const currentMonth = new Date().toISOString().slice(0, 7)
+  const monthStartIso = `${currentMonth}-01T00:00:00.000Z`
+  const last6Months = getLastNMonths(currentMonth, 6)
+  const last6Periods = last6Months.map(m => `${m}-01`)
 
-  const [monthPayments, pendingRes, announcementRes] = await Promise.all([
+  const [monthPayments, pendingRes, announcementRes, allStudentsRes, classMap, historyPayRes, recentPayRes] = await Promise.all([
     getPaymentsByMonth(supabase, currentMonth),
     supabase.from('app_users').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
     supabase
       .from('announcements')
-      .select('id, title, body, pinned, created_at')
+      .select('id, title, body, category, pinned, created_at')
       .eq('published', true)
       .order('pinned', { ascending: false })
       .order('created_at', { ascending: false })
       .limit(1)
       .maybeSingle(),
+    supabase
+      .from('students')
+      .select('id, full_name, student_code, class_id, enrollment_date, created_at'),
+    listClassSummariesMap(supabase),
+    supabase
+      .from('payments')
+      .select('period, amount, paid_amount, status')
+      .in('period', last6Periods),
+    supabase
+      .from('payments')
+      .select('id, student_id, period, amount, paid_amount, currency, status, payment_method, paid_at')
+      .in('status', ['paid', 'partial', 'overdue'])
+      .order('paid_at', { ascending: false })
+      .limit(10),
   ])
 
+  let studentRows: Array<Record<string, any>> = []
+  if (allStudentsRes.error && isMissingSchemaError(allStudentsRes.error)) {
+    const fbStu = await supabase.from('students').select('id, full_name, class_id, created_at')
+    studentRows = fbStu.data ?? []
+  }
+  else {
+    studentRows = allStudentsRes.data ?? []
+  }
+
+  const totalStudents = studentRows.length
+  let newRegistrationsThisMonth = 0
+  const studentMap = new Map<string, { full_name: string, student_code: string | null, class_id: string | null }>()
+  for (const s of studentRows) {
+    studentMap.set(s.id, {
+      full_name: s.full_name,
+      student_code: s.student_code ?? null,
+      class_id: s.class_id ?? null,
+    })
+    const regDate = String(s.enrollment_date || s.created_at || '')
+    if (regDate.startsWith(currentMonth) || (s.created_at && String(s.created_at) >= monthStartIso)) {
+      newRegistrationsThisMonth++
+    }
+  }
+
+  let historyRows: Array<Record<string, any>> = []
+  if (historyPayRes.error && isMissingSchemaError(historyPayRes.error)) {
+    const fbHist = await supabase
+      .from('payments')
+      .select('period, amount, status')
+      .in('period', last6Periods)
+    historyRows = fbHist.data ?? []
+  }
+  else {
+    historyRows = historyPayRes.data ?? []
+  }
+
+  const monthBuckets = new Map<string, { expected: number, collected: number }>()
+  for (const m of last6Months) {
+    monthBuckets.set(m, { expected: 0, collected: 0 })
+  }
+  for (const row of historyRows) {
+    const m = String(row.period || '').slice(0, 7)
+    const bucket = monthBuckets.get(m)
+    if (!bucket)
+      continue
+    const amount = Number(row.amount) || 0
+    const paid = row.paid_amount !== undefined && row.paid_amount !== null
+      ? Number(row.paid_amount) || 0
+      : row.status === 'paid'
+        ? amount
+        : 0
+    bucket.expected += amount
+    bucket.collected += paid
+  }
+
+  const revenueByMonth: MonthlyRevenuePointDTO[] = last6Months.map((m) => {
+    if (m === currentMonth) {
+      return {
+        month: m,
+        label: formatMonthShort(m),
+        expected: monthPayments.monthlyTotalExpected,
+        collected: monthPayments.monthlyTotalPaid,
+      }
+    }
+    const bucket = monthBuckets.get(m) ?? { expected: 0, collected: 0 }
+    return {
+      month: m,
+      label: formatMonthShort(m),
+      expected: roundCurrency(bucket.expected),
+      collected: roundCurrency(bucket.collected),
+    }
+  })
+
+  let recentRows: Array<Record<string, any>> = []
+  if (recentPayRes.error && isMissingSchemaError(recentPayRes.error)) {
+    const fbRecent = await supabase
+      .from('payments')
+      .select('id, student_id, period, amount, currency, status, paid_at')
+      .in('status', ['paid', 'partial'])
+      .order('paid_at', { ascending: false })
+      .limit(10)
+    recentRows = fbRecent.data ?? []
+  }
+  else {
+    recentRows = recentPayRes.data ?? []
+  }
+
+  const validRecentRows = recentRows.filter(r => r.paid_at && (Number(r.paid_amount ?? (r.status === 'paid' ? r.amount : 0)) > 0))
+  const recentIds = validRecentRows.map(r => r.id).filter(Boolean) as string[]
+  const receiptsMap = await listLatestReceiptsByPaymentIds(supabase, recentIds)
+
+  const recentPayments: RecentPaymentActivityDTO[] = validRecentRows.slice(0, 8).map((r) => {
+    const stu = studentMap.get(r.student_id)
+    const cls = stu?.class_id ? classMap.get(stu.class_id) : null
+    const totalFee = Number(r.amount) || 0
+    const paidAmount = r.paid_amount !== undefined && r.paid_amount !== null
+      ? Number(r.paid_amount) || 0
+      : r.status === 'paid'
+        ? totalFee
+        : 0
+    const receipt = receiptsMap.get(r.id)
+    return {
+      paymentId: r.id,
+      studentId: r.student_id,
+      studentCode: stu?.student_code ?? null,
+      fullName: stu?.full_name || 'Student',
+      className: cls ? (cls.grade ? `${cls.subject} · ${cls.grade}` : cls.subject) : null,
+      period: String(r.period || '').slice(0, 7),
+      amountPaid: roundCurrency(paidAmount),
+      totalFee: roundCurrency(totalFee),
+      currency: r.currency || 'USD',
+      status: (r.status || 'paid') as PaymentStatus,
+      paymentMethod: (r.payment_method || 'cash') as PaymentMethod,
+      paidAt: r.paid_at,
+      receiptId: receipt?.id ?? null,
+      receiptNumber: receipt?.receipt_number ?? null,
+    }
+  })
+
+  const statusPriority: Record<string, number> = { overdue: 0, unpaid: 1, partial: 2 }
   const unpaidAlerts = monthPayments.items
-    .filter(item => (item.status === 'unpaid' || item.status === 'partial') && item.remaining > 0)
+    .filter(item => (item.status === 'unpaid' || item.status === 'partial' || item.status === 'overdue') && item.remaining > 0)
     .sort((a, b) => {
-      if (a.status !== b.status)
-        return a.status === 'unpaid' ? -1 : 1
+      const diff = (statusPriority[a.status] ?? 9) - (statusPriority[b.status] ?? 9)
+      if (diff !== 0)
+        return diff
       return b.remaining - a.remaining
     })
     .map(item => ({
+      paymentId: item.paymentId,
       studentId: item.studentId,
+      studentCode: item.studentCode,
       fullName: item.fullName,
       contact: item.contact,
+      classId: item.classId,
       classInfo: item.classInfo,
+      hasLinkedUser: item.hasLinkedUser,
       currency: item.currency,
+      baseAmount: item.baseAmount,
+      discountAmount: item.discountAmount,
+      adjustmentAmount: item.adjustmentAmount,
       amount: item.amount,
       paidAmount: item.paidAmount,
       remaining: item.remaining,
       status: item.status,
+      dueDate: item.dueDate,
+      isOverdue: item.isOverdue,
+      paymentMethod: item.paymentMethod,
+      referenceNo: item.referenceNo,
+      note: item.note,
     }))
 
   return {
     currentMonth,
+    totalStudents,
     totalActiveStudents: monthPayments.items.length,
+    newRegistrationsThisMonth,
     monthlyTotalExpected: monthPayments.monthlyTotalExpected,
     monthlyTotalPaid: monthPayments.monthlyTotalPaid,
     monthlyTotalRemaining: monthPayments.monthlyTotalRemaining,
     paidCount: monthPayments.paidCount,
     partialCount: monthPayments.partialCount,
     unpaidCount: monthPayments.unpaidCount,
+    overdueCount: monthPayments.overdueCount,
+    waivedCount: monthPayments.waivedCount,
     alertCount: unpaidAlerts.length,
     unpaidAlerts,
     pendingApprovals: pendingRes.count ?? 0,
+    revenueByMonth,
+    recentPayments,
     latestAnnouncement: announcementRes.data ?? null,
   }
 }

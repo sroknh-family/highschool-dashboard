@@ -52,6 +52,24 @@ function getPrefetchTargets(path: string): Array<{ key: string, url: string }> {
         { key: 'admin-approvals', url: '/api/approvals' },
         { key: 'admin-classes', url: '/api/classes' },
       ]
+    case '/admin/attendance': {
+      const today = new Date().toISOString().slice(0, 10)
+      return [
+        { key: `attendance-${today}-all`, url: `/api/attendance?date=${today}` },
+        { key: 'admin-classes', url: '/api/classes' },
+      ]
+    }
+    case '/admin/reports': {
+      const month = new Date().toISOString().slice(0, 7)
+      const from = `${month.slice(0, 4)}-01-01`
+      const to = new Date().toISOString().slice(0, 10)
+      return [
+        { key: `admin-reports-${from}-${to}-all-all`, url: `/api/admin/reports?from=${from}&to=${to}` },
+        { key: 'admin-classes', url: '/api/classes' },
+      ]
+    }
+    case '/admin/settings':
+      return [{ key: 'school-settings-api', url: '/api/settings' }]
     default:
       return []
   }

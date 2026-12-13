@@ -12,55 +12,78 @@ definePageMeta({
 })
 
 const route = useRoute()
+const { locale, toggleLocale } = useLocale()
+const { settings, loadPublicBranding } = useSchoolSettings()
+
+onMounted(() => {
+  void loadPublicBranding()
+})
+
 const errorMsg = computed(() => {
   if (route.query.error === 'cancelled')
-    return 'Login was cancelled. Please try again.'
+    return locale.value === 'km' ? 'ការចូលត្រូវបានបោះបង់។ សូមព្យាយាមម្តងទៀត។' : 'Login was cancelled. Please try again.'
   if (route.query.error === 'expired')
-    return 'Your login session expired. Please tap Log in with Telegram again.'
+    return locale.value === 'km' ? 'សម័យចូលបានផុតកំណត់។ សូមចុចចូលតាម Telegram ម្តងទៀត។' : 'Your login session expired. Please tap Log in with Telegram again.'
   if (route.query.error === 'failed')
-    return 'Telegram sign-in could not be completed. Please try again.'
+    return locale.value === 'km' ? 'មិនអាចបញ្ចប់ការចូលតាម Telegram បានទេ។ សូមព្យាយាមម្តងទៀត។' : 'Telegram sign-in could not be completed. Please try again.'
   return null
 })
 </script>
 
 <template>
-  <div class="flex min-h-svh items-center justify-center bg-muted/30 p-4">
+  <div class="relative flex min-h-svh items-center justify-center bg-muted/30 p-4">
+    <div class="absolute top-4 right-4">
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        class="pressable h-8 px-2.5 text-xs"
+        @click="toggleLocale"
+      >
+        <Icon name="i-lucide-languages" class="mr-1.5 size-3.5 text-primary" />
+        {{ locale === 'en' ? 'EN / ខ្មែរ' : 'ខ្មែរ / EN' }}
+      </Button>
+    </div>
+
     <MotionReveal class="w-full max-w-sm">
       <Card class="motion-card">
         <CardHeader class="space-y-2 text-center">
-          <MotionStateIllustration name="telegram" size="lg" class="mx-auto" />
+          <img
+            v-if="settings.logo_url"
+            :src="settings.logo_url"
+            alt="School logo"
+            class="mx-auto size-16 rounded-2xl border object-cover shadow-xs"
+          >
+          <MotionStateIllustration v-else name="telegram" size="lg" class="mx-auto" />
           <CardTitle class="text-2xl">
-            Class Manager
+            {{ settings.school_name || 'Class Manager' }}
           </CardTitle>
           <CardDescription>
-            Sign in with your Telegram account to access your class.
+            {{ locale === 'km' ? 'ចូលប្រើដោយគណនី Telegram របស់អ្នកដើម្បីចូលទៅកាន់ថ្នាក់រៀន។' : 'Sign in with your Telegram account to access your class.' }}
           </CardDescription>
         </CardHeader>
         <CardContent class="space-y-3">
           <Transition name="fade-swap">
             <Alert v-if="errorMsg" variant="destructive" class="text-sm">
               <Icon name="i-lucide-alert-circle" class="size-4" />
-              <AlertTitle>Sign in cancelled</AlertTitle>
+              <AlertTitle>{{ locale === 'km' ? 'ការចូលមិនបានសម្រេច' : 'Sign in cancelled' }}</AlertTitle>
               <AlertDescription>{{ errorMsg }}</AlertDescription>
             </Alert>
           </Transition>
 
           <!--
-            This is a plain anchor tag pointing to our server-side redirect.
-            We deliberately do NOT use navigateTo() so the full browser navigation
-            happens, which is required for Telegram to redirect back to our
-            callback URL with the authorization code.
+            Plain anchor tag pointing to our server-side Telegram OIDC redirect.
           -->
           <a href="/api/auth/telegram/start" class="block">
             <Button class="pressable h-11 w-full gap-2 text-base">
               <Icon name="i-lucide-send" class="size-4" />
-              Log in with Telegram
+              {{ locale === 'km' ? 'ចូលប្រើតាម Telegram' : 'Log in with Telegram' }}
             </Button>
           </a>
         </CardContent>
         <CardFooter class="justify-center">
           <p class="text-center text-xs text-muted-foreground">
-            Only accounts approved by the teacher can access the portal.
+            {{ locale === 'km' ? 'មានតែគណនីដែលអនុម័តដោយគ្រូប៉ុណ្ណោះដែលអាចចូលប្រើបាន។' : 'Only accounts approved by the teacher can access the portal.' }}
           </p>
         </CardFooter>
       </Card>

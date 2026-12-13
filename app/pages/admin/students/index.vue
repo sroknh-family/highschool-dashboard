@@ -1,13 +1,24 @@
 <script setup lang="ts">
 import type { ClassDTO, StudentDTO } from '#shared/types/domain'
+import type { StudentFormSubmitPayload } from '~/components/students/StudentFormDialog.vue'
 import { toast } from 'vue-sonner'
 
 definePageMeta({
   middleware: 'auth',
 })
 
-const { formatPrice, formatClassLabel } = useFormatters()
+const { t } = useLocale()
+const { formatMoney, formatClassLabel } = useFormatters()
+
 const search = ref('')
+const classFilter = ref<string>('all')
+const statusFilter = ref<'all' | 'active' | 'inactive'>('all')
+const statusOptions = computed(() => [
+  { value: 'all', label: t('common.all') },
+  { value: 'active', label: t('common.active') },
+  { value: 'inactive', label: t('common.inactive') },
+])
+
 const showAddDialog = ref(false)
 const editingStudent = ref<StudentDTO | null>(null)
 const saving = ref(false)
@@ -31,35 +42,59 @@ useLiveTopics(['students', 'approvals', 'classes'], () => {
 const filteredStudents = computed(() => {
   const list = students.value ?? []
   const q = search.value.trim().toLowerCase()
-  if (!q)
-    return list
-  return list.filter(s =>
-    s.full_name.toLowerCase().includes(q)
-    || (s.contact || '').toLowerCase().includes(q)
-    || (s.linkedUser?.username || '').toLowerCase().includes(q)
-    || (s.classInfo?.subject || '').toLowerCase().includes(q)
-    || (s.classInfo?.grade || '').toLowerCase().includes(q),
-  )
+  return list.filter((s) => {
+    if (statusFilter.value === 'active' && !s.active)
+      return false
+    if (statusFilter.value === 'inactive' && s.active)
+      return false
+    if (classFilter.value === 'none' && s.class_id !== null)
+      return false
+    if (classFilter.value !== 'all' && classFilter.value !== 'none' && s.class_id !== classFilter.value)
+      return false
+    if (!q)
+      return true
+    return s.full_name.toLowerCase().includes(q)
+      || (s.student_code || '').toLowerCase().includes(q)
+      || (s.contact || '').toLowerCase().includes(q)
+      || (s.parent_phone || '').toLowerCase().includes(q)
+      || (s.linkedUser?.username || '').toLowerCase().includes(q)
+      || (s.classInfo?.subject || '').toLowerCase().includes(q)
+      || (s.classInfo?.grade || '').toLowerCase().includes(q)
+  })
 })
 
-async function addStudent(payload: { fullName: string, contact: string | null, classId: string | null }) {
+function buildStudentBody(payload: StudentFormSubmitPayload) {
+  return {
+    student_code: payload.studentCode,
+    full_name: payload.fullName,
+    gender: payload.gender,
+    contact: payload.contact,
+    parent_phone: payload.parentPhone,
+    address: payload.address,
+    enrollment_date: payload.enrollmentDate,
+    study_time: payload.studyTime,
+    class_id: payload.classId,
+    custom_fee_override: payload.customFeeOverride,
+    discount_amount: payload.discountAmount,
+    is_free_tuition: payload.isFreeTuition,
+    notes: payload.notes,
+  }
+}
+
+async function addStudent(payload: StudentFormSubmitPayload) {
   markLocalMutation()
   saving.value = true
   try {
     await $fetch('/api/students', {
       method: 'POST',
-      body: {
-        full_name: payload.fullName,
-        contact: payload.contact,
-        class_id: payload.classId,
-      },
+      body: buildStudentBody(payload),
     })
     showAddDialog.value = false
     invalidateFetchCache('admin-students')
     invalidateFetchCache('admin-summary')
     invalidateFetchCache('payments-')
     invalidateFetchCache('admin-approvals')
-    notifyLiveChange(['students', 'payments'])
+    notifyLiveChange(['students', 'payments', 'classes'])
     toast.success('Student added')
     await refresh()
   }
@@ -75,7 +110,7 @@ function openEdit(student: StudentDTO) {
   editingStudent.value = student
 }
 
-async function saveEdit(payload: { fullName: string, contact: string | null, classId: string | null }) {
+async function saveEdit(payload: StudentFormSubmitPayload) {
   if (!editingStudent.value)
     return
   markLocalMutation()
@@ -83,18 +118,14 @@ async function saveEdit(payload: { fullName: string, contact: string | null, cla
   try {
     await $fetch(`/api/students/${editingStudent.value.id}`, {
       method: 'PATCH',
-      body: {
-        full_name: payload.fullName,
-        contact: payload.contact,
-        class_id: payload.classId,
-      },
+      body: buildStudentBody(payload),
     })
     invalidateFetchCache('admin-students')
     invalidateFetchCache(`student-${editingStudent.value.id}`)
     invalidateFetchCache('admin-summary')
     invalidateFetchCache('payments-')
     invalidateFetchCache('admin-approvals')
-    notifyLiveChange(['students', 'payments'])
+    notifyLiveChange(['students', 'payments', 'classes'])
     editingStudent.value = null
     toast.success('Student updated')
     await refresh()
@@ -125,7 +156,7 @@ async function toggleActive(student: StudentDTO) {
     invalidateFetchCache(`student-${student.id}`)
     invalidateFetchCache('admin-summary')
     invalidateFetchCache('payments-')
-    notifyLiveChange(['students'])
+    notifyLiveChange(['students', 'classes'])
     toast.success(nextActive ? 'Student activated' : 'Student deactivated')
   }
   catch (err: any) {
@@ -160,7 +191,7 @@ async function confirmDeleteStudent() {
     invalidateFetchCache('admin-summary')
     invalidateFetchCache('payments-')
     invalidateFetchCache('admin-approvals')
-    notifyLiveChange(['students', 'approvals', 'payments'])
+    notifyLiveChange(['students', 'approvals', 'payments', 'classes'])
     toast.success(`Deleted ${student.full_name}`)
   }
   catch (err: any) {
@@ -177,23 +208,42 @@ async function confirmDeleteStudent() {
 <template>
   <div class="flex flex-col gap-6">
     <MotionPageHeader
-      title="Students"
-      description="Manage your class roster, minimal contact info, and active status."
+      :title="t('students.title')"
+      :description="t('students.description')"
     >
       <template #actions>
         <Button class="pressable" @click="showAddDialog = true">
           <Icon name="i-lucide-plus" class="mr-2 size-4" />
-          Add Student
+          {{ t('students.add') }}
         </Button>
       </template>
     </MotionPageHeader>
 
-    <MotionReveal :delay="60" class="flex items-center gap-3">
-      <Input
-        v-model="search"
-        placeholder="Search students by name, contact, or @username..."
-        class="max-w-sm"
-      />
+    <MotionReveal :delay="60" class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <Input
+          v-model="search"
+          :placeholder="t('students.searchPlaceholder')"
+          class="sm:w-72"
+        />
+        <Select v-if="(classes?.length ?? 0) > 0" v-model="classFilter">
+          <SelectTrigger class="sm:w-48">
+            <SelectValue :placeholder="t('common.allClasses')" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">
+              {{ t('common.allClasses') }}
+            </SelectItem>
+            <SelectItem v-for="cls in classes" :key="cls.id" :value="cls.id">
+              {{ formatClassLabel(cls) }}
+            </SelectItem>
+            <SelectItem value="none">
+              {{ t('common.noClass') }}
+            </SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+      <MotionFilterPills v-model="statusFilter" :options="statusOptions" />
     </MotionReveal>
 
     <Alert v-if="error" variant="destructive">
@@ -216,39 +266,47 @@ async function confirmDeleteStudent() {
           <CardContent class="space-y-3 p-4">
             <div class="flex items-start justify-between gap-2">
               <div class="min-w-0">
-                <NuxtLink :to="`/admin/students/${student.id}`" class="font-medium hover:underline">
-                  {{ student.full_name }}
-                </NuxtLink>
+                <div class="flex items-center gap-2">
+                  <NuxtLink :to="`/admin/students/${student.id}`" class="font-medium hover:underline">
+                    {{ student.full_name }}
+                  </NuxtLink>
+                  <span v-if="student.student_code" class="font-mono text-[11px] text-muted-foreground">
+                    {{ student.student_code }}
+                  </span>
+                </div>
                 <p class="text-xs text-muted-foreground">
-                  {{ student.contact || 'No contact' }}
+                  {{ student.contact || student.parent_phone || 'No contact' }}
                   <template v-if="student.linkedUser">
                     · {{ student.linkedUser.username ? `@${student.linkedUser.username}` : student.linkedUser.name || 'Linked' }}
                   </template>
                 </p>
-                <div v-if="student.classInfo" class="mt-1">
-                  <Badge variant="outline" class="text-[11px] font-normal">
-                    {{ formatClassLabel(student.classInfo) }} · {{ formatPrice(student.classInfo.price, student.classInfo.currency) }}
+                <div class="mt-1 flex flex-wrap gap-1.5">
+                  <Badge v-if="student.classInfo" variant="outline" class="text-[11px] font-normal">
+                    {{ formatClassLabel(student.classInfo) }}
+                  </Badge>
+                  <Badge variant="secondary" class="text-[11px] font-semibold tabular-nums">
+                    {{ student.is_free_tuition ? t('status.waived') : formatMoney(student.effectiveMonthlyFee, student.classInfo?.currency || 'USD') }}
                   </Badge>
                 </div>
               </div>
               <Badge :variant="student.active ? 'default' : 'secondary'" class="shrink-0">
-                {{ student.active ? 'Active' : 'Inactive' }}
+                {{ student.active ? t('common.active') : t('common.inactive') }}
               </Badge>
             </div>
             <div class="flex flex-wrap gap-2">
               <Button variant="outline" size="sm" class="pressable flex-1" as-child>
                 <NuxtLink :to="`/admin/students/${student.id}`">
-                  View
+                  {{ t('common.view') }}
                 </NuxtLink>
               </Button>
               <Button variant="outline" size="sm" class="pressable" @click="openEdit(student)">
-                Edit
+                {{ t('common.edit') }}
               </Button>
               <Button variant="ghost" size="sm" class="pressable" @click="toggleActive(student)">
                 {{ student.active ? 'Deactivate' : 'Activate' }}
               </Button>
               <Button variant="ghost" size="sm" class="pressable text-destructive" @click="requestDeleteStudent(student)">
-                Delete
+                {{ t('common.delete') }}
               </Button>
             </div>
           </CardContent>
@@ -259,7 +317,7 @@ async function confirmDeleteStudent() {
           key="empty-students-mobile"
           illustration="empty-students"
           card
-          :description="search ? 'No students match your search.' : 'No students yet. Click Add Student to create one.'"
+          :description="search || classFilter !== 'all' || statusFilter !== 'all' ? 'No students match your filter.' : 'No students yet. Click Add Student to create one.'"
         />
       </TransitionGroup>
 
@@ -268,17 +326,19 @@ async function confirmDeleteStudent() {
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Name</TableHead>
-              <TableHead>Class</TableHead>
+              <TableHead>{{ t('students.code') }}</TableHead>
+              <TableHead>{{ t('students.fullName') }}</TableHead>
+              <TableHead>{{ t('nav.classes') }}</TableHead>
+              <TableHead>{{ t('students.effectiveFee') }}</TableHead>
               <TableHead>Contact</TableHead>
               <TableHead>Telegram</TableHead>
-              <TableHead>Status</TableHead>
+              <TableHead>{{ t('common.status') }}</TableHead>
               <TableHead class="text-right">
-                Actions
+                {{ t('common.actions') }}
               </TableHead>
             </TableRow>
           </TableHeader>
-          <MotionTableSkeleton v-if="pending && !students" :columns="6" :rows="4" />
+          <MotionTableSkeleton v-if="pending && !students" :columns="8" :rows="4" />
           <TransitionGroup
             v-else
             tag="tbody"
@@ -287,6 +347,9 @@ async function confirmDeleteStudent() {
             class="[&_tr:last-child]:border-0"
           >
             <TableRow v-for="student in filteredStudents" :key="student.id">
+              <TableCell class="font-mono text-xs text-muted-foreground">
+                {{ student.student_code || '—' }}
+              </TableCell>
               <TableCell class="font-medium">
                 <NuxtLink :to="`/admin/students/${student.id}`" class="hover:underline">
                   {{ student.full_name }}
@@ -294,12 +357,18 @@ async function confirmDeleteStudent() {
               </TableCell>
               <TableCell>
                 <Badge v-if="student.classInfo" variant="outline" class="font-normal">
-                  {{ formatClassLabel(student.classInfo) }} · {{ formatPrice(student.classInfo.price, student.classInfo.currency) }}
+                  {{ formatClassLabel(student.classInfo) }}
                 </Badge>
                 <span v-else class="text-muted-foreground">—</span>
               </TableCell>
+              <TableCell class="font-medium tabular-nums">
+                <Badge v-if="student.is_free_tuition" variant="outline">
+                  {{ t('status.waived') }}
+                </Badge>
+                <span v-else>{{ formatMoney(student.effectiveMonthlyFee, student.classInfo?.currency || 'USD') }}</span>
+              </TableCell>
               <TableCell class="text-muted-foreground">
-                {{ student.contact || '—' }}
+                {{ student.contact || student.parent_phone || '—' }}
               </TableCell>
               <TableCell class="text-muted-foreground">
                 <template v-if="student.linkedUser">
@@ -311,33 +380,33 @@ async function confirmDeleteStudent() {
               </TableCell>
               <TableCell>
                 <Badge :variant="student.active ? 'default' : 'secondary'">
-                  {{ student.active ? 'Active' : 'Inactive' }}
+                  {{ student.active ? t('common.active') : t('common.inactive') }}
                 </Badge>
               </TableCell>
               <TableCell class="text-right">
                 <div class="flex flex-wrap justify-end gap-2">
                   <Button variant="outline" size="sm" class="pressable" as-child>
                     <NuxtLink :to="`/admin/students/${student.id}`">
-                      View
+                      {{ t('common.view') }}
                     </NuxtLink>
                   </Button>
                   <Button variant="outline" size="sm" class="pressable" @click="openEdit(student)">
-                    Edit
+                    {{ t('common.edit') }}
                   </Button>
                   <Button variant="ghost" size="sm" class="pressable" @click="toggleActive(student)">
                     {{ student.active ? 'Deactivate' : 'Activate' }}
                   </Button>
                   <Button variant="ghost" size="sm" class="pressable text-destructive" @click="requestDeleteStudent(student)">
-                    Delete
+                    {{ t('common.delete') }}
                   </Button>
                 </div>
               </TableCell>
             </TableRow>
             <TableRow v-if="filteredStudents.length === 0" key="empty-students-desktop">
-              <TableCell colspan="6">
+              <TableCell colspan="8">
                 <MotionEmptyState
                   illustration="empty-students"
-                  :description="search ? 'No students match your search.' : 'No students yet. Click Add Student to create one.'"
+                  :description="search || classFilter !== 'all' || statusFilter !== 'all' ? 'No students match your filter.' : 'No students yet. Click Add Student to create one.'"
                 />
               </TableCell>
             </TableRow>
@@ -381,7 +450,7 @@ async function confirmDeleteStudent() {
         </label>
         <DialogFooter>
           <Button type="button" variant="outline" class="pressable" :disabled="deleting" @click="deletingStudent = null">
-            Cancel
+            {{ t('common.cancel') }}
           </Button>
           <Button type="button" variant="destructive" class="pressable" :disabled="deleting" @click="confirmDeleteStudent">
             {{ deleting ? 'Removing...' : 'Remove Student' }}

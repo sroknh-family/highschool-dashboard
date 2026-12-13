@@ -10,11 +10,13 @@ withDefaults(defineProps<{
 
 defineEmits<{
   edit: [item: ClassDTO]
+  manageStudents: [item: ClassDTO]
   toggleActive: [item: ClassDTO]
   delete: [item: ClassDTO]
 }>()
 
-const { formatPrice } = useFormatters()
+const { t } = useLocale()
+const { formatMoney } = useFormatters()
 </script>
 
 <template>
@@ -30,12 +32,12 @@ const { formatPrice } = useFormatters()
               {{ item.grade }}
             </Badge>
             <Badge :variant="item.active ? 'default' : 'secondary'">
-              {{ item.active ? 'Active' : 'Archived' }}
+              {{ item.active ? t('common.active') : t('common.archived') }}
             </Badge>
           </div>
         </div>
         <span class="shrink-0 rounded-full bg-primary/10 px-3 py-1 text-sm font-bold text-primary tabular-nums">
-          {{ formatPrice(item.price, item.currency) }}
+          {{ formatMoney(item.price, item.currency) }}
         </span>
       </div>
     </CardHeader>
@@ -49,9 +51,15 @@ const { formatPrice } = useFormatters()
         <Icon name="i-lucide-clock" class="size-4 shrink-0 text-primary/80" />
         <span class="truncate">{{ item.schedule_time }}</span>
       </div>
-      <div class="flex items-center gap-2 text-muted-foreground">
-        <Icon name="i-lucide-file-text" class="size-4 shrink-0 text-primary/80" />
-        <span class="tabular-nums">{{ item.documentCount }} document(s)</span>
+      <div class="flex items-center gap-4 text-muted-foreground">
+        <span class="inline-flex items-center gap-1.5 tabular-nums">
+          <Icon name="i-lucide-users" class="size-4 shrink-0 text-primary/80" />
+          {{ t('classes.enrolledCount', { count: item.studentCount }) }}
+        </span>
+        <span class="inline-flex items-center gap-1.5 tabular-nums">
+          <Icon name="i-lucide-file-text" class="size-4 shrink-0 text-primary/80" />
+          {{ item.documentCount }} doc(s)
+        </span>
       </div>
       <p v-if="item.description" class="pt-1 text-xs text-muted-foreground line-clamp-2">
         {{ item.description }}
@@ -59,20 +67,24 @@ const { formatPrice } = useFormatters()
     </CardContent>
 
     <CardFooter class="flex flex-wrap gap-1.5 pt-2">
-      <Button variant="outline" size="sm" class="pressable flex-1" as-child>
+      <Button variant="outline" size="sm" class="pressable flex-1" :disabled="busy" @click="$emit('manageStudents', item)">
+        <Icon name="i-lucide-users" class="mr-1.5 size-3.5" />
+        {{ t('classes.manageStudents') }}
+      </Button>
+      <Button variant="outline" size="sm" class="pressable" as-child>
         <NuxtLink :to="`/admin/documents?classId=${item.id}`">
           <Icon name="i-lucide-folder-open" class="mr-1.5 size-3.5" />
           Docs
         </NuxtLink>
       </Button>
       <Button variant="outline" size="sm" class="pressable" :disabled="busy" @click="$emit('edit', item)">
-        Edit
+        {{ t('common.edit') }}
       </Button>
       <Button variant="ghost" size="sm" class="pressable" :disabled="busy" @click="$emit('toggleActive', item)">
         {{ item.active ? 'Archive' : 'Activate' }}
       </Button>
       <Button variant="ghost" size="sm" class="pressable text-destructive" :disabled="busy" @click="$emit('delete', item)">
-        Delete
+        {{ t('common.delete') }}
       </Button>
     </CardFooter>
   </Card>

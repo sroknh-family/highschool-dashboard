@@ -71,6 +71,10 @@ export default defineNuxtConfig({
   },
 
   fonts: {
+    families: [
+      { name: 'Geist', provider: 'google', weights: [400, 500, 600, 700] },
+      { name: 'Noto Sans Khmer', provider: 'google', weights: [400, 500, 600, 700] },
+    ],
     defaults: {
       weights: [300, 400, 500, 600, 700, 800],
     },

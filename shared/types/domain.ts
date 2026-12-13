@@ -1,9 +1,23 @@
 export type DocumentCategory = 'general' | 'notes' | 'homework' | 'exam' | 'syllabus'
 export type AnnouncementCategory = 'general' | 'homework' | 'exam' | 'schedule' | 'reminder'
-export type PaymentStatus = 'paid' | 'partial' | 'unpaid'
+export type PaymentStatus = 'paid' | 'partial' | 'unpaid' | 'overdue' | 'waived'
+export type PaymentMethod = 'cash' | 'bank_transfer' | 'khqr'
+export type StudentGender = 'male' | 'female' | 'other'
+export type AttendanceStatus = 'present' | 'late' | 'absent'
+export type AppLocale = 'en' | 'km'
+export type AppCurrency = 'USD' | 'KHR'
 export type UserRole = 'admin' | 'student'
 export type UserStatus = 'pending' | 'approved' | 'rejected'
-export type LiveTopic = 'approvals' | 'students' | 'payments' | 'announcements' | 'documents' | 'schedule' | 'classes'
+export type LiveTopic
+  = | 'approvals'
+    | 'students'
+    | 'payments'
+    | 'announcements'
+    | 'documents'
+    | 'schedule'
+    | 'classes'
+    | 'attendance'
+    | 'settings'
 
 export interface LivePulseDTO {
   role: UserRole
@@ -24,61 +38,6 @@ export interface LinkedUserSummary {
   status: string
 }
 
-export interface StudentDTO {
-  id: string
-  full_name: string
-  contact: string | null
-  active: boolean
-  app_user_id: string | null
-  class_id: string | null
-  classInfo: ClassSummaryDTO | null
-  created_at: string
-  linkedUser: LinkedUserSummary | null
-}
-
-export interface StudentDetailDTO {
-  student: StudentDTO
-  payments: Array<{
-    id: string
-    period: string
-    amount: number
-    paid_amount: number
-    currency: string
-    status: PaymentStatus
-    paid_at: string | null
-    note: string | null
-  }>
-}
-
-export interface PaymentItemDTO {
-  paymentId: string | null
-  studentId: string
-  fullName: string
-  contact: string | null
-  classId: string | null
-  classInfo: ClassSummaryDTO | null
-  hasLinkedUser: boolean
-  amount: number
-  paidAmount: number
-  remaining: number
-  currency: string
-  status: PaymentStatus
-  paidAt: string | null
-  note: string
-}
-
-export interface PaymentsMonthDTO {
-  month: string
-  period: string
-  monthlyTotalExpected: number
-  monthlyTotalPaid: number
-  monthlyTotalRemaining: number
-  paidCount: number
-  partialCount: number
-  unpaidCount: number
-  items: PaymentItemDTO[]
-}
-
 export interface ClassSummaryDTO {
   id: string
   subject: string
@@ -93,8 +52,138 @@ export interface ClassDTO extends ClassSummaryDTO {
   description: string | null
   active: boolean
   documentCount: number
+  studentCount: number
   created_at: string
   updated_at: string
+}
+
+export interface StudentDTO {
+  id: string
+  student_code: string | null
+  full_name: string
+  gender: StudentGender | null
+  contact: string | null
+  parent_phone: string | null
+  address: string | null
+  enrollment_date: string | null
+  study_time: string | null
+  custom_fee_override: number | null
+  discount_amount: number
+  is_free_tuition: boolean
+  notes: string | null
+  effectiveMonthlyFee: number
+  active: boolean
+  app_user_id: string | null
+  class_id: string | null
+  classInfo: ClassSummaryDTO | null
+  created_at: string
+  linkedUser: LinkedUserSummary | null
+}
+
+export interface ReceiptDTO {
+  id: string
+  receipt_number: string
+  payment_id: string
+  student_id: string
+  student_name_snapshot: string
+  student_code_snapshot: string | null
+  class_name_snapshot: string | null
+  period: string
+  amount_paid: number
+  remaining_balance: number
+  currency: string
+  payment_method: PaymentMethod | string
+  payment_date: string
+  school_name_snapshot: string
+  issued_by_name: string
+  note: string | null
+  created_at: string
+}
+
+export interface AttendanceSummaryDTO {
+  present: number
+  late: number
+  absent: number
+  total: number
+  rate: number
+}
+
+export interface StudentAttendanceRecordDTO {
+  id: string
+  date: string
+  status: AttendanceStatus
+  note: string | null
+  class_id: string | null
+  className: string | null
+}
+
+export interface StudentDetailDTO {
+  student: StudentDTO
+  payments: Array<{
+    id: string
+    period: string
+    base_amount: number
+    discount_amount: number
+    adjustment_amount: number
+    amount: number
+    paid_amount: number
+    currency: string
+    status: PaymentStatus
+    due_date: string | null
+    payment_method: PaymentMethod
+    reference_no: string | null
+    paid_at: string | null
+    note: string | null
+    receiptId: string | null
+    receiptNumber: string | null
+  }>
+  receipts: ReceiptDTO[]
+  attendance: {
+    summary: AttendanceSummaryDTO
+    records: StudentAttendanceRecordDTO[]
+  }
+}
+
+export interface PaymentItemDTO {
+  paymentId: string | null
+  studentId: string
+  studentCode: string | null
+  fullName: string
+  contact: string | null
+  classId: string | null
+  classInfo: ClassSummaryDTO | null
+  hasLinkedUser: boolean
+  baseAmount: number
+  discountAmount: number
+  adjustmentAmount: number
+  amount: number
+  paidAmount: number
+  remaining: number
+  currency: string
+  status: PaymentStatus
+  dueDate: string | null
+  isOverdue: boolean
+  isFreeTuition: boolean
+  paymentMethod: PaymentMethod
+  referenceNo: string | null
+  paidAt: string | null
+  note: string
+  latestReceiptId: string | null
+  latestReceiptNumber: string | null
+}
+
+export interface PaymentsMonthDTO {
+  month: string
+  period: string
+  monthlyTotalExpected: number
+  monthlyTotalPaid: number
+  monthlyTotalRemaining: number
+  paidCount: number
+  partialCount: number
+  unpaidCount: number
+  overdueCount: number
+  waivedCount: number
+  items: PaymentItemDTO[]
 }
 
 export interface DocumentDTO {
@@ -159,29 +248,71 @@ export interface ApprovalsResponseDTO {
 }
 
 export interface PaymentAlertItemDTO {
+  paymentId?: string | null
   studentId: string
+  studentCode?: string | null
   fullName: string
   contact: string | null
+  classId?: string | null
   classInfo: ClassSummaryDTO | null
+  hasLinkedUser?: boolean
   currency: string
+  baseAmount?: number
+  discountAmount?: number
+  adjustmentAmount?: number
   amount: number
   paidAmount: number
   remaining: number
   status: PaymentStatus
+  dueDate?: string | null
+  isOverdue?: boolean
+  paymentMethod?: PaymentMethod
+  referenceNo?: string | null
+  note?: string
+}
+
+export interface MonthlyRevenuePointDTO {
+  month: string
+  label: string
+  expected: number
+  collected: number
+}
+
+export interface RecentPaymentActivityDTO {
+  paymentId: string
+  studentId: string
+  studentCode: string | null
+  fullName: string
+  className: string | null
+  period: string
+  amountPaid: number
+  totalFee: number
+  currency: string
+  status: PaymentStatus
+  paymentMethod: PaymentMethod
+  paidAt: string
+  receiptId: string | null
+  receiptNumber: string | null
 }
 
 export interface AdminSummaryDTO {
   currentMonth: string
+  totalStudents: number
   totalActiveStudents: number
+  newRegistrationsThisMonth: number
   monthlyTotalExpected: number
   monthlyTotalPaid: number
   monthlyTotalRemaining: number
   paidCount: number
   partialCount: number
   unpaidCount: number
+  overdueCount: number
+  waivedCount: number
   alertCount: number
   unpaidAlerts: PaymentAlertItemDTO[]
   pendingApprovals: number
+  revenueByMonth: MonthlyRevenuePointDTO[]
+  recentPayments: RecentPaymentActivityDTO[]
   latestAnnouncement: {
     id: string
     title: string
@@ -190,4 +321,139 @@ export interface AdminSummaryDTO {
     pinned: boolean
     created_at: string
   } | null
+}
+
+export interface AttendanceEntryDTO {
+  studentId: string
+  studentCode: string | null
+  fullName: string
+  classId: string | null
+  classInfo: ClassSummaryDTO | null
+  status: AttendanceStatus | null
+  note: string
+}
+
+export interface AttendanceDayDTO {
+  date: string
+  classId: string | null
+  summary: {
+    present: number
+    late: number
+    absent: number
+    unmarked: number
+    total: number
+  }
+  entries: AttendanceEntryDTO[]
+}
+
+export interface AttendanceCalendarDayDTO {
+  date: string
+  present: number
+  late: number
+  absent: number
+  total: number
+}
+
+export interface AttendanceStudentReportDTO {
+  studentId: string
+  studentCode: string | null
+  fullName: string
+  classId: string | null
+  classInfo: ClassSummaryDTO | null
+  present: number
+  late: number
+  absent: number
+  totalDays: number
+  rate: number
+}
+
+export interface AttendanceReportDTO {
+  month: string
+  classId: string | null
+  calendarDays: AttendanceCalendarDayDTO[]
+  students: AttendanceStudentReportDTO[]
+}
+
+export interface FinancialReportPaymentDTO {
+  paymentId: string
+  studentId: string
+  studentCode: string | null
+  studentName: string
+  classId: string | null
+  className: string | null
+  period: string
+  amount: number
+  paidAmount: number
+  remaining: number
+  currency: string
+  status: PaymentStatus
+  paymentMethod: PaymentMethod
+  referenceNo: string | null
+  paidAt: string | null
+  dueDate: string | null
+  note: string | null
+  receiptId: string | null
+  receiptNumber: string | null
+}
+
+export interface FinancialReportDTO {
+  from: string
+  to: string
+  dailyRevenue: number
+  monthlyRevenue: number
+  yearlyRevenue: number
+  filteredRevenue: number
+  totalUnpaidTuition: number
+  totalOutstandingBalance: number
+  unpaidInvoiceCount: number
+  revenueByMonth: Array<{ month: string, label: string, collected: number, expected: number }>
+  revenueByClass: Array<{ classId: string | null, className: string, collected: number, outstanding: number, count: number }>
+  payments: FinancialReportPaymentDTO[]
+}
+
+export interface StudentPortalMeDTO {
+  student: StudentDTO | null
+  currentMonth: string
+  currentPayment: {
+    paymentId: string | null
+    period: string
+    amount: number
+    paidAmount: number
+    remaining: number
+    currency: string
+    status: PaymentStatus
+    dueDate: string | null
+    paidAt: string | null
+  } | null
+  receipts: ReceiptDTO[]
+  attendance: {
+    summary: AttendanceSummaryDTO
+    records: StudentAttendanceRecordDTO[]
+  }
+  paymentQrUrl: string | null
+  schoolName: string
+}
+
+export interface SchoolSettingsDTO {
+  id: 'default'
+  school_name: string
+  teacher_name: string | null
+  logo_storage_path: string | null
+  logo_url: string | null
+  payment_qr_path: string | null
+  payment_qr_url: string | null
+  default_currency: AppCurrency
+  exchange_rate_khr: number
+  default_language: AppLocale
+  default_due_day: number
+  payment_methods: PaymentMethod[]
+  academic_year: string
+  last_backup_at: string | null
+  updated_at: string
+}
+
+export interface PublicSchoolBrandingDTO {
+  school_name: string
+  default_language: AppLocale
+  logo_url: string | null
 }

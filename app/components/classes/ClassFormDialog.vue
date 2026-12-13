@@ -32,6 +32,8 @@ const emit = defineEmits<{
   }]
 }>()
 
+const { t } = useLocale()
+
 const subject = ref<string>('Chemistry')
 const grade = ref<string>('Grade 12')
 const teacherName = ref('')
@@ -270,6 +272,12 @@ function handleSubmit() {
               placeholder="USD"
               maxlength="10"
             />
+          </div>
+
+          <div class="space-y-2 sm:col-span-2">
+            <p v-if="isEditing" class="rounded-md border border-primary/20 bg-primary/5 px-3 py-2 text-xs text-muted-foreground">
+              {{ t('classes.priceChangeHint') }}
+            </p>
           </div>
 
           <div class="space-y-2 sm:col-span-2">

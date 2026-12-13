@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ClassDTO, PaymentItemDTO, PaymentsMonthDTO, PaymentStatus } from '#shared/types/domain'
+import type { ClassDTO, PaymentItemDTO, PaymentsMonthDTO, PaymentStatus, ReceiptDTO } from '#shared/types/domain'
 import { toast } from 'vue-sonner'
 
 definePageMeta({
@@ -8,19 +8,22 @@ definePageMeta({
 
 const route = useRoute()
 const router = useRouter()
-const { formatPrice, formatClassLabel } = useFormatters()
+const { t } = useLocale()
+const { formatMoney, formatClassLabel, formatPaymentMethod } = useFormatters()
 
 const selectedMonth = ref(new Date().toISOString().slice(0, 7))
 const activeTab = ref<'all' | 'alerts'>(route.query.tab === 'alerts' ? 'alerts' : 'all')
 const search = ref('')
 const statusFilter = ref<'all' | PaymentStatus>('all')
 const classFilter = ref<string>('all')
-const statusOptions: ReadonlyArray<{ value: 'all' | PaymentStatus, label: string }> = [
-  { value: 'all', label: 'All' },
-  { value: 'paid', label: 'Paid' },
-  { value: 'partial', label: 'Partial' },
-  { value: 'unpaid', label: 'Unpaid' },
-]
+const statusOptions = computed<ReadonlyArray<{ value: 'all' | PaymentStatus, label: string }>>(() => [
+  { value: 'all', label: t('common.all') },
+  { value: 'paid', label: t('status.paid') },
+  { value: 'partial', label: t('status.partial') },
+  { value: 'unpaid', label: t('status.unpaid') },
+  { value: 'overdue', label: t('status.overdue') },
+  { value: 'waived', label: t('status.waived') },
+])
 
 watch(() => route.query.tab, (val) => {
   activeTab.value = val === 'alerts' ? 'alerts' : 'all'
@@ -51,8 +54,12 @@ useLiveTopics(['payments', 'students', 'classes'], () => {
 
 const editingItem = ref<PaymentItemDTO | null>(null)
 const busyStudentId = ref<string | null>(null)
+const generatingInvoices = ref(false)
 const recentlyUpdatedId = ref<string | null>(null)
 let flashTimer: ReturnType<typeof setTimeout> | undefined
+
+const viewingReceiptId = ref<string | null>(null)
+const preloadedReceipt = ref<ReceiptDTO | null>(null)
 
 const assigningClassItem = ref<PaymentItemDTO | null>(null)
 const selectedAssignClassId = ref('__none__')
@@ -91,6 +98,7 @@ const filteredItems = computed(() => {
     if (
       q
       && !item.fullName.toLowerCase().includes(q)
+      && !(item.studentCode || '').toLowerCase().includes(q)
       && !(item.note || '').toLowerCase().includes(q)
       && !(item.classInfo?.subject || '').toLowerCase().includes(q)
       && !(item.classInfo?.grade || '').toLowerCase().includes(q)
@@ -102,11 +110,13 @@ const filteredItems = computed(() => {
 })
 
 const alertItems = computed(() => {
+  const priority: Record<string, number> = { overdue: 0, unpaid: 1, partial: 2 }
   return (data.value?.items ?? [])
-    .filter(item => (item.status === 'unpaid' || item.status === 'partial') && item.remaining > 0)
+    .filter(item => (item.status === 'unpaid' || item.status === 'partial' || item.status === 'overdue') && item.remaining > 0)
     .sort((a, b) => {
-      if (a.status !== b.status)
-        return a.status === 'unpaid' ? -1 : 1
+      const diff = (priority[a.status] ?? 9) - (priority[b.status] ?? 9)
+      if (diff !== 0)
+        return diff
       return b.remaining - a.remaining
     })
 })
@@ -116,9 +126,11 @@ const availableAssignClasses = computed(() => {
   return (classes.value ?? []).filter(c => c.active || c.id === currentId)
 })
 
-function statusBadgeVariant(status: PaymentStatus): 'default' | 'secondary' | 'destructive' {
+function statusBadgeVariant(status: PaymentStatus): 'default' | 'secondary' | 'destructive' | 'outline' {
   if (status === 'paid')
     return 'default'
+  if (status === 'waived')
+    return 'outline'
   if (status === 'partial')
     return 'secondary'
   return 'destructive'
@@ -131,6 +143,8 @@ function recomputeMonthSummary(monthData: PaymentsMonthDTO): PaymentsMonthDTO {
   let paidCount = 0
   let partialCount = 0
   let unpaidCount = 0
+  let overdueCount = 0
+  let waivedCount = 0
 
   for (const row of monthData.items) {
     monthlyTotalExpected += row.amount
@@ -138,6 +152,10 @@ function recomputeMonthSummary(monthData: PaymentsMonthDTO): PaymentsMonthDTO {
     monthlyTotalRemaining += row.remaining
     if (row.status === 'paid')
       paidCount++
+    else if (row.status === 'waived')
+      waivedCount++
+    else if (row.status === 'overdue')
+      overdueCount++
     else if (row.status === 'partial')
       partialCount++
     else
@@ -152,6 +170,8 @@ function recomputeMonthSummary(monthData: PaymentsMonthDTO): PaymentsMonthDTO {
     paidCount,
     partialCount,
     unpaidCount,
+    overdueCount,
+    waivedCount,
   }
 }
 
@@ -163,6 +183,35 @@ function applyOptimisticItem(studentId: string, updater: (item: PaymentItemDTO) 
     ...data.value,
     items: nextItems,
   })
+}
+
+function openReceiptModal(id: string | null, preloaded?: ReceiptDTO | null) {
+  if (!id && !preloaded)
+    return
+  preloadedReceipt.value = preloaded ?? null
+  viewingReceiptId.value = id ?? preloaded?.id ?? null
+}
+
+async function generateInvoices() {
+  markLocalMutation()
+  generatingInvoices.value = true
+  try {
+    const res = await $fetch<{ createdCount: number, skippedCount: number }>('/api/payments/generate', {
+      method: 'POST',
+      body: { month: selectedMonth.value },
+    })
+    invalidateFetchCache('admin-summary')
+    invalidateFetchCache(`payments-${selectedMonth.value}`)
+    notifyLiveChange(['payments'])
+    toast.success(`Generated ${res.createdCount} invoice(s) (${res.skippedCount} skipped)`)
+    await refresh()
+  }
+  catch (err: any) {
+    toast.error(err?.data?.message || 'Failed to generate invoices')
+  }
+  finally {
+    generatingInvoices.value = false
+  }
 }
 
 async function markFullPaid(item: PaymentItemDTO) {
@@ -178,14 +227,19 @@ async function markFullPaid(item: PaymentItemDTO) {
   busyStudentId.value = item.studentId
 
   try {
-    const saved = await $fetch<{ id?: string, paid_at?: string | null }>('/api/payments', {
+    const saved = await $fetch<{ id?: string, paid_at?: string | null, receipt?: ReceiptDTO | null }>('/api/payments', {
       method: 'POST',
       body: {
         studentId: item.studentId,
         month: selectedMonth.value,
+        baseAmount: item.baseAmount,
+        discountAmount: item.discountAmount,
+        adjustmentAmount: item.adjustmentAmount,
         amount: item.amount,
         paidAmount: item.amount,
         currency: item.currency || 'USD',
+        paymentMethod: item.paymentMethod || 'cash',
+        dueDate: item.dueDate,
         status: 'paid',
         note: item.note || null,
       },
@@ -195,12 +249,24 @@ async function markFullPaid(item: PaymentItemDTO) {
         ...row,
         paymentId: saved.id ?? row.paymentId,
         paidAt: saved.paid_at ?? row.paidAt,
+        latestReceiptId: saved.receipt?.id ?? row.latestReceiptId,
+        latestReceiptNumber: saved.receipt?.receipt_number ?? row.latestReceiptNumber,
       }))
     }
     invalidateFetchCache('admin-summary')
     invalidateFetchCache(`student-${item.studentId}`)
     notifyLiveChange(['payments'])
-    toast.success(`${item.fullName} marked as fully paid`)
+    if (saved?.receipt) {
+      toast.success(`${item.fullName} marked paid · Receipt ${saved.receipt.receipt_number}`, {
+        action: {
+          label: t('dashboard.viewReceipt'),
+          onClick: () => openReceiptModal(saved.receipt!.id, saved.receipt!),
+        },
+      })
+    }
+    else {
+      toast.success(`${item.fullName} marked as fully paid`)
+    }
   }
   catch (err: any) {
     if (snapshot)
@@ -272,6 +338,8 @@ async function deletePayment(item: PaymentItemDTO) {
     status: 'unpaid',
     paidAt: null,
     note: '',
+    latestReceiptId: null,
+    latestReceiptNumber: null,
   }))
   triggerRowFlash(item.studentId)
   busyStudentId.value = item.studentId
@@ -293,7 +361,7 @@ async function deletePayment(item: PaymentItemDTO) {
   }
 }
 
-async function handleDialogSaved() {
+async function handleDialogSaved(receipt?: ReceiptDTO | null) {
   const savedStudentId = editingItem.value?.studentId
   invalidateFetchCache('admin-summary')
   if (savedStudentId)
@@ -302,6 +370,9 @@ async function handleDialogSaved() {
   await refresh()
   if (savedStudentId)
     triggerRowFlash(savedStudentId)
+  if (receipt) {
+    openReceiptModal(receipt.id, receipt)
+  }
 }
 
 function openAssignClass(item: PaymentItemDTO) {
@@ -327,7 +398,7 @@ async function saveAssignClass() {
     invalidateFetchCache('admin-summary')
     invalidateFetchCache('admin-approvals')
     invalidateFetchCache('payments-')
-    notifyLiveChange(['students', 'payments'])
+    notifyLiveChange(['students', 'payments', 'classes'])
     toast.success(`Updated class for ${item.fullName}`)
     await refresh()
     triggerRowFlash(item.studentId)
@@ -384,7 +455,7 @@ async function confirmRemoveStudent() {
     invalidateFetchCache(`student-${item.studentId}`)
     invalidateFetchCache('admin-approvals')
     invalidateFetchCache('payments-')
-    notifyLiveChange(['students', 'payments', 'approvals'])
+    notifyLiveChange(['students', 'payments', 'approvals', 'classes'])
   }
   catch (err: any) {
     if (snapshot)
@@ -401,11 +472,20 @@ async function confirmRemoveStudent() {
 <template>
   <div class="flex flex-col gap-6">
     <MotionPageHeader
-      title="Payments"
-      description="Track full payments, partial payments, and unpaid balances."
+      :title="t('payments.title')"
+      :description="t('payments.description')"
     >
       <template #actions>
-        <Input v-model="selectedMonth" type="month" class="w-44" />
+        <Input v-model="selectedMonth" type="month" class="w-40" />
+        <Button
+          type="button"
+          class="pressable"
+          :disabled="generatingInvoices"
+          @click="generateInvoices"
+        >
+          <Icon name="i-lucide-file-plus-2" class="mr-2 size-4" />
+          {{ generatingInvoices ? t('payments.generating') : t('payments.generateInvoices') }}
+        </Button>
       </template>
     </MotionPageHeader>
 
@@ -417,42 +497,44 @@ async function confirmRemoveStudent() {
 
     <div class="grid gap-4 sm:grid-cols-3">
       <MotionStatCard
-        :title="`Collected (${selectedMonth})`"
-        :value="data?.monthlyTotalPaid ?? 0"
-        currency
+        :title="`${t('dashboard.collected')} (${selectedMonth})`"
         icon="i-lucide-wallet"
         :delay="40"
         :progress-value="data?.monthlyTotalPaid ?? 0"
         :progress-max="data?.monthlyTotalExpected ?? 0"
       >
+        <template #value>
+          <span class="tabular-nums">{{ formatMoney(data?.monthlyTotalPaid ?? 0, 'USD') }}</span>
+        </template>
         <template #subtitle>
-          of <MotionAnimatedNumber :value="data?.monthlyTotalExpected ?? 0" currency /> expected
+          {{ t('dashboard.ofExpected', { amount: formatMoney(data?.monthlyTotalExpected ?? 0, 'USD') }) }}
         </template>
       </MotionStatCard>
 
       <MotionStatCard
-        title="Remaining Balance"
-        :value="data?.monthlyTotalRemaining ?? 0"
-        currency
+        :title="t('payments.remainingBalance')"
         icon="i-lucide-coins"
         :delay="90"
       >
+        <template #value>
+          <span class="tabular-nums">{{ formatMoney(data?.monthlyTotalRemaining ?? 0, 'USD') }}</span>
+        </template>
         <template #subtitle>
-          <MotionAnimatedNumber :value="data?.paidCount ?? 0" /> paid ·
-          <MotionAnimatedNumber :value="data?.partialCount ?? 0" /> partial ·
-          <MotionAnimatedNumber :value="data?.unpaidCount ?? 0" /> unpaid
+          {{ data?.paidCount ?? 0 }} {{ t('status.paid') }} ·
+          {{ data?.partialCount ?? 0 }} {{ t('status.partial') }} ·
+          {{ (data?.unpaidCount ?? 0) + (data?.overdueCount ?? 0) }} {{ t('status.unpaid') }}
         </template>
       </MotionStatCard>
 
       <MotionStatCard
-        title="Payment Alerts"
+        :title="t('dashboard.unpaidAlerts')"
         :value="alertItems.length"
         icon="i-lucide-bell-ring"
         icon-class="text-amber-500"
         :delay="140"
       >
         <template #subtitle>
-          Students who haven't paid in full
+          {{ data?.overdueCount ?? 0 }} {{ t('status.overdue') }} · {{ data?.waivedCount ?? 0 }} {{ t('status.waived') }}
         </template>
       </MotionStatCard>
     </div>
@@ -461,10 +543,10 @@ async function confirmRemoveStudent() {
       <Tabs v-model="activeTab" class="space-y-4">
         <TabsList>
           <TabsTrigger value="all">
-            All Students
+            {{ t('common.all') }}
           </TabsTrigger>
           <TabsTrigger value="alerts" class="gap-2">
-            <span>Unpaid Alerts</span>
+            <span>{{ t('dashboard.unpaidAlerts') }}</span>
             <Transition name="fade-swap">
               <Badge v-if="alertItems.length > 0" variant="destructive" class="h-5 px-1.5 text-xs tabular-nums">
                 <MotionAnimatedNumber :value="alertItems.length" />
@@ -474,30 +556,26 @@ async function confirmRemoveStudent() {
         </TabsList>
 
         <TabsContent value="all" class="space-y-4">
-          <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
               <Input
                 v-model="search"
-                placeholder="Search student, class, or note..."
+                placeholder="Search student, ID, class, or note..."
                 class="sm:w-60"
               />
               <Select v-if="(classes?.length ?? 0) > 0" v-model="classFilter">
                 <SelectTrigger class="sm:w-48">
-                  <SelectValue placeholder="All Classes" />
+                  <SelectValue :placeholder="t('common.allClasses')" />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">
-                    All Classes
+                    {{ t('common.allClasses') }}
                   </SelectItem>
-                  <SelectItem
-                    v-for="cls in classes"
-                    :key="cls.id"
-                    :value="cls.id"
-                  >
+                  <SelectItem v-for="cls in classes" :key="cls.id" :value="cls.id">
                     {{ formatClassLabel(cls) }}
                   </SelectItem>
                   <SelectItem value="none">
-                    No Class
+                    {{ t('common.noClass') }}
                   </SelectItem>
                 </SelectContent>
               </Select>
@@ -527,6 +605,7 @@ async function confirmRemoveStudent() {
               @delete="deletePayment"
               @remove="requestRemoveStudent"
               @edit-class="openAssignClass"
+              @view-receipt="id => openReceiptModal(id)"
             />
 
             <MotionEmptyState
@@ -544,15 +623,15 @@ async function confirmRemoveStudent() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Student</TableHead>
-                  <TableHead>Class</TableHead>
+                  <TableHead>{{ t('students.fullName') }}</TableHead>
+                  <TableHead>{{ t('nav.classes') }}</TableHead>
                   <TableHead>Fee</TableHead>
                   <TableHead>Paid</TableHead>
-                  <TableHead>Remaining</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Note</TableHead>
+                  <TableHead>{{ t('payments.remaining') }}</TableHead>
+                  <TableHead>{{ t('payments.method') }}</TableHead>
+                  <TableHead>{{ t('common.status') }}</TableHead>
                   <TableHead class="text-right">
-                    Actions
+                    {{ t('common.actions') }}
                   </TableHead>
                 </TableRow>
               </TableHeader>
@@ -570,7 +649,12 @@ async function confirmRemoveStudent() {
                   :class="recentlyUpdatedId === item.studentId ? 'row-updated' : ''"
                 >
                   <TableCell class="font-medium">
-                    {{ item.fullName }}
+                    <NuxtLink :to="`/admin/students/${item.studentId}`" class="hover:underline">
+                      {{ item.fullName }}
+                    </NuxtLink>
+                    <p v-if="item.studentCode" class="font-mono text-[11px] text-muted-foreground">
+                      {{ item.studentCode }}
+                    </p>
                   </TableCell>
                   <TableCell>
                     <button
@@ -583,32 +667,32 @@ async function confirmRemoveStudent() {
                     </button>
                   </TableCell>
                   <TableCell class="tabular-nums">
-                    {{ formatPrice(item.amount, item.currency) }}
+                    {{ formatMoney(item.amount, item.currency) }}
                   </TableCell>
                   <TableCell class="tabular-nums">
-                    {{ formatPrice(item.paidAmount, item.currency) }}
+                    {{ formatMoney(item.paidAmount, item.currency) }}
                   </TableCell>
                   <TableCell class="font-medium tabular-nums">
-                    {{ formatPrice(item.remaining, item.currency) }}
+                    {{ formatMoney(item.remaining, item.currency) }}
+                  </TableCell>
+                  <TableCell class="text-xs text-muted-foreground">
+                    {{ item.paidAmount > 0 ? formatPaymentMethod(item.paymentMethod) : '—' }}
                   </TableCell>
                   <TableCell>
                     <Badge :variant="statusBadgeVariant(item.status)" class="capitalize">
-                      {{ item.status }}
+                      {{ t(`status.${item.status}` as any) }}
                     </Badge>
-                  </TableCell>
-                  <TableCell class="max-w-48 truncate text-muted-foreground">
-                    {{ item.note || '—' }}
                   </TableCell>
                   <TableCell class="text-right">
                     <div class="flex flex-wrap justify-end gap-1.5">
                       <Button
-                        v-if="item.status !== 'paid'"
+                        v-if="item.status !== 'paid' && item.status !== 'waived'"
                         size="sm"
                         class="pressable"
                         :disabled="busyStudentId === item.studentId"
                         @click="markFullPaid(item)"
                       >
-                        Pay Full
+                        {{ t('payments.payFull') }}
                       </Button>
                       <Button
                         size="sm"
@@ -617,17 +701,26 @@ async function confirmRemoveStudent() {
                         :disabled="busyStudentId === item.studentId"
                         @click="editingItem = item"
                       >
-                        Partial Pay
+                        {{ t('payments.partialPay') }}
                       </Button>
                       <Button
-                        v-if="item.status !== 'unpaid'"
+                        v-if="item.latestReceiptId"
+                        size="sm"
+                        variant="outline"
+                        class="pressable"
+                        @click="openReceiptModal(item.latestReceiptId)"
+                      >
+                        <Icon name="i-lucide-receipt" class="size-3.5" />
+                      </Button>
+                      <Button
+                        v-if="item.status !== 'unpaid' && item.status !== 'waived'"
                         size="sm"
                         variant="ghost"
                         class="pressable"
                         :disabled="busyStudentId === item.studentId"
                         @click="markUnpaid(item)"
                       >
-                        Mark Unpaid
+                        {{ t('payments.markUnpaid') }}
                       </Button>
                       <Button
                         v-if="item.paymentId"
@@ -675,7 +768,7 @@ async function confirmRemoveStudent() {
                   <MotionAnimatedNumber :value="alertItems.length" /> student(s) haven't paid in full for {{ selectedMonth }}
                 </p>
                 <p class="text-destructive/90">
-                  Total remaining balance to collect: <strong class="font-semibold"><MotionAnimatedNumber :value="data?.monthlyTotalRemaining ?? 0" currency /></strong>.
+                  Total remaining balance to collect: <strong class="font-semibold">{{ formatMoney(data?.monthlyTotalRemaining ?? 0, 'USD') }}</strong>.
                 </p>
               </div>
             </div>
@@ -687,12 +780,11 @@ async function confirmRemoveStudent() {
               key="alerts-clear"
               illustration="all-paid"
               card
-              :title="`Everyone has paid in full for ${selectedMonth}!`"
-              description="There are no unpaid or partial balances remaining."
+              :title="t('dashboard.allPaidTitle', { month: selectedMonth })"
+              :description="t('dashboard.allPaidDesc')"
             />
 
             <div v-else key="alerts-list" class="space-y-4">
-              <!-- Mobile cards for alerts -->
               <MotionCardSkeleton v-if="pending && !data" :count="3" class="md:hidden" />
 
               <TransitionGroup
@@ -712,22 +804,22 @@ async function confirmRemoveStudent() {
                   @partial-pay="editingItem = $event"
                   @remove="requestRemoveStudent"
                   @edit-class="openAssignClass"
+                  @view-receipt="id => openReceiptModal(id)"
                 />
               </TransitionGroup>
 
-              <!-- Desktop table for alerts -->
               <Card class="hidden overflow-hidden md:block">
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Student</TableHead>
+                      <TableHead>{{ t('students.fullName') }}</TableHead>
                       <TableHead>Contact</TableHead>
                       <TableHead>Paid / Fee</TableHead>
-                      <TableHead>Remaining</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead>Note</TableHead>
+                      <TableHead>{{ t('payments.remaining') }}</TableHead>
+                      <TableHead>{{ t('common.status') }}</TableHead>
+                      <TableHead>{{ t('payments.dueDate') }}</TableHead>
                       <TableHead class="text-right">
-                        Actions
+                        {{ t('common.actions') }}
                       </TableHead>
                     </TableRow>
                   </TableHeader>
@@ -754,18 +846,18 @@ async function confirmRemoveStudent() {
                         {{ item.contact || '—' }}
                       </TableCell>
                       <TableCell class="tabular-nums">
-                        {{ formatPrice(item.paidAmount, item.currency) }} / {{ formatPrice(item.amount, item.currency) }}
+                        {{ formatMoney(item.paidAmount, item.currency) }} / {{ formatMoney(item.amount, item.currency) }}
                       </TableCell>
                       <TableCell class="font-semibold text-destructive tabular-nums">
-                        {{ formatPrice(item.remaining, item.currency) }}
+                        {{ formatMoney(item.remaining, item.currency) }}
                       </TableCell>
                       <TableCell>
                         <Badge :variant="statusBadgeVariant(item.status)" class="capitalize">
-                          {{ item.status }}
+                          {{ t(`status.${item.status}` as any) }}
                         </Badge>
                       </TableCell>
-                      <TableCell class="max-w-48 truncate text-muted-foreground">
-                        {{ item.note || '—' }}
+                      <TableCell class="text-xs text-muted-foreground tabular-nums">
+                        {{ item.dueDate || '—' }}
                       </TableCell>
                       <TableCell class="text-right">
                         <div class="flex flex-wrap justify-end gap-1.5">
@@ -775,7 +867,7 @@ async function confirmRemoveStudent() {
                             :disabled="busyStudentId === item.studentId"
                             @click="markFullPaid(item)"
                           >
-                            Pay Full
+                            {{ t('payments.payFull') }}
                           </Button>
                           <Button
                             size="sm"
@@ -784,7 +876,7 @@ async function confirmRemoveStudent() {
                             :disabled="busyStudentId === item.studentId"
                             @click="editingItem = item"
                           >
-                            Partial Pay
+                            {{ t('payments.partialPay') }}
                           </Button>
                           <Button
                             size="sm"
@@ -811,7 +903,13 @@ async function confirmRemoveStudent() {
       :item="editingItem"
       :month="selectedMonth"
       @close="editingItem = null"
-      @saved="handleDialogSaved()"
+      @saved="handleDialogSaved"
+    />
+
+    <PaymentsReceiptModal
+      :receipt-id="viewingReceiptId"
+      :initial-receipt="preloadedReceipt"
+      @close="viewingReceiptId = null; preloadedReceipt = null"
     />
 
     <Dialog :open="Boolean(assigningClassItem)" @update:open="val => { if (!val) assigningClassItem = null }">
@@ -819,40 +917,31 @@ async function confirmRemoveStudent() {
         <DialogHeader>
           <DialogTitle>Assign Class — {{ assigningClassItem?.fullName }}</DialogTitle>
           <DialogDescription>
-            Choose a class to automatically set this student's default monthly fee.
+            Change the student's enrolled class and default monthly tuition fee.
           </DialogDescription>
         </DialogHeader>
-        <div class="space-y-3 py-1">
-          <div class="space-y-2">
-            <Label for="payment-assign-class">Class</Label>
-            <Select v-model="selectedAssignClassId">
-              <SelectTrigger id="payment-assign-class" class="w-full">
-                <SelectValue placeholder="No class" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="__none__">
-                  No class ($0 default)
-                </SelectItem>
-                <SelectItem
-                  v-for="cls in availableAssignClasses"
-                  :key="cls.id"
-                  :value="cls.id"
-                >
-                  {{ formatClassLabel(cls) }} · {{ formatPrice(cls.price, cls.currency) }} ({{ cls.schedule_time }})
-                </SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <p v-if="assigningClassItem?.paymentId" class="text-xs text-muted-foreground">
-            This student already has a saved payment row for {{ selectedMonth }}. Updating their class sets future months' fees automatically (use Partial Pay to adjust this month if needed).
-          </p>
+        <div class="space-y-2">
+          <Label for="assign-class-select">{{ t('nav.classes') }}</Label>
+          <Select v-model="selectedAssignClassId">
+            <SelectTrigger id="assign-class-select" class="w-full">
+              <SelectValue :placeholder="t('common.noClass')" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__none__">
+                {{ t('common.noClass') }}
+              </SelectItem>
+              <SelectItem v-for="cls in availableAssignClasses" :key="cls.id" :value="cls.id">
+                {{ formatClassLabel(cls) }} · {{ formatMoney(cls.price, cls.currency) }} ({{ cls.schedule_time }})
+              </SelectItem>
+            </SelectContent>
+          </Select>
         </div>
         <DialogFooter>
           <Button type="button" variant="outline" class="pressable" :disabled="assigningClass" @click="assigningClassItem = null">
-            Cancel
+            {{ t('common.cancel') }}
           </Button>
           <Button type="button" class="pressable" :disabled="assigningClass" @click="saveAssignClass">
-            {{ assigningClass ? 'Saving...' : 'Save Class' }}
+            {{ assigningClass ? t('common.saving') : t('common.save') }}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -863,52 +952,38 @@ async function confirmRemoveStudent() {
         <DialogHeader>
           <DialogTitle>Remove {{ removingItem?.fullName }}?</DialogTitle>
           <DialogDescription>
-            Choose whether to hide this student from active monthly payments or delete their student record permanently.
+            Choose whether to deactivate this student from monthly billing or permanently delete their record.
           </DialogDescription>
         </DialogHeader>
-
-        <div class="space-y-2">
-          <label class="flex cursor-pointer items-start gap-2.5 rounded-md border p-3 text-sm">
+        <div class="space-y-2.5 text-sm">
+          <label class="flex cursor-pointer items-start gap-2.5 rounded-md border p-3">
             <input v-model="removeMode" type="radio" value="deactivate" class="mt-0.5 accent-primary">
             <div>
-              <p class="font-medium">Hide from Payments (Deactivate)</p>
-              <p class="text-xs text-muted-foreground">
-                Keeps past payment history and Telegram approval, and stops billing this student in Payments.
-              </p>
+              <p class="font-medium">Remove from active payments (recommended)</p>
+              <p class="text-xs text-muted-foreground">Marks the student inactive while keeping historical payment records.</p>
             </div>
           </label>
-
-          <label class="flex cursor-pointer items-start gap-2.5 rounded-md border p-3 text-sm">
+          <label class="flex cursor-pointer items-start gap-2.5 rounded-md border border-destructive/30 p-3">
             <input v-model="removeMode" type="radio" value="delete" class="mt-0.5 accent-destructive">
             <div>
-              <p class="font-medium text-destructive">Delete Student Permanently</p>
-              <p class="text-xs text-muted-foreground">
-                Permanently removes this student and all of their payment history.
-              </p>
+              <p class="font-medium text-destructive">Delete student permanently</p>
+              <p class="text-xs text-muted-foreground">Removes the student and all payment history.</p>
             </div>
           </label>
-
           <label
             v-if="removeMode === 'delete' && removingItem?.hasLinkedUser"
-            class="flex cursor-pointer items-center gap-2 rounded-md border bg-muted/30 p-3 text-sm"
+            class="flex cursor-pointer items-center gap-2 rounded-md border bg-muted/30 p-3 text-xs"
           >
-            <input v-model="removeAlsoUser" type="checkbox" class="size-4 rounded border-input accent-primary">
+            <input v-model="removeAlsoUser" type="checkbox" class="size-4 accent-primary">
             <span>Also delete linked Telegram login account</span>
           </label>
         </div>
-
         <DialogFooter>
           <Button type="button" variant="outline" class="pressable" :disabled="removing" @click="removingItem = null">
-            Cancel
+            {{ t('common.cancel') }}
           </Button>
-          <Button
-            type="button"
-            :variant="removeMode === 'delete' ? 'destructive' : 'default'"
-            class="pressable"
-            :disabled="removing"
-            @click="confirmRemoveStudent"
-          >
-            {{ removing ? 'Removing...' : (removeMode === 'delete' ? 'Delete Permanently' : 'Remove from Payments') }}
+          <Button type="button" variant="destructive" class="pressable" :disabled="removing" @click="confirmRemoveStudent">
+            {{ removing ? 'Processing...' : (removeMode === 'delete' ? 'Delete Permanently' : 'Deactivate Student') }}
           </Button>
         </DialogFooter>
       </DialogContent>

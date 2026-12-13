@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import type { ClassDTO, StudentDetailDTO } from '#shared/types/domain'
+import type { ClassDTO, ReceiptDTO, StudentDetailDTO } from '#shared/types/domain'
+import type { StudentFormSubmitPayload } from '~/components/students/StudentFormDialog.vue'
 import { toast } from 'vue-sonner'
 
 definePageMeta({
@@ -8,7 +9,8 @@ definePageMeta({
 
 const route = useRoute()
 const studentId = computed(() => String(route.params.id))
-const { formatPrice, formatClassLabel } = useFormatters()
+const { t } = useLocale()
+const { formatMoney, formatDate, formatClassLabel, formatPaymentMethod } = useFormatters()
 
 const { data, pending, error, refresh } = useInstantFetch<StudentDetailDTO>(
   () => `/api/students/${studentId.value}`,
@@ -21,7 +23,7 @@ const { data: classes, refresh: refreshClasses } = useInstantFetch<ClassDTO[]>('
   key: 'admin-classes',
 })
 
-useLiveTopics(['students', 'payments', 'classes'], () => {
+useLiveTopics(['students', 'payments', 'classes', 'attendance'], () => {
   void refresh()
   void refreshClasses()
 })
@@ -32,22 +34,42 @@ const showDeleteDialog = ref(false)
 const deleteAlsoUser = ref(true)
 const deleting = ref(false)
 
+const viewingReceiptId = ref<string | null>(null)
+const preloadedReceipt = ref<ReceiptDTO | null>(null)
+
 function openEdit() {
   if (!data.value)
     return
   showEdit.value = true
 }
 
-async function saveEdit(payload: { fullName: string, contact: string | null, classId: string | null }) {
+function openReceipt(id: string | null) {
+  if (!id)
+    return
+  preloadedReceipt.value = data.value?.receipts.find(r => r.id === id) ?? null
+  viewingReceiptId.value = id
+}
+
+async function saveEdit(payload: StudentFormSubmitPayload) {
   markLocalMutation()
   saving.value = true
   try {
     await $fetch(`/api/students/${studentId.value}`, {
       method: 'PATCH',
       body: {
+        student_code: payload.studentCode,
         full_name: payload.fullName,
+        gender: payload.gender,
         contact: payload.contact,
+        parent_phone: payload.parentPhone,
+        address: payload.address,
+        enrollment_date: payload.enrollmentDate,
+        study_time: payload.studyTime,
         class_id: payload.classId,
+        custom_fee_override: payload.customFeeOverride,
+        discount_amount: payload.discountAmount,
+        is_free_tuition: payload.isFreeTuition,
+        notes: payload.notes,
       },
     })
     showEdit.value = false
@@ -55,7 +77,7 @@ async function saveEdit(payload: { fullName: string, contact: string | null, cla
     invalidateFetchCache('admin-summary')
     invalidateFetchCache('payments-')
     invalidateFetchCache('admin-approvals')
-    notifyLiveChange(['students', 'payments'])
+    notifyLiveChange(['students', 'payments', 'classes'])
     toast.success('Student updated')
     await refresh()
   }
@@ -84,7 +106,7 @@ async function toggleActive() {
     invalidateFetchCache('admin-students')
     invalidateFetchCache('admin-summary')
     invalidateFetchCache('payments-')
-    notifyLiveChange(['students'])
+    notifyLiveChange(['students', 'classes'])
     toast.success(nextActive ? 'Student activated' : 'Student deactivated')
   }
   catch (err: any) {
@@ -113,7 +135,7 @@ async function confirmDeleteStudent() {
     invalidateFetchCache('admin-summary')
     invalidateFetchCache('payments-')
     invalidateFetchCache('admin-approvals')
-    notifyLiveChange(['students', 'approvals', 'payments'])
+    notifyLiveChange(['students', 'approvals', 'payments', 'classes'])
     toast.success('Student deleted')
     await navigateTo('/admin/students')
   }
@@ -123,6 +145,16 @@ async function confirmDeleteStudent() {
   finally {
     deleting.value = false
   }
+}
+
+function paymentStatusVariant(status: string): 'default' | 'secondary' | 'destructive' | 'outline' {
+  if (status === 'paid')
+    return 'default'
+  if (status === 'waived')
+    return 'outline'
+  if (status === 'partial')
+    return 'secondary'
+  return 'destructive'
 }
 </script>
 
@@ -148,43 +180,125 @@ async function confirmDeleteStudent() {
         </template>
         <template #badge>
           <div class="flex flex-wrap items-center gap-1.5">
+            <Badge v-if="data.student.student_code" variant="secondary" class="font-mono text-xs">
+              {{ data.student.student_code }}
+            </Badge>
             <Badge :variant="data.student.active ? 'default' : 'secondary'">
-              {{ data.student.active ? 'Active' : 'Inactive' }}
+              {{ data.student.active ? t('common.active') : t('common.inactive') }}
             </Badge>
             <Badge v-if="data.student.classInfo" variant="outline">
-              {{ formatClassLabel(data.student.classInfo) }} · {{ formatPrice(data.student.classInfo.price, data.student.classInfo.currency) }}
+              {{ formatClassLabel(data.student.classInfo) }}
             </Badge>
           </div>
         </template>
         <template #description>
-          {{ data.student.contact || 'No contact on file' }}
+          {{ data.student.contact || data.student.parent_phone || 'No contact on file' }}
           <template v-if="data.student.linkedUser">
             · Telegram: {{ data.student.linkedUser.username ? `@${data.student.linkedUser.username}` : data.student.linkedUser.name }}
           </template>
         </template>
         <template #actions>
           <Button variant="outline" size="sm" class="pressable" @click="openEdit">
-            Edit Info
+            {{ t('common.edit') }}
           </Button>
           <Button variant="outline" size="sm" class="pressable" @click="toggleActive">
             {{ data.student.active ? 'Deactivate' : 'Activate' }}
           </Button>
           <Button variant="destructive" size="sm" class="pressable" @click="requestDelete">
-            Delete
+            {{ t('common.delete') }}
           </Button>
         </template>
       </MotionPageHeader>
 
+      <!-- Profile & Effective Tuition Breakdown -->
+      <div class="grid gap-4 lg:grid-cols-2">
+        <Card class="motion-card">
+          <CardHeader>
+            <CardTitle class="text-base">
+              Student Profile
+            </CardTitle>
+          </CardHeader>
+          <CardContent class="grid grid-cols-2 gap-y-2.5 text-sm">
+            <span class="text-muted-foreground">{{ t('students.code') }}</span>
+            <span class="text-right font-mono">{{ data.student.student_code || '—' }}</span>
+
+            <span class="text-muted-foreground">{{ t('students.gender') }}</span>
+            <span class="text-right capitalize">{{ data.student.gender || '—' }}</span>
+
+            <span class="text-muted-foreground">{{ t('students.contact') }}</span>
+            <span class="text-right">{{ data.student.contact || '—' }}</span>
+
+            <span class="text-muted-foreground">{{ t('students.parentPhone') }}</span>
+            <span class="text-right">{{ data.student.parent_phone || '—' }}</span>
+
+            <span class="text-muted-foreground">{{ t('students.enrollmentDate') }}</span>
+            <span class="text-right">{{ formatDate(data.student.enrollment_date) }}</span>
+
+            <span class="text-muted-foreground">{{ t('students.studyTime') }}</span>
+            <span class="text-right">{{ data.student.study_time || data.student.classInfo?.schedule_time || '—' }}</span>
+
+            <span class="text-muted-foreground">{{ t('students.address') }}</span>
+            <span class="text-right">{{ data.student.address || '—' }}</span>
+
+            <template v-if="data.student.notes">
+              <span class="text-muted-foreground">{{ t('students.notes') }}</span>
+              <span class="text-right">{{ data.student.notes }}</span>
+            </template>
+          </CardContent>
+        </Card>
+
+        <Card class="motion-card">
+          <CardHeader>
+            <CardTitle class="text-base">
+              {{ t('students.effectiveFee') }}
+            </CardTitle>
+          </CardHeader>
+          <CardContent class="space-y-3 text-sm">
+            <div class="grid grid-cols-2 gap-y-2">
+              <span class="text-muted-foreground">Class Monthly Price</span>
+              <span class="text-right tabular-nums">
+                {{ data.student.classInfo ? formatMoney(data.student.classInfo.price, data.student.classInfo.currency) : formatMoney(0, 'USD') }}
+              </span>
+
+              <span class="text-muted-foreground">{{ t('students.customFee') }}</span>
+              <span class="text-right tabular-nums">
+                {{ data.student.custom_fee_override !== null ? formatMoney(data.student.custom_fee_override, data.student.classInfo?.currency || 'USD') : '—' }}
+              </span>
+
+              <span class="text-muted-foreground">{{ t('students.discount') }}</span>
+              <span class="text-right tabular-nums">
+                -{{ formatMoney(data.student.discount_amount, data.student.classInfo?.currency || 'USD') }}
+              </span>
+
+              <span class="text-muted-foreground">{{ t('students.freeTuition') }}</span>
+              <span class="text-right">
+                <Badge :variant="data.student.is_free_tuition ? 'default' : 'outline'">
+                  {{ data.student.is_free_tuition ? 'Yes' : 'No' }}
+                </Badge>
+              </span>
+            </div>
+
+            <div class="flex items-center justify-between rounded-lg border bg-primary/5 px-4 py-3">
+              <span class="font-medium">{{ t('students.effectiveFee') }}</span>
+              <span class="text-lg font-bold text-primary tabular-nums">
+                {{ data.student.is_free_tuition ? t('status.waived') : formatMoney(data.student.effectiveMonthlyFee, data.student.classInfo?.currency || 'USD') }}
+              </span>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      <!-- Payment History -->
       <MotionReveal :delay="80">
         <Card class="motion-card overflow-hidden">
           <CardHeader class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <CardTitle>Payment History</CardTitle>
-              <CardDescription>Monthly tuition records (including partial payments)</CardDescription>
+              <CardTitle>{{ t('students.paymentHistory') }}</CardTitle>
+              <CardDescription>Monthly tuition records with instant receipt printing</CardDescription>
             </div>
             <Button variant="outline" size="sm" class="pressable w-fit" as-child>
               <NuxtLink to="/admin/payments">
-                Manage Payments
+                {{ t('dashboard.managePayments') }}
               </NuxtLink>
             </Button>
           </CardHeader>
@@ -195,9 +309,13 @@ async function confirmDeleteStudent() {
                   <TableHead>Month</TableHead>
                   <TableHead>Fee</TableHead>
                   <TableHead>Paid</TableHead>
-                  <TableHead>Remaining</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Note</TableHead>
+                  <TableHead>{{ t('payments.remaining') }}</TableHead>
+                  <TableHead>{{ t('payments.method') }}</TableHead>
+                  <TableHead>{{ t('common.status') }}</TableHead>
+                  <TableHead>{{ t('common.note') }}</TableHead>
+                  <TableHead class="text-right">
+                    {{ t('dashboard.viewReceipt') }}
+                  </TableHead>
                 </TableRow>
               </TableHeader>
               <TransitionGroup
@@ -211,32 +329,115 @@ async function confirmDeleteStudent() {
                     {{ p.period.slice(0, 7) }}
                   </TableCell>
                   <TableCell class="tabular-nums">
-                    ${{ p.amount }} {{ p.currency }}
+                    {{ formatMoney(p.amount, p.currency) }}
                   </TableCell>
                   <TableCell class="tabular-nums">
-                    ${{ p.paid_amount }}
+                    {{ formatMoney(p.paid_amount, p.currency) }}
                   </TableCell>
                   <TableCell class="tabular-nums">
-                    ${{ Math.max(0, Number((p.amount - p.paid_amount).toFixed(2))) }}
+                    {{ formatMoney(Math.max(0, Number((p.amount - p.paid_amount).toFixed(2))), p.currency) }}
                   </TableCell>
                   <TableCell>
-                    <Badge
-                      :variant="p.status === 'paid' ? 'default' : p.status === 'partial' ? 'secondary' : 'destructive'"
-                      class="capitalize"
-                    >
-                      {{ p.status }}
+                    {{ formatPaymentMethod(p.payment_method) }}
+                  </TableCell>
+                  <TableCell>
+                    <Badge :variant="paymentStatusVariant(p.status)" class="capitalize">
+                      {{ t(`status.${p.status}` as any) }}
                     </Badge>
                   </TableCell>
                   <TableCell class="text-muted-foreground">
                     {{ p.note || '—' }}
                   </TableCell>
+                  <TableCell class="text-right">
+                    <Button
+                      v-if="p.receiptId"
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      class="pressable"
+                      @click="openReceipt(p.receiptId)"
+                    >
+                      <Icon name="i-lucide-receipt" class="mr-1.5 size-3.5" />
+                      {{ p.receiptNumber || t('dashboard.viewReceipt') }}
+                    </Button>
+                    <span v-else class="text-xs text-muted-foreground">—</span>
+                  </TableCell>
                 </TableRow>
                 <TableRow v-if="data.payments.length === 0" key="empty-payment-history">
-                  <TableCell colspan="6" class="py-6 text-center text-muted-foreground">
+                  <TableCell colspan="8" class="py-6 text-center text-muted-foreground">
                     No payment records yet.
                   </TableCell>
                 </TableRow>
               </TransitionGroup>
+            </Table>
+          </CardContent>
+        </Card>
+      </MotionReveal>
+
+      <!-- Attendance History -->
+      <MotionReveal :delay="120">
+        <Card class="motion-card overflow-hidden">
+          <CardHeader class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <CardTitle>{{ t('students.attendanceHistory') }}</CardTitle>
+              <CardDescription>
+                {{ t('status.present') }}: {{ data.attendance.summary.present }} ·
+                {{ t('status.late') }}: {{ data.attendance.summary.late }} ·
+                {{ t('status.absent') }}: {{ data.attendance.summary.absent }}
+              </CardDescription>
+            </div>
+            <div class="flex items-center gap-3">
+              <Badge variant="secondary" class="text-sm font-bold tabular-nums">
+                {{ data.attendance.summary.rate }}%
+              </Badge>
+              <Button variant="outline" size="sm" class="pressable" as-child>
+                <NuxtLink to="/admin/attendance">
+                  {{ t('nav.attendance') }}
+                </NuxtLink>
+              </Button>
+            </div>
+          </CardHeader>
+          <CardContent class="space-y-4">
+            <MotionProgressBar
+              :value="data.attendance.summary.present + data.attendance.summary.late"
+              :max="Math.max(1, data.attendance.summary.total)"
+              tone="emerald"
+            />
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Date</TableHead>
+                  <TableHead>{{ t('nav.classes') }}</TableHead>
+                  <TableHead>{{ t('common.status') }}</TableHead>
+                  <TableHead>{{ t('common.note') }}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <tbody>
+                <TableRow v-for="rec in data.attendance.records" :key="rec.id">
+                  <TableCell class="font-medium tabular-nums">
+                    {{ rec.date }}
+                  </TableCell>
+                  <TableCell class="text-muted-foreground">
+                    {{ rec.className || '—' }}
+                  </TableCell>
+                  <TableCell>
+                    <Badge
+                      :variant="rec.status === 'present' ? 'default' : rec.status === 'late' ? 'secondary' : 'destructive'"
+                      class="capitalize"
+                    >
+                      {{ t(`status.${rec.status}` as any) }}
+                    </Badge>
+                  </TableCell>
+                  <TableCell class="text-muted-foreground">
+                    {{ rec.note || '—' }}
+                  </TableCell>
+                </TableRow>
+                <TableRow v-if="data.attendance.records.length === 0">
+                  <TableCell colspan="4" class="py-6 text-center text-muted-foreground">
+                    {{ t('portal.noAttendance') }}
+                  </TableCell>
+                </TableRow>
+              </tbody>
             </Table>
           </CardContent>
         </Card>
@@ -249,6 +450,12 @@ async function confirmDeleteStudent() {
       :classes="classes ?? []"
       :saving="saving"
       @submit="saveEdit"
+    />
+
+    <PaymentsReceiptModal
+      :receipt-id="viewingReceiptId"
+      :initial-receipt="preloadedReceipt"
+      @close="viewingReceiptId = null; preloadedReceipt = null"
     />
 
     <Dialog v-model:open="showDeleteDialog">
@@ -270,7 +477,7 @@ async function confirmDeleteStudent() {
         </label>
         <DialogFooter>
           <Button type="button" variant="outline" class="pressable" :disabled="deleting" @click="showDeleteDialog = false">
-            Cancel
+            {{ t('common.cancel') }}
           </Button>
           <Button type="button" variant="destructive" class="pressable" :disabled="deleting" @click="confirmDeleteStudent">
             {{ deleting ? 'Removing...' : 'Remove Student' }}
