@@ -54,29 +54,26 @@ async function fetchActiveStudentsForBilling(supabase: SupabaseClient): Promise<
   }
 
   if (isMissingColumnError(primary.error)) {
-    const classRes = await supabase
-      .from('students')
-      .select('id, full_name, contact, active, app_user_id, class_id')
-      .eq('active', true)
-      .order('full_name', { ascending: true })
-
-    if (!classRes.error) {
-      return (classRes.data ?? []) as StudentBillingRow[]
-    }
-
-    if (isMissingClassesSchemaError(classRes.error)) {
-      const fallbackRes = await supabase
+    const selects = [
+      'id, full_name, contact, active, app_user_id, student_code, custom_fee_override, discount_amount, is_free_tuition',
+      'id, full_name, contact, active, app_user_id, class_id',
+      'id, full_name, contact, active, app_user_id',
+    ]
+    let lastError = primary.error
+    for (const cols of selects) {
+      const res = await supabase
         .from('students')
-        .select('id, full_name, contact, active, app_user_id')
+        .select(cols)
         .eq('active', true)
         .order('full_name', { ascending: true })
 
-      if (fallbackRes.error)
-        throw createError({ statusCode: 500, message: fallbackRes.error.message })
-      return (fallbackRes.data ?? []) as StudentBillingRow[]
+      if (!res.error)
+        return (res.data ?? []) as StudentBillingRow[]
+      lastError = res.error
+      if (!isMissingColumnError(res.error) && !isMissingClassesSchemaError(res.error))
+        throw createError({ statusCode: 500, message: res.error.message })
     }
-
-    throw createError({ statusCode: 500, message: classRes.error.message })
+    throw createError({ statusCode: 500, message: lastError.message })
   }
 
   throw createError({ statusCode: 500, message: primary.error.message })
@@ -384,16 +381,29 @@ export async function upsertPayment(
   ])
 
   let studentRow: { id: string, full_name: string, student_code?: string | null, class_id?: string | null } | null = null
-  if (studentRes.error && isMissingColumnError(studentRes.error)) {
-    const fallbackStu = await supabase
-      .from('students')
-      .select('id, full_name, class_id')
-      .eq('id', input.studentId)
-      .maybeSingle()
-    studentRow = fallbackStu.data ?? null
-  }
-  else {
+  if (!studentRes.error) {
     studentRow = studentRes.data ?? null
+  }
+  else if (isMissingColumnError(studentRes.error)) {
+    const selects = [
+      'id, full_name, student_code',
+      'id, full_name, class_id',
+      'id, full_name',
+    ]
+    for (const cols of selects) {
+      const fallbackStu = await supabase
+        .from('students')
+        .select(cols)
+        .eq('id', input.studentId)
+        .maybeSingle()
+
+      if (!fallbackStu.error) {
+        studentRow = (fallbackStu.data as typeof studentRow) ?? null
+        break
+      }
+      if (!isMissingColumnError(fallbackStu.error))
+        break
+    }
   }
 
   const existing = existingRes.error ? null : (existingRes.data as Record<string, any> | null)

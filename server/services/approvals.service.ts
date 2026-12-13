@@ -5,7 +5,7 @@ import { formatStudentCode } from '#shared/utils/tuition'
 import { createError } from 'h3'
 import { isMissingClassesSchemaError, listClassSummariesMap } from './classes.service'
 
-const CLASS_MIGRATION_HINT = 'Assigning a class requires running supabase/migrations/0004_classes.sql in Supabase SQL Editor first.'
+const CLASS_MIGRATION_HINT = 'Assigning a class requires running supabase/migrations/0005_class_grade_and_student_class.sql in Supabase SQL Editor first.'
 
 function isMissingStudentCodeColumn(err: { code?: string, message?: string } | null): boolean {
   if (!err)
@@ -208,7 +208,56 @@ export async function updateApproval(
       .select('id, full_name, contact, active, app_user_id, class_id')
       .single()
 
-    if (insertError && isMissingStudentCodeColumn(insertError) && !isMissingClassesSchemaError(insertError)) {
+    if (isMissingClassesSchemaError(insertError)) {
+      if (input.createStudent.class_id)
+        throw createError({ statusCode: 400, message: CLASS_MIGRATION_HINT })
+
+      const noClassPayload: Record<string, unknown> = {
+        full_name: input.createStudent.full_name,
+        contact: input.createStudent.contact || null,
+        active: true,
+        app_user_id: targetUserId,
+      }
+      if (studentCode)
+        noClassPayload.student_code = studentCode
+
+      const noClassInsert = await supabase
+        .from('students')
+        .insert(noClassPayload)
+        .select('id, full_name, contact, active, app_user_id')
+        .single()
+
+      if (!noClassInsert.error) {
+        createdStudent = {
+          ...noClassInsert.data,
+          class_id: null,
+        }
+      }
+      else if (isMissingStudentCodeColumn(noClassInsert.error)) {
+        const fallbackInsert = await supabase
+          .from('students')
+          .insert({
+            full_name: input.createStudent.full_name,
+            contact: input.createStudent.contact || null,
+            active: true,
+            app_user_id: targetUserId,
+          })
+          .select('id, full_name, contact, active, app_user_id')
+          .single()
+
+        if (fallbackInsert.error)
+          throw createError({ statusCode: 500, message: fallbackInsert.error.message })
+
+        createdStudent = {
+          ...fallbackInsert.data,
+          class_id: null,
+        }
+      }
+      else {
+        throw createError({ statusCode: 500, message: noClassInsert.error.message })
+      }
+    }
+    else if (insertError && isMissingStudentCodeColumn(insertError)) {
       const retryNoCode = await supabase
         .from('students')
         .insert({
@@ -224,29 +273,6 @@ export async function updateApproval(
       if (retryNoCode.error)
         throw createError({ statusCode: 500, message: retryNoCode.error.message })
       createdStudent = retryNoCode.data
-    }
-    else if (isMissingClassesSchemaError(insertError)) {
-      if (input.createStudent.class_id)
-        throw createError({ statusCode: 400, message: CLASS_MIGRATION_HINT })
-
-      const fallbackInsert = await supabase
-        .from('students')
-        .insert({
-          full_name: input.createStudent.full_name,
-          contact: input.createStudent.contact || null,
-          active: true,
-          app_user_id: targetUserId,
-        })
-        .select('id, full_name, contact, active, app_user_id')
-        .single()
-
-      if (fallbackInsert.error)
-        throw createError({ statusCode: 500, message: fallbackInsert.error.message })
-
-      createdStudent = {
-        ...fallbackInsert.data,
-        class_id: null,
-      }
     }
     else {
       if (insertError)

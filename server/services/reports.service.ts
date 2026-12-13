@@ -28,6 +28,36 @@ function formatMonthShort(month: string): string {
   return d.toLocaleDateString('en-US', { month: 'short', year: '2-digit', timeZone: 'UTC' })
 }
 
+async function fetchStudentsForReport(
+  supabase: SupabaseClient,
+  primaryRes: { data: Array<Record<string, any>> | null, error: { code?: string, message?: string } | null },
+): Promise<Array<Record<string, any>>> {
+  if (!primaryRes.error)
+    return primaryRes.data ?? []
+
+  if (!isMissingSchemaError(primaryRes.error))
+    throw createError({ statusCode: 500, message: primaryRes.error.message })
+
+  // Ordered fallback ladder: 0006 without 0005 -> 0005 without 0006 -> base 0001
+  const selects = [
+    'id, full_name, student_code',
+    'id, full_name, class_id',
+    'id, full_name',
+  ]
+
+  let lastError = primaryRes.error
+  for (const cols of selects) {
+    const res = await supabase.from('students').select(cols)
+    if (!res.error)
+      return (res.data ?? []) as Array<Record<string, any>>
+    lastError = res.error
+    if (!isMissingSchemaError(res.error))
+      throw createError({ statusCode: 500, message: res.error.message })
+  }
+
+  throw createError({ statusCode: 500, message: lastError.message })
+}
+
 export async function getFinancialReport(
   supabase: SupabaseClient,
   filters: ReportQueryInput = {},
@@ -50,18 +80,7 @@ export async function getFinancialReport(
       .select('id, payment_id, student_id, amount_paid, payment_date, period'),
   ])
 
-  let studentRows: Array<Record<string, any>> = []
-  if (studentsRes.error && isMissingSchemaError(studentsRes.error)) {
-    const fbStu = await supabase.from('students').select('id, full_name, class_id')
-    if (fbStu.error)
-      throw createError({ statusCode: 500, message: fbStu.error.message })
-    studentRows = fbStu.data ?? []
-  }
-  else {
-    if (studentsRes.error)
-      throw createError({ statusCode: 500, message: studentsRes.error.message })
-    studentRows = studentsRes.data ?? []
-  }
+  const studentRows = await fetchStudentsForReport(supabase, studentsRes)
 
   let rawPayments: Array<Record<string, any>> = []
   if (paymentsRes.error && isMissingSchemaError(paymentsRes.error)) {

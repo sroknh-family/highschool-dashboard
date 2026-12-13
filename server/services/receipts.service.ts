@@ -183,25 +183,30 @@ export async function listLatestReceiptsByPaymentIds(
   paymentIds: string[],
 ): Promise<Map<string, ReceiptDTO>> {
   const map = new Map<string, ReceiptDTO>()
-  if (paymentIds.length === 0)
+  const uniqueIds = [...new Set(paymentIds.filter(Boolean))]
+  if (uniqueIds.length === 0)
     return map
 
-  const { data, error } = await supabase
-    .from('receipts')
-    .select('*')
-    .in('payment_id', paymentIds)
-    .order('created_at', { ascending: false })
+  const CHUNK_SIZE = 100
+  for (let i = 0; i < uniqueIds.length; i += CHUNK_SIZE) {
+    const chunk = uniqueIds.slice(i, i + CHUNK_SIZE)
+    const { data, error } = await supabase
+      .from('receipts')
+      .select('*')
+      .in('payment_id', chunk)
+      .order('created_at', { ascending: false })
 
-  if (error) {
-    if (isMissingReceiptsSchemaError(error))
-      return map
-    throw createError({ statusCode: 500, message: error.message })
-  }
+    if (error) {
+      if (isMissingReceiptsSchemaError(error))
+        return map
+      throw createError({ statusCode: 500, message: error.message })
+    }
 
-  for (const row of data ?? []) {
-    const normalized = normalizeReceiptRow(row)
-    if (!map.has(normalized.payment_id)) {
-      map.set(normalized.payment_id, normalized)
+    for (const row of data ?? []) {
+      const normalized = normalizeReceiptRow(row)
+      if (!map.has(normalized.payment_id)) {
+        map.set(normalized.payment_id, normalized)
+      }
     }
   }
   return map

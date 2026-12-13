@@ -27,6 +27,33 @@ function formatMonthShort(month: string): string {
   return date.toLocaleDateString('en-US', { month: 'short', year: '2-digit', timeZone: 'UTC' })
 }
 
+async function fetchStudentsForSummary(
+  supabase: SupabaseClient,
+  primaryRes: { data: Array<Record<string, any>> | null, error: { code?: string, message?: string } | null },
+): Promise<Array<Record<string, any>>> {
+  if (!primaryRes.error)
+    return primaryRes.data ?? []
+
+  if (!isMissingSchemaError(primaryRes.error))
+    throw createError({ statusCode: 500, message: primaryRes.error.message })
+
+  const selects = [
+    'id, full_name, student_code, enrollment_date, created_at',
+    'id, full_name, class_id, created_at',
+    'id, full_name, created_at',
+  ]
+
+  for (const cols of selects) {
+    const res = await supabase.from('students').select(cols)
+    if (!res.error)
+      return (res.data ?? []) as Array<Record<string, any>>
+    if (!isMissingSchemaError(res.error))
+      throw createError({ statusCode: 500, message: res.error.message })
+  }
+
+  return []
+}
+
 export async function getAdminSummary(supabase: SupabaseClient): Promise<AdminSummaryDTO> {
   const currentMonth = new Date().toISOString().slice(0, 7)
   const monthStartIso = `${currentMonth}-01T00:00:00.000Z`
@@ -60,14 +87,7 @@ export async function getAdminSummary(supabase: SupabaseClient): Promise<AdminSu
       .limit(10),
   ])
 
-  let studentRows: Array<Record<string, any>> = []
-  if (allStudentsRes.error && isMissingSchemaError(allStudentsRes.error)) {
-    const fbStu = await supabase.from('students').select('id, full_name, class_id, created_at')
-    studentRows = fbStu.data ?? []
-  }
-  else {
-    studentRows = allStudentsRes.data ?? []
-  }
+  const studentRows = await fetchStudentsForSummary(supabase, allStudentsRes)
 
   const totalStudents = studentRows.length
   let newRegistrationsThisMonth = 0
