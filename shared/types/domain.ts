@@ -3,7 +3,6 @@ export type AnnouncementCategory = 'general' | 'homework' | 'exam' | 'schedule' 
 export type PaymentStatus = 'paid' | 'partial' | 'unpaid' | 'overdue' | 'waived'
 export type PaymentMethod = 'cash' | 'bank_transfer' | 'khqr'
 export type StudentGender = 'male' | 'female' | 'other'
-export type AttendanceStatus = 'present' | 'late' | 'absent'
 export type AppLocale = 'en' | 'km'
 export type AppCurrency = 'USD' | 'KHR'
 export type UserRole = 'admin' | 'student'
@@ -16,7 +15,6 @@ export type LiveTopic
     | 'documents'
     | 'schedule'
     | 'classes'
-    | 'attendance'
     | 'settings'
 
 export interface LivePulseDTO {
@@ -100,23 +98,6 @@ export interface ReceiptDTO {
   created_at: string
 }
 
-export interface AttendanceSummaryDTO {
-  present: number
-  late: number
-  absent: number
-  total: number
-  rate: number
-}
-
-export interface StudentAttendanceRecordDTO {
-  id: string
-  date: string
-  status: AttendanceStatus
-  note: string | null
-  class_id: string | null
-  className: string | null
-}
-
 export interface StudentDetailDTO {
   student: StudentDTO
   payments: Array<{
@@ -138,10 +119,6 @@ export interface StudentDetailDTO {
     receiptNumber: string | null
   }>
   receipts: ReceiptDTO[]
-  attendance: {
-    summary: AttendanceSummaryDTO
-    records: StudentAttendanceRecordDTO[]
-  }
 }
 
 export interface PaymentItemDTO {
@@ -323,57 +300,6 @@ export interface AdminSummaryDTO {
   } | null
 }
 
-export interface AttendanceEntryDTO {
-  studentId: string
-  studentCode: string | null
-  fullName: string
-  classId: string | null
-  classInfo: ClassSummaryDTO | null
-  status: AttendanceStatus | null
-  note: string
-}
-
-export interface AttendanceDayDTO {
-  date: string
-  classId: string | null
-  summary: {
-    present: number
-    late: number
-    absent: number
-    unmarked: number
-    total: number
-  }
-  entries: AttendanceEntryDTO[]
-}
-
-export interface AttendanceCalendarDayDTO {
-  date: string
-  present: number
-  late: number
-  absent: number
-  total: number
-}
-
-export interface AttendanceStudentReportDTO {
-  studentId: string
-  studentCode: string | null
-  fullName: string
-  classId: string | null
-  classInfo: ClassSummaryDTO | null
-  present: number
-  late: number
-  absent: number
-  totalDays: number
-  rate: number
-}
-
-export interface AttendanceReportDTO {
-  month: string
-  classId: string | null
-  calendarDays: AttendanceCalendarDayDTO[]
-  students: AttendanceStudentReportDTO[]
-}
-
 export interface FinancialReportPaymentDTO {
   paymentId: string
   studentId: string
@@ -426,10 +352,6 @@ export interface StudentPortalMeDTO {
     paidAt: string | null
   } | null
   receipts: ReceiptDTO[]
-  attendance: {
-    summary: AttendanceSummaryDTO
-    records: StudentAttendanceRecordDTO[]
-  }
   paymentQrUrl: string | null
   schoolName: string
 }

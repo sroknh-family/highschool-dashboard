@@ -36,10 +36,6 @@ export async function getStudentPortalMe(
       currentMonth,
       currentPayment: null,
       receipts: [],
-      attendance: {
-        summary: { present: 0, late: 0, absent: 0, total: 0, rate: 0 },
-        records: [],
-      },
       paymentQrUrl: settings.payment_qr_url,
       schoolName: settings.school_name,
     }
@@ -94,7 +90,6 @@ export async function getStudentPortalMe(
     currentMonth,
     currentPayment,
     receipts: detail.receipts,
-    attendance: detail.attendance,
     paymentQrUrl: settings.payment_qr_url,
     schoolName: settings.school_name,
   }

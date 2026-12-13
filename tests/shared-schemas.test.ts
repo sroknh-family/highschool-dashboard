@@ -1,6 +1,5 @@
 import { createAnnouncementSchema, updateAnnouncementSchema } from '#shared/schemas/announcements'
 import { patchApprovalSchema } from '#shared/schemas/approvals'
-import { saveAttendanceSchema } from '#shared/schemas/attendance'
 import { createClassSchema, updateClassSchema } from '#shared/schemas/classes'
 import { updateDocumentSchema } from '#shared/schemas/documents'
 import { generateInvoicesSchema, resolvePaymentState, upsertPaymentSchema } from '#shared/schemas/payments'
@@ -201,7 +200,7 @@ describe('shared Zod validation schemas', () => {
     }).success).toBe(false)
   })
 
-  it('validates upgraded student, payment waiver/overdue, attendance, settings, and report schemas', () => {
+  it('validates upgraded student, payment waiver/overdue, settings, and report schemas', () => {
     expect(createStudentSchema.safeParse({
       full_name: 'Sokha Dara',
       student_code: 'STU-2026-0001',
@@ -250,19 +249,6 @@ describe('shared Zod validation schemas', () => {
       remaining: 60,
       status: 'overdue',
     })
-
-    expect(saveAttendanceSchema.safeParse({
-      date: '2026-12-13',
-      classId: VALID_UUID,
-      records: [
-        { studentId: VALID_UUID, status: 'present', note: 'On time' },
-      ],
-    }).success).toBe(true)
-
-    expect(saveAttendanceSchema.safeParse({
-      date: '2026-12-13',
-      records: [],
-    }).success).toBe(false)
 
     expect(updateSchoolSettingsSchema.safeParse({
       school_name: 'Newton Academy',

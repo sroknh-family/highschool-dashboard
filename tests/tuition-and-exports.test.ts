@@ -1,6 +1,5 @@
 import { buildPdfFromJpegPages } from '#shared/utils/pdfBuilder'
 import {
-  calculateAttendanceStats,
   calculateEffectiveTuition,
   computeDueDate,
   formatReceiptNumber,
@@ -11,7 +10,7 @@ import {
 import { buildXlsxWorkbook } from '#shared/utils/xlsxExport'
 import { describe, expect, it } from 'vitest'
 
-describe('tuition, attendance, and export utilities', () => {
+describe('tuition and export utilities', () => {
   it('computes effective tuition with custom overrides, discounts, adjustments, and free waivers', () => {
     expect(calculateEffectiveTuition({
       classPrice: 80,
@@ -67,29 +66,6 @@ describe('tuition, attendance, and export utilities', () => {
     expect(formatStudentCode(2026, 7)).toBe('STU-2026-0007')
     expect(formatReceiptNumber('2026-12', 14)).toBe('RCP-202612-0014')
     expect(getLastNMonths('2026-02', 3)).toEqual(['2025-12', '2026-01', '2026-02'])
-  })
-
-  it('computes attendance stats accurately', () => {
-    expect(calculateAttendanceStats([])).toEqual({
-      present: 0,
-      late: 0,
-      absent: 0,
-      total: 0,
-      rate: 0,
-    })
-
-    expect(calculateAttendanceStats([
-      { status: 'present' },
-      { status: 'present' },
-      { status: 'late' },
-      { status: 'absent' },
-    ])).toEqual({
-      present: 2,
-      late: 1,
-      absent: 1,
-      total: 4,
-      rate: 75,
-    })
   })
 
   it('builds a valid OOXML .xlsx zip archive preserving Khmer UTF-8 strings', () => {

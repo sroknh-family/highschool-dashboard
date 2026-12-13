@@ -36,12 +36,6 @@ export const navMenu: NavMenu[] = [
         icon: 'i-lucide-book-open',
         link: '/admin/classes',
       },
-      {
-        title: 'Attendance',
-        labelKey: 'nav.attendance',
-        icon: 'i-lucide-calendar-check-2',
-        link: '/admin/attendance',
-      },
     ],
   },
   {

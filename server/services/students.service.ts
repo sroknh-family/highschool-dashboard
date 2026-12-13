@@ -1,16 +1,14 @@
 import type { CreateStudentInput, UpdateStudentInput } from '#shared/schemas/students'
 import type {
-  AttendanceStatus,
   ClassSummaryDTO,
   PaymentMethod,
   PaymentStatus,
-  StudentAttendanceRecordDTO,
   StudentDetailDTO,
   StudentDTO,
   StudentGender,
 } from '#shared/types/domain'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { calculateAttendanceStats, calculateEffectiveTuition, formatStudentCode, roundCurrency } from '#shared/utils/tuition'
+import { calculateEffectiveTuition, formatStudentCode, roundCurrency } from '#shared/utils/tuition'
 import { createError } from 'h3'
 import { deleteAppUser } from './approvals.service'
 import { isMissingClassesSchemaError, listClassSummariesMap } from './classes.service'
@@ -290,87 +288,6 @@ export async function createStudent(supabase: SupabaseClient, input: CreateStude
   return data
 }
 
-async function listStudentAttendanceRecords(
-  supabase: SupabaseClient,
-  studentId: string,
-  classMap: Map<string, ClassSummaryDTO>,
-): Promise<StudentAttendanceRecordDTO[]> {
-  const primary = await supabase
-    .from('attendance')
-    .select('id, session_id, status, class_id, attendance_date, note')
-    .eq('student_id', studentId)
-
-  let rows: Array<Record<string, any>>
-  if (isMissingSchemaError(primary.error)) {
-    const fallback = await supabase
-      .from('attendance')
-      .select('id, session_id, status')
-      .eq('student_id', studentId)
-
-    if (fallback.error) {
-      if (isMissingSchemaError(fallback.error))
-        return []
-      throw createError({ statusCode: 500, message: fallback.error.message })
-    }
-    rows = fallback.data ?? []
-  }
-  else {
-    if (primary.error)
-      throw createError({ statusCode: 500, message: primary.error.message })
-    rows = primary.data ?? []
-  }
-
-  if (rows.length === 0)
-    return []
-
-  const sessionIds = [...new Set(rows.map(r => r.session_id).filter(Boolean))]
-  const sessionMap = new Map<string, { session_date: string, class_id: string | null }>()
-  if (sessionIds.length > 0) {
-    const sessionPrimary = await supabase
-      .from('class_sessions')
-      .select('id, session_date, class_id')
-      .in('id', sessionIds)
-
-    let sessionRows: Array<Record<string, any>> = []
-    if (isMissingSchemaError(sessionPrimary.error)) {
-      const sessionFallback = await supabase
-        .from('class_sessions')
-        .select('id, session_date')
-        .in('id', sessionIds)
-      if (!sessionFallback.error)
-        sessionRows = sessionFallback.data ?? []
-    }
-    else if (!sessionPrimary.error) {
-      sessionRows = sessionPrimary.data ?? []
-    }
-
-    for (const s of sessionRows) {
-      sessionMap.set(s.id, {
-        session_date: s.session_date,
-        class_id: s.class_id ?? null,
-      })
-    }
-  }
-
-  return rows
-    .map((r) => {
-      const session = sessionMap.get(r.session_id)
-      const date = String(r.attendance_date || session?.session_date || '')
-      const cid = (r.class_id ?? session?.class_id ?? null) as string | null
-      const cls = cid ? classMap.get(cid) : null
-      return {
-        id: r.id,
-        date,
-        status: (r.status || 'present') as AttendanceStatus,
-        note: r.note ?? null,
-        class_id: cid,
-        className: cls ? (cls.grade ? `${cls.subject} · ${cls.grade}` : cls.subject) : null,
-      }
-    })
-    .filter(r => Boolean(r.date))
-    .sort((a, b) => b.date.localeCompare(a.date))
-}
-
 export async function getStudentDetail(supabase: SupabaseClient, studentId: string): Promise<StudentDetailDTO> {
   const [classMap, primaryStudentRes, primaryPayRes, receipts] = await Promise.all([
     listClassSummariesMap(supabase),
@@ -456,10 +373,7 @@ export async function getStudentDetail(supabase: SupabaseClient, studentId: stri
   }
 
   const paymentIds = rawPayments.map(p => p.id).filter(Boolean)
-  const [receiptsMap, attendanceRecords] = await Promise.all([
-    listLatestReceiptsByPaymentIds(supabase, paymentIds),
-    listStudentAttendanceRecords(supabase, studentId, classMap),
-  ])
+  const receiptsMap = await listLatestReceiptsByPaymentIds(supabase, paymentIds)
 
   return {
     student: normalizeStudentRow(studentRow, classMap),
@@ -495,10 +409,6 @@ export async function getStudentDetail(supabase: SupabaseClient, studentId: stri
       }
     }),
     receipts,
-    attendance: {
-      summary: calculateAttendanceStats(attendanceRecords),
-      records: attendanceRecords,
-    },
   }
 }
 

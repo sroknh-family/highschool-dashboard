@@ -2,7 +2,6 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { describe, expect, it, vi } from 'vitest'
 import { createAnnouncement, listAnnouncements } from '../server/services/announcements.service'
 import { listApprovals, updateApproval } from '../server/services/approvals.service'
-import { getAttendanceByDate, getAttendanceReport, saveAttendance } from '../server/services/attendance.service'
 import { createClass, listClasses, updateClass } from '../server/services/classes.service'
 import { createDocumentDownloadUrl, listDocuments, uploadDocument } from '../server/services/documents.service'
 import { generateMonthlyInvoices, getPaymentsByMonth, upsertPayment } from '../server/services/payments.service'
@@ -576,7 +575,7 @@ describe('teacher multi-class part-time workflow (E2E)', () => {
     expect(afterDeletePayments.items).toHaveLength(0)
   })
 
-  it('handles invoice generation, class price isolation, receipts, attendance, reports, student portal, and settings backup', async () => {
+  it('handles invoice generation, class price isolation, receipts, reports, student portal, and settings backup', async () => {
     const teacherId = crypto.randomUUID()
     const studentUserA = crypto.randomUUID()
     const studentUserB = crypto.randomUUID()
@@ -723,32 +722,9 @@ describe('teacher multi-class part-time workflow (E2E)', () => {
       getReceiptById(supabase, paidRes.receipt!.id, { studentAppUserId: studentUserB }),
     ).rejects.toMatchObject({ statusCode: 403 })
 
-    // Attendance save & monthly report
-    const attSaved = await saveAttendance(supabase, {
-      date: todayIso,
-      classId: cls.id,
-      records: [
-        { studentId: stuA.id, status: 'present', note: 'On time' },
-        { studentId: stuB.id, status: 'late', note: '5m late' },
-        { studentId: stuC.id, status: 'absent', note: null },
-      ],
-    }, teacherId)
-    expect(attSaved.summary.present).toBe(1)
-    expect(attSaved.summary.late).toBe(1)
-    expect(attSaved.summary.absent).toBe(1)
-
-    const attDay = await getAttendanceByDate(supabase, todayIso, cls.id)
-    expect(attDay.entries).toHaveLength(3)
-
-    const attReport = await getAttendanceReport(supabase, currentMonth, cls.id)
-    expect(attReport.calendarDays).toHaveLength(1)
-    expect(attReport.students.find(s => s.studentId === stuA.id)?.rate).toBe(100)
-    expect(attReport.students.find(s => s.studentId === stuC.id)?.rate).toBe(0)
-
-    // Student detail includes receipt & attendance
+    // Student detail includes receipt
     const stuADetail = await getStudentDetail(supabase, stuA.id)
     expect(stuADetail.receipts).toHaveLength(1)
-    expect(stuADetail.attendance.summary.present).toBe(1)
 
     // Financial report & Admin summary
     const report = await getFinancialReport(supabase, {
@@ -770,12 +746,10 @@ describe('teacher multi-class part-time workflow (E2E)', () => {
     expect(portalA.currentPayment?.paidAmount).toBe(30)
     expect(portalA.currentPayment?.remaining).toBe(20)
     expect(portalA.receipts).toHaveLength(1)
-    expect(portalA.attendance.summary.present).toBe(1)
 
     // Backup export
     const backup = await exportFullBackup(supabase)
     expect(backup.tables.students).toHaveLength(3)
     expect(backup.tables.receipts).toHaveLength(1)
-    expect(backup.tables.attendance).toHaveLength(3)
   })
 })

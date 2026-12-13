@@ -11,7 +11,6 @@ const en = {
   'nav.approvals': 'Approvals',
   'nav.students': 'Students',
   'nav.classes': 'Classes',
-  'nav.attendance': 'Attendance',
   'nav.payments': 'Payments & Invoices',
   'nav.reports': 'Financial Reports',
   'nav.documents': 'Documents',
@@ -56,10 +55,6 @@ const en = {
   'status.unpaid': 'Unpaid',
   'status.overdue': 'Overdue',
   'status.waived': 'Waived',
-  'status.present': 'Present',
-  'status.late': 'Late',
-  'status.absent': 'Absent',
-  'status.unmarked': 'Unmarked',
   'method.cash': 'Cash',
   'method.bank_transfer': 'Bank Transfer',
   'method.khqr': 'KHQR',
@@ -116,7 +111,6 @@ const en = {
   'students.effectiveFee': 'Effective Monthly Fee',
   'students.notes': 'Notes',
   'students.paymentHistory': 'Payment History',
-  'students.attendanceHistory': 'Attendance History',
 
   // Classes
   'classes.title': 'Classes',
@@ -150,17 +144,6 @@ const en = {
   'payments.downloadPdf': 'Download PDF',
   'payments.printReceipt': 'Print Receipt',
 
-  // Attendance
-  'attendance.title': 'Attendance',
-  'attendance.description': 'Track daily attendance by class, review the monthly calendar, and export summaries.',
-  'attendance.dailyTab': 'Daily Tracker',
-  'attendance.calendarTab': 'Attendance Calendar',
-  'attendance.reportTab': 'Monthly Report',
-  'attendance.markAllPresent': 'Mark All Present',
-  'attendance.saveAttendance': 'Save Attendance',
-  'attendance.rate': 'Attendance Rate',
-  'attendance.totalDays': 'Total Days',
-
   // Financial Reports
   'reports.title': 'Financial Reports',
   'reports.description': 'Daily, monthly, and yearly tuition revenue, outstanding balances, and Excel/PDF exports.',
@@ -189,7 +172,7 @@ const en = {
   'settings.logoUpload': 'School Logo',
   'settings.khqrUpload': 'KHQR Payment QR Code',
   'settings.backupTitle': 'Database Backup',
-  'settings.backupDesc': 'Download a complete JSON snapshot of students, classes, payments, receipts, attendance, and settings.',
+  'settings.backupDesc': 'Download a complete JSON snapshot of students, classes, payments, receipts, and settings.',
   'settings.downloadBackup': 'Download JSON Backup',
 
   // Student Portal
@@ -197,9 +180,6 @@ const en = {
   'portal.payKhqr': 'Pay via KHQR',
   'portal.pastReceipts': 'Payment Receipts',
   'portal.noReceipts': 'No payment receipts issued yet.',
-  'portal.attendanceTitle': 'My Attendance',
-  'portal.recentAttendance': 'Recent Attendance',
-  'portal.noAttendance': 'No attendance records yet.',
 } as const
 
 export type I18nKey = keyof typeof en
@@ -215,7 +195,6 @@ const km: Record<I18nKey, string> = {
   'nav.approvals': 'ការអនុម័តគណនី',
   'nav.students': 'សិស្ស',
   'nav.classes': 'ថ្នាក់រៀន',
-  'nav.attendance': 'វត្តមាន',
   'nav.payments': 'ការបង់ប្រាក់ និងវិក្កយបត្រ',
   'nav.reports': 'របាយការណ៍ហិរញ្ញវត្ថុ',
   'nav.documents': 'ឯកសារមេរៀន',
@@ -260,10 +239,6 @@ const km: Record<I18nKey, string> = {
   'status.unpaid': 'មិនទាន់បង់',
   'status.overdue': 'ហួសកំណត់',
   'status.waived': 'លើកលែងថ្លៃ',
-  'status.present': 'មករៀន',
-  'status.late': 'មកយឺត',
-  'status.absent': 'អវត្តមាន',
-  'status.unmarked': 'មិនទាន់កត់',
   'method.cash': 'សាច់ប្រាក់',
   'method.bank_transfer': 'ផ្ទេរប្រាក់តាមធនាគារ',
   'method.khqr': 'KHQR',
@@ -320,7 +295,6 @@ const km: Record<I18nKey, string> = {
   'students.effectiveFee': 'ថ្លៃសិក្សាត្រូវបង់ប្រចាំខែ',
   'students.notes': 'កំណត់ចំណាំ',
   'students.paymentHistory': 'ប្រវត្តិការបង់ប្រាក់',
-  'students.attendanceHistory': 'ប្រវត្តិវត្តមាន',
 
   // Classes
   'classes.title': 'ថ្នាក់រៀន',
@@ -354,17 +328,6 @@ const km: Record<I18nKey, string> = {
   'payments.downloadPdf': 'ទាញយក PDF',
   'payments.printReceipt': 'បោះពុម្ពបង្កាន់ដៃ',
 
-  // Attendance
-  'attendance.title': 'ការគ្រប់គ្រងវត្តមាន',
-  'attendance.description': 'កត់ត្រាវត្តមានប្រចាំថ្ងៃតាមថ្នាក់ មើលប្រតិទិនប្រចាំខែ និងរបាយការណ៍វត្តមាន។',
-  'attendance.dailyTab': 'កត់វត្តមានប្រចាំថ្ងៃ',
-  'attendance.calendarTab': 'ប្រតិទិនវត្តមាន',
-  'attendance.reportTab': 'របាយការណ៍ប្រចាំខែ',
-  'attendance.markAllPresent': 'កំណត់មករៀនទាំងអស់',
-  'attendance.saveAttendance': 'រក្សាទុកវត្តមាន',
-  'attendance.rate': 'អត្រាវត្តមាន',
-  'attendance.totalDays': 'ចំនួនថ្ងៃសរុប',
-
   // Financial Reports
   'reports.title': 'របាយការណ៍ហិរញ្ញវត្ថុ',
   'reports.description': 'ចំណូលប្រចាំថ្ងៃ ខែ ឆ្នាំ សមតុល្យមិនទាន់បង់ និងការនាំចេញ Excel / PDF។',
@@ -393,7 +356,7 @@ const km: Record<I18nKey, string> = {
   'settings.logoUpload': 'រូបសញ្ញាសាលា',
   'settings.khqrUpload': 'កូដ QR បង់ប្រាក់ KHQR',
   'settings.backupTitle': 'បម្រុងទុកទិន្នន័យ',
-  'settings.backupDesc': 'ទាញយកទិន្នន័យ JSON ពេញលេញនៃសិស្ស ថ្នាក់ ការបង់ប្រាក់ បង្កាន់ដៃ វត្តមាន និងការកំណត់។',
+  'settings.backupDesc': 'ទាញយកទិន្នន័យ JSON ពេញលេញនៃសិស្ស ថ្នាក់ ការបង់ប្រាក់ បង្កាន់ដៃ និងការកំណត់។',
   'settings.downloadBackup': 'ទាញយក JSON Backup',
 
   // Student Portal
@@ -401,9 +364,6 @@ const km: Record<I18nKey, string> = {
   'portal.payKhqr': 'បង់តាម KHQR',
   'portal.pastReceipts': 'បង្កាន់ដៃបង់ប្រាក់',
   'portal.noReceipts': 'មិនទាន់មានបង្កាន់ដៃបង់ប្រាក់នៅឡើយទេ។',
-  'portal.attendanceTitle': 'វត្តមានរបស់ខ្ញុំ',
-  'portal.recentAttendance': 'វត្តមានថ្មីៗ',
-  'portal.noAttendance': 'មិនទាន់មានទិន្នន័យវត្តមាននៅឡើយទេ។',
 }
 
 export const I18N_MESSAGES: Record<AppLocale, Record<I18nKey, string>> = {

@@ -23,7 +23,7 @@ const { data: classes, refresh: refreshClasses } = useInstantFetch<ClassDTO[]>('
   key: 'admin-classes',
 })
 
-useLiveTopics(['students', 'payments', 'classes', 'attendance'], () => {
+useLiveTopics(['students', 'payments', 'classes'], () => {
   void refresh()
   void refreshClasses()
 })
@@ -369,75 +369,6 @@ function paymentStatusVariant(status: string): 'default' | 'secondary' | 'destru
                   </TableCell>
                 </TableRow>
               </TransitionGroup>
-            </Table>
-          </CardContent>
-        </Card>
-      </MotionReveal>
-
-      <!-- Attendance History -->
-      <MotionReveal :delay="120">
-        <Card class="motion-card overflow-hidden">
-          <CardHeader class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <CardTitle>{{ t('students.attendanceHistory') }}</CardTitle>
-              <CardDescription>
-                {{ t('status.present') }}: {{ data.attendance.summary.present }} ·
-                {{ t('status.late') }}: {{ data.attendance.summary.late }} ·
-                {{ t('status.absent') }}: {{ data.attendance.summary.absent }}
-              </CardDescription>
-            </div>
-            <div class="flex items-center gap-3">
-              <Badge variant="secondary" class="text-sm font-bold tabular-nums">
-                {{ data.attendance.summary.rate }}%
-              </Badge>
-              <Button variant="outline" size="sm" class="pressable" as-child>
-                <NuxtLink to="/admin/attendance">
-                  {{ t('nav.attendance') }}
-                </NuxtLink>
-              </Button>
-            </div>
-          </CardHeader>
-          <CardContent class="space-y-4">
-            <MotionProgressBar
-              :value="data.attendance.summary.present + data.attendance.summary.late"
-              :max="Math.max(1, data.attendance.summary.total)"
-              tone="emerald"
-            />
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Date</TableHead>
-                  <TableHead>{{ t('nav.classes') }}</TableHead>
-                  <TableHead>{{ t('common.status') }}</TableHead>
-                  <TableHead>{{ t('common.note') }}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <tbody>
-                <TableRow v-for="rec in data.attendance.records" :key="rec.id">
-                  <TableCell class="font-medium tabular-nums">
-                    {{ rec.date }}
-                  </TableCell>
-                  <TableCell class="text-muted-foreground">
-                    {{ rec.className || '—' }}
-                  </TableCell>
-                  <TableCell>
-                    <Badge
-                      :variant="rec.status === 'present' ? 'default' : rec.status === 'late' ? 'secondary' : 'destructive'"
-                      class="capitalize"
-                    >
-                      {{ t(`status.${rec.status}` as any) }}
-                    </Badge>
-                  </TableCell>
-                  <TableCell class="text-muted-foreground">
-                    {{ rec.note || '—' }}
-                  </TableCell>
-                </TableRow>
-                <TableRow v-if="data.attendance.records.length === 0">
-                  <TableCell colspan="4" class="py-6 text-center text-muted-foreground">
-                    {{ t('portal.noAttendance') }}
-                  </TableCell>
-                </TableRow>
-              </tbody>
             </Table>
           </CardContent>
         </Card>

@@ -1,4 +1,4 @@
-import type { AttendanceStatus, PaymentStatus } from '#shared/types/domain'
+import type { PaymentStatus } from '#shared/types/domain'
 
 export function roundCurrency(value: number): number {
   const safe = Number.isFinite(value) ? value : 0
@@ -77,29 +77,6 @@ export function formatReceiptNumber(month: string, seq: number): string {
   const cleanMonth = month.replace('-', '').slice(0, 6)
   const safeSeq = Math.max(1, Math.trunc(seq))
   return `RCP-${cleanMonth}-${String(safeSeq).padStart(4, '0')}`
-}
-
-export function calculateAttendanceStats(records: ReadonlyArray<{ status: AttendanceStatus }>): {
-  present: number
-  late: number
-  absent: number
-  total: number
-  rate: number
-} {
-  let present = 0
-  let late = 0
-  let absent = 0
-  for (const r of records) {
-    if (r.status === 'present')
-      present++
-    else if (r.status === 'late')
-      late++
-    else if (r.status === 'absent')
-      absent++
-  }
-  const total = present + late + absent
-  const rate = total === 0 ? 0 : Number((((present + late) / total) * 100).toFixed(1))
-  return { present, late, absent, total, rate }
 }
 
 export function getLastNMonths(endMonth: string, count: number): string[] {

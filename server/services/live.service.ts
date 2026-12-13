@@ -175,21 +175,6 @@ async function fetchPaymentsRevision(supabase: SupabaseClient): Promise<string> 
   return computeRevisionHash(primary.data ?? [])
 }
 
-async function fetchAttendanceRevision(supabase: SupabaseClient): Promise<string> {
-  const { data, error } = await supabase
-    .from('attendance')
-    .select('id, session_id, student_id, status')
-    .order('id', { ascending: true })
-
-  if (error) {
-    if (isMissingSchemaError(error))
-      return 'unmigrated'
-    throw createError({ statusCode: 500, message: error.message })
-  }
-
-  return computeRevisionHash(data ?? [])
-}
-
 async function fetchSettingsRevision(supabase: SupabaseClient): Promise<string> {
   const { data, error } = await supabase
     .from('school_settings')
@@ -210,7 +195,7 @@ export async function getLivePulse(supabase: SupabaseClient, role: UserRole): Pr
   const isAdmin = role === 'admin'
 
   if (isAdmin) {
-    const [announcements, documents, schedule, approvals, students, payments, classes, attendance, settings] = await Promise.all([
+    const [announcements, documents, schedule, approvals, students, payments, classes, settings] = await Promise.all([
       fetchAnnouncementsRevision(supabase, true),
       fetchDocumentsRevision(supabase),
       fetchScheduleRevision(supabase),
@@ -218,7 +203,6 @@ export async function getLivePulse(supabase: SupabaseClient, role: UserRole): Pr
       fetchStudentsRevision(supabase),
       fetchPaymentsRevision(supabase),
       fetchClassesRevision(supabase, true),
-      fetchAttendanceRevision(supabase),
       fetchSettingsRevision(supabase),
     ])
 
@@ -230,7 +214,6 @@ export async function getLivePulse(supabase: SupabaseClient, role: UserRole): Pr
       students,
       payments,
       classes,
-      attendance,
       settings,
     }
 

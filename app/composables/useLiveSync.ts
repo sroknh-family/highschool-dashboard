@@ -29,13 +29,12 @@ let channel: BroadcastChannel | null = null
 
 const TOPIC_CACHE_PREFIXES: Record<LiveTopic, string[]> = {
   approvals: ['admin-approvals', 'admin-summary'],
-  students: ['admin-students', 'student-', 'admin-approvals', 'payments-', 'admin-summary', 'attendance-', 'admin-reports-', 'student-me'],
+  students: ['admin-students', 'student-', 'admin-approvals', 'payments-', 'admin-summary', 'admin-reports-', 'student-me'],
   payments: ['payments-', 'student-', 'admin-summary', 'admin-reports-', 'student-me'],
   announcements: ['admin-announcements', 'student-announcements', 'admin-summary'],
   documents: ['admin-documents', 'student-documents', 'admin-classes', 'student-classes'],
   schedule: ['admin-schedule', 'student-schedule'],
-  classes: ['admin-classes', 'student-classes', 'admin-documents', 'student-documents', 'admin-students', 'student-', 'payments-', 'admin-summary', 'admin-approvals', 'attendance-', 'admin-reports-', 'student-me'],
-  attendance: ['attendance-', 'student-', 'student-me'],
+  classes: ['admin-classes', 'student-classes', 'admin-documents', 'student-documents', 'admin-students', 'student-', 'payments-', 'admin-summary', 'admin-approvals', 'admin-reports-', 'student-me'],
   settings: ['school-settings-api', 'payments-', 'admin-summary', 'student-me'],
 }
 

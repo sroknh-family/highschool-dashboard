@@ -112,8 +112,8 @@ function openReceipt(receipt: ReceiptDTO) {
 
 <template>
   <div class="flex flex-col gap-6">
-    <!-- My Tuition Status & Receipts + My Attendance -->
-    <MotionReveal v-if="portalMe?.student" as="section" class="grid gap-4 sm:grid-cols-2">
+    <!-- My Tuition Status -->
+    <MotionReveal v-if="portalMe?.student" as="section">
       <Card class="motion-card">
         <CardHeader class="space-y-1 pb-2">
           <div class="flex items-center justify-between gap-2">
@@ -161,55 +161,12 @@ function openReceipt(receipt: ReceiptDTO) {
             type="button"
             variant="outline"
             size="sm"
-            class="pressable w-full"
+            class="pressable w-full sm:w-auto"
             @click="showKhqrDialog = true"
           >
             <Icon name="i-lucide-qr-code" class="mr-2 size-4 text-primary" />
             {{ t('portal.payKhqr') }}
           </Button>
-        </CardContent>
-      </Card>
-
-      <Card class="motion-card">
-        <CardHeader class="space-y-1 pb-2">
-          <div class="flex items-center justify-between gap-2">
-            <CardTitle class="text-base">
-              {{ t('portal.attendanceTitle') }}
-            </CardTitle>
-            <Badge variant="secondary" class="tabular-nums">
-              {{ portalMe.attendance.summary.rate }}%
-            </Badge>
-          </div>
-          <CardDescription>
-            {{ t('status.present') }}: {{ portalMe.attendance.summary.present }} ·
-            {{ t('status.late') }}: {{ portalMe.attendance.summary.late }} ·
-            {{ t('status.absent') }}: {{ portalMe.attendance.summary.absent }}
-          </CardDescription>
-        </CardHeader>
-        <CardContent class="space-y-3 text-sm">
-          <MotionProgressBar
-            :value="portalMe.attendance.summary.present + portalMe.attendance.summary.late"
-            :max="Math.max(1, portalMe.attendance.summary.total)"
-            tone="emerald"
-          />
-          <div v-if="portalMe.attendance.records.length > 0" class="space-y-1.5">
-            <p class="text-xs font-medium text-muted-foreground">
-              {{ t('portal.recentAttendance') }}
-            </p>
-            <div class="flex flex-wrap gap-1.5">
-              <Badge
-                v-for="rec in portalMe.attendance.records.slice(0, 6)"
-                :key="rec.id"
-                :variant="rec.status === 'present' ? 'default' : rec.status === 'late' ? 'secondary' : 'destructive'"
-                class="text-[11px] tabular-nums"
-              >
-                {{ rec.date }} · {{ t(`status.${rec.status}` as any) }}
-              </Badge>
-            </div>
-          </div>
-          <p v-else class="text-xs text-muted-foreground">
-            {{ t('portal.noAttendance') }}
-          </p>
         </CardContent>
       </Card>
     </MotionReveal>
