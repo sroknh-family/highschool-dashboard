@@ -110,6 +110,20 @@ function extractPhoneForPayWay(contact: string | null | undefined): string {
   return digits.length >= 6 ? digits.slice(0, 20) : ''
 }
 
+function monthToSerial(ym: string): number {
+  const [y, m] = ym.split('-').map(Number)
+  return (y || 0) * 12 + ((m || 1) - 1)
+}
+
+function isWithinPayableMonthWindow(targetMonth: string, currentMonth: string): boolean {
+  const diff = monthToSerial(targetMonth) - monthToSerial(currentMonth)
+  return diff >= -6 && diff <= 2
+}
+
+function convertKhrToUsdCeil(khrAmount: number, exchangeRate: number): number {
+  return Math.ceil((khrAmount / exchangeRate) * 100 - 1e-9) / 100
+}
+
 function buildPayWayItems(
   classes: Array<{ subject: string, grade?: string | null, group_name?: string | null, price: number }>,
   chargedAmount: number,
@@ -178,6 +192,9 @@ export async function createStudentPayWayCheckout(
   }
 
   const targetMonth = input.month || portal.currentMonth
+  if (!isWithinPayableMonthWindow(targetMonth, portal.currentMonth)) {
+    throw createError({ statusCode: 400, message: 'Selected month is outside the allowed payment window.' })
+  }
   const period = `${targetMonth}-01`
   const todayIso = new Date().toISOString().slice(0, 10)
 
@@ -243,6 +260,15 @@ export async function createStudentPayWayCheckout(
   }
 
   const normalizedInvoiceCurrency = normalizePayWayInvoiceCurrency(monthCurrency)
+  if (invoiceAmount < monthRemaining - 0.001) {
+    if (normalizedInvoiceCurrency === 'KHR' && invoiceAmount < 4000) {
+      throw createError({ statusCode: 400, message: 'Minimum partial payment is 4,000 KHR.' })
+    }
+    if (normalizedInvoiceCurrency === 'USD' && invoiceAmount < 1) {
+      throw createError({ statusCode: 400, message: 'Minimum partial payment is $1.00 USD.' })
+    }
+  }
+
   const exchangeRate = Number(settings.exchange_rate_khr) > 0 ? Number(settings.exchange_rate_khr) : 4100
 
   // Check if we already have a fresh pending QR for this exact invoice & amount
@@ -314,7 +340,7 @@ export async function createStudentPayWayCheckout(
   // ABA KHR minimum is 100 KHR; if smaller, convert immediately to USD
   if (chargedCurrency === 'KHR' && chargedAmount < 100) {
     chargedCurrency = 'USD'
-    chargedAmount = roundCurrency(invoiceAmount / exchangeRate)
+    chargedAmount = convertKhrToUsdCeil(invoiceAmount, exchangeRate)
     appliedExchangeRate = exchangeRate
   }
 
@@ -340,7 +366,7 @@ export async function createStudentPayWayCheckout(
 
   // Merchant accounts limited to USD (e.g. ABA Sandbox returning code 12 for KHR): auto-convert KHR -> USD cleanly
   if (!purchaseRes.ok && String(purchaseRes.code) === '12' && normalizedInvoiceCurrency === 'KHR') {
-    const convertedUsd = roundCurrency(invoiceAmount / exchangeRate)
+    const convertedUsd = convertKhrToUsdCeil(invoiceAmount, exchangeRate)
     if (convertedUsd < 0.01) {
       throw createError({ statusCode: 400, message: 'Amount is below the minimum online payment ($0.01 USD).' })
     }
@@ -477,6 +503,27 @@ export async function verifyAndSettlePayWayTransaction(
     }
   }
 
+  if (tx.status === 'declined' || tx.status === 'cancelled') {
+    return {
+      settledNow: false,
+      dto: {
+        tranId: tx.tran_id,
+        status: tx.status,
+        apv: tx.apv,
+        bankRef: tx.bank_ref,
+        paidAt: tx.paid_at,
+        expiresAt: tx.expires_at,
+        invoiceAmount: roundCurrency(Number(tx.invoice_amount)),
+        invoiceCurrency: tx.invoice_currency,
+        chargedAmount: roundCurrency(Number(tx.charged_amount)),
+        chargedCurrency: tx.charged_currency,
+        receiptId: tx.receipt_id,
+        receiptNumber: null,
+        receipt: null,
+      },
+    }
+  }
+
   let check: Awaited<ReturnType<typeof checkPayWayTransaction>>
   try {
     check = await checkPayWayTransaction(cfg, tranId, opts.fetchImpl)
@@ -491,7 +538,7 @@ export async function verifyAndSettlePayWayTransaction(
   if (check.state === 'approved') {
     const chargedExpected = Number(tx.charged_amount) || 0
     const tolerance = tx.charged_currency === 'KHR' ? 1 : 0.01
-    if (check.totalAmount > 0 && Math.abs(check.totalAmount - chargedExpected) > tolerance) {
+    if (!Number.isFinite(check.totalAmount) || check.totalAmount <= 0 || Math.abs(check.totalAmount - chargedExpected) > tolerance) {
       throw createError({ statusCode: 400, message: 'Verified payment amount does not match transaction.' })
     }
     if (check.currency && check.currency !== String(tx.charged_currency || '').toUpperCase()) {
@@ -556,96 +603,113 @@ export async function verifyAndSettlePayWayTransaction(
       }
     }
 
-    const [detail, existingPayRes] = await Promise.all([
-      getStudentDetail(supabase, claimed.student_id),
-      supabase
-        .from('payments')
-        .select('id, amount, paid_amount, status')
-        .eq('student_id', claimed.student_id)
-        .eq('period', claimed.period)
-        .maybeSingle(),
-    ])
+    let savedPayment: Awaited<ReturnType<typeof upsertPayment>>
+    let existingPayId: string | null = null
+    try {
+      const [detail, existingPayRes] = await Promise.all([
+        getStudentDetail(supabase, claimed.student_id),
+        supabase
+          .from('payments')
+          .select('id, amount, paid_amount, status')
+          .eq('student_id', claimed.student_id)
+          .eq('period', claimed.period)
+          .maybeSingle(),
+      ])
 
-    const stu = detail.student
-    const totalClassPrice = stu.classes.reduce((sum, c) => sum + c.price, 0)
-    const tuition = calculateEffectiveTuition({
-      classPrice: totalClassPrice,
-      customFeeOverride: stu.custom_fee_override,
-      discountAmount: stu.discount_amount,
-      isFreeTuition: stu.is_free_tuition,
-    })
-
-    const existingPay = existingPayRes.error ? null : existingPayRes.data
-    const prevPaid = existingPay
-      ? Number(existingPay.paid_amount ?? (existingPay.status === 'paid' ? existingPay.amount : 0)) || 0
-      : 0
-    const isStaleZero = Boolean(existingPay && existingPay.amount === 0 && prevPaid === 0 && !stu.is_free_tuition && tuition.netAmount > 0)
-    const expectedTotal = existingPay && !isStaleZero
-      ? (Number(existingPay.amount) || tuition.netAmount)
-      : tuition.netAmount
-
-    const newPaidAmount = roundCurrency(prevPaid + Number(claimed.invoice_amount))
-    const finalTotal = roundCurrency(Math.max(expectedTotal, newPaidAmount))
-    const month = claimed.period.slice(0, 7)
-
-    const savedPayment = await upsertPayment(
-      supabase,
-      {
-        studentId: claimed.student_id,
-        month,
-        amount: finalTotal,
-        paidAmount: newPaidAmount,
-        currency: normalizePayWayInvoiceCurrency(claimed.invoice_currency),
-        paymentMethod: 'khqr',
-        referenceNo: check.bankRef || check.apv || claimed.tran_id,
-        paymentDate: paidAtIso,
-        note: check.apv ? `ABA PayWay (APV ${check.apv})` : `ABA PayWay (${claimed.tran_id})`,
-      },
-      {
-        issuedByName: 'ABA PayWay',
-      },
-    )
-
-    const receipt: ReceiptDTO | null = savedPayment.receipt ?? null
-    const receiptId = receipt?.id ?? null
-    const rawSavedId = (savedPayment as Record<string, any>).id ?? existingPay?.id ?? null
-    const paymentId = rawSavedId ? String(rawSavedId) : null
-
-    await supabase
-      .from('payway_transactions')
-      .update({
-        payment_id: paymentId,
-        receipt_id: receiptId,
-        updated_at: new Date().toISOString(),
+      const stu = detail.student
+      const totalClassPrice = stu.classes.reduce((sum, c) => sum + c.price, 0)
+      const tuition = calculateEffectiveTuition({
+        classPrice: totalClassPrice,
+        customFeeOverride: stu.custom_fee_override,
+        discountAmount: stu.discount_amount,
+        isFreeTuition: stu.is_free_tuition,
       })
-      .eq('tran_id', tranId)
 
-    return {
-      settledNow: true,
-      dto: {
-        tranId: claimed.tran_id,
-        status: 'approved',
-        apv: claimed.apv,
-        bankRef: claimed.bank_ref,
-        paidAt: claimed.paid_at,
-        expiresAt: claimed.expires_at,
-        invoiceAmount: roundCurrency(Number(claimed.invoice_amount)),
-        invoiceCurrency: claimed.invoice_currency,
-        chargedAmount: roundCurrency(Number(claimed.charged_amount)),
-        chargedCurrency: claimed.charged_currency,
-        receiptId,
-        receiptNumber: receipt?.receipt_number ?? null,
-        receipt,
-      },
-      notificationContext: {
-        appUserId: claimed.app_user_id,
-        studentName: stu.full_name,
-        month,
-        invoiceAmount: roundCurrency(Number(claimed.invoice_amount)),
-        invoiceCurrency: normalizePayWayInvoiceCurrency(claimed.invoice_currency),
-        apv: claimed.apv,
-        receiptNumber: receipt?.receipt_number ?? null,
-      },
+      const existingPay = existingPayRes.error ? null : existingPayRes.data
+      existingPayId = existingPay?.id ?? null
+      const prevPaid = existingPay
+        ? Number(existingPay.paid_amount ?? (existingPay.status === 'paid' ? existingPay.amount : 0)) || 0
+        : 0
+      const isStaleZero = Boolean(existingPay && existingPay.amount === 0 && prevPaid === 0 && !stu.is_free_tuition && tuition.netAmount > 0)
+      const expectedTotal = existingPay && !isStaleZero
+        ? (Number(existingPay.amount) || tuition.netAmount)
+        : tuition.netAmount
+
+      const newPaidAmount = roundCurrency(prevPaid + Number(claimed.invoice_amount))
+      const finalTotal = roundCurrency(Math.max(expectedTotal, newPaidAmount))
+      const month = claimed.period.slice(0, 7)
+
+      savedPayment = await upsertPayment(
+        supabase,
+        {
+          studentId: claimed.student_id,
+          month,
+          amount: finalTotal,
+          paidAmount: newPaidAmount,
+          currency: normalizePayWayInvoiceCurrency(claimed.invoice_currency),
+          paymentMethod: 'khqr',
+          referenceNo: check.bankRef || check.apv || claimed.tran_id,
+          paymentDate: paidAtIso,
+          note: check.apv ? `ABA PayWay (APV ${check.apv})` : `ABA PayWay (${claimed.tran_id})`,
+        },
+        {
+          issuedByName: 'ABA PayWay',
+        },
+      )
+
+      const receipt: ReceiptDTO | null = savedPayment.receipt ?? null
+      const receiptId = receipt?.id ?? null
+      const rawSavedId = (savedPayment as Record<string, any>).id ?? existingPayId
+      const paymentId = rawSavedId ? String(rawSavedId) : null
+
+      await supabase
+        .from('payway_transactions')
+        .update({
+          payment_id: paymentId,
+          receipt_id: receiptId,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('tran_id', tranId)
+
+      return {
+        settledNow: true,
+        dto: {
+          tranId: claimed.tran_id,
+          status: 'approved',
+          apv: claimed.apv,
+          bankRef: claimed.bank_ref,
+          paidAt: claimed.paid_at,
+          expiresAt: claimed.expires_at,
+          invoiceAmount: roundCurrency(Number(claimed.invoice_amount)),
+          invoiceCurrency: claimed.invoice_currency,
+          chargedAmount: roundCurrency(Number(claimed.charged_amount)),
+          chargedCurrency: claimed.charged_currency,
+          receiptId,
+          receiptNumber: receipt?.receipt_number ?? null,
+          receipt,
+        },
+        notificationContext: {
+          appUserId: claimed.app_user_id,
+          studentName: stu.full_name,
+          month,
+          invoiceAmount: roundCurrency(Number(claimed.invoice_amount)),
+          invoiceCurrency: normalizePayWayInvoiceCurrency(claimed.invoice_currency),
+          apv: claimed.apv,
+          receiptNumber: receipt?.receipt_number ?? null,
+        },
+      }
+    }
+    catch (err) {
+      await supabase
+        .from('payway_transactions')
+        .update({
+          status: 'pending',
+          settled_at: null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('tran_id', tranId)
+        .is('payment_id', null)
+      throw err
     }
   }
 

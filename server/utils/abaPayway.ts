@@ -61,6 +61,7 @@ export type PayWayPurchaseResult = PayWayPurchaseSuccess | PayWayPurchaseFailure
 
 export interface PayWayCheckResult {
   state: 'pending' | 'approved' | 'declined' | 'cancelled'
+  transactionId: string | null
   totalAmount: number
   currency: string
   apv: string | null
@@ -357,6 +358,7 @@ export async function checkPayWayTransaction(
   if (rootCode === '6' || rootCode === '11') {
     return {
       state: 'pending',
+      transactionId: null,
       totalAmount: 0,
       currency: '',
       apv: null,
@@ -368,12 +370,39 @@ export async function checkPayWayTransaction(
     }
   }
 
-  const data = (parsed.data ?? parsed) as Record<string, any>
+  if (!res.ok || (rootCode !== '00' && rootCode !== '0')) {
+    throw new Error(`ABA PayWay check-transaction error (HTTP ${res.status}, code ${rootCode || 'unknown'})`)
+  }
+
+  const data = parsed.data && typeof parsed.data === 'object'
+    ? (parsed.data as Record<string, any>)
+    : null
+
+  if (!data) {
+    return {
+      state: 'pending',
+      transactionId: null,
+      totalAmount: 0,
+      currency: '',
+      apv: null,
+      bankRef: null,
+      payerAccount: null,
+      paymentType: null,
+      transactionDate: null,
+      raw: parsed,
+    }
+  }
+
+  const transactionId = data.transaction_id ? String(data.transaction_id).trim() : null
+  if (transactionId && transactionId !== tranId) {
+    throw new Error('ABA PayWay response transaction_id mismatch')
+  }
+
   const paymentStatus = String(data.payment_status ?? '').trim().toUpperCase()
   const paymentStatusCode = data.payment_status_code
 
   let state: PayWayCheckResult['state'] = 'pending'
-  if (paymentStatusCode === 0 || paymentStatusCode === '0' || paymentStatus === 'APPROVED') {
+  if ((paymentStatusCode === 0 || paymentStatusCode === '0') && paymentStatus === 'APPROVED') {
     state = 'approved'
   }
   else if (paymentStatus === 'CANCELLED') {
@@ -388,6 +417,7 @@ export async function checkPayWayTransaction(
 
   return {
     state,
+    transactionId,
     totalAmount: Number.isFinite(totalAmount) ? totalAmount : 0,
     currency,
     apv: data.apv ? String(data.apv) : null,

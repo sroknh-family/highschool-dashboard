@@ -35,7 +35,11 @@ type TableName
     | 'payway_transactions'
     | 'school_settings'
 
-function createPayWayMockSupabase(seed: Partial<Record<TableName, Array<Record<string, any>>>> = {}) {
+function createPayWayMockSupabase(
+  seed: Partial<Record<TableName, Array<Record<string, any>>>> = {},
+  opts: { failNextPaymentsUpsert?: boolean } = {},
+) {
+  let failUpsert = Boolean(opts.failNextPaymentsUpsert)
   const db: Record<TableName, Array<Record<string, any>>> = {
     app_users: seed.app_users ? [...seed.app_users] : [],
     classes: seed.classes ? [...seed.classes] : [],
@@ -164,6 +168,14 @@ function createPayWayMockSupabase(seed: Partial<Record<TableName, Array<Record<s
       }
 
       if (this.op === 'upsert') {
+        if (this.table === 'payments' && failUpsert) {
+          failUpsert = false
+          return Promise.resolve({
+            data: null,
+            count: null,
+            error: { code: '500', message: 'Transient ledger outage' },
+          })
+        }
         const item = this.payload as Record<string, any>
         const idx = rows.findIndex(r => r.id === item.id || (r.student_id && r.student_id === item.student_id && r.period === item.period))
         let saved: Record<string, any>
@@ -449,6 +461,7 @@ describe('aba payway checkout and atomic settlement service', () => {
         }), { status: 200 })
       }
       return new Response(JSON.stringify({
+        status: { code: '00', message: 'Success!' },
         data: {
           payment_status: 'APPROVED',
           payment_status_code: 0,
@@ -468,6 +481,7 @@ describe('aba payway checkout and atomic settlement service', () => {
 
     // Mismatched amount from tampered gateway response must be rejected
     const badAmountFetch = vi.fn(async () => new Response(JSON.stringify({
+      status: { code: '00', message: 'Success!' },
       data: { payment_status: 'APPROVED', payment_status_code: 0, total_amount: 1, payment_currency: 'USD' },
     }), { status: 200 })) as unknown as typeof fetch
 
@@ -485,5 +499,135 @@ describe('aba payway checkout and atomic settlement service', () => {
     expect(db.payments[0]!.paid_amount).toBe(41000)
     expect(db.payments[0]!.currency).toBe('KHR')
     expect(db.receipts[0]!.amount_paid).toBe(41000)
+  })
+
+  it('blocks zero-amount, root-error, tran_id mismatch, rounding arbitrage, out-of-range months, and recovers from ledger failures', async () => {
+    const activeUserId = crypto.randomUUID()
+    const inactiveUserId = crypto.randomUUID()
+    const unenrolledUserId = crypto.randomUUID()
+    const activeStuId = crypto.randomUUID()
+    const inactiveStuId = crypto.randomUUID()
+    const unenrolledStuId = crypto.randomUUID()
+    const khrClassId = crypto.randomUUID()
+
+    const { client, db } = createPayWayMockSupabase({
+      app_users: [
+        { id: activeUserId, telegram_id: 4001, name: 'Active Stu', role: 'student', status: 'approved' },
+        { id: inactiveUserId, telegram_id: 4002, name: 'Inactive Stu', role: 'student', status: 'approved' },
+        { id: unenrolledUserId, telegram_id: 4003, name: 'No Class', role: 'student', status: 'approved' },
+      ],
+      classes: [
+        { id: khrClassId, subject: 'Chemistry', grade: 'Grade 10', teacher_name: 'Teacher', schedule_time: 'Wed', price: 41000, currency: 'KHR', active: true },
+      ],
+      students: [
+        { id: activeStuId, full_name: 'Active Stu', active: true, app_user_id: activeUserId, class_id: khrClassId },
+        { id: inactiveStuId, full_name: 'Inactive Stu', active: false, app_user_id: inactiveUserId, class_id: khrClassId },
+        { id: unenrolledStuId, full_name: 'No Class', active: true, app_user_id: unenrolledUserId, class_id: null },
+      ],
+      student_classes: [
+        { student_id: activeStuId, class_id: khrClassId, enrolled_at: '2026-01-01T00:00:00Z' },
+        { student_id: inactiveStuId, class_id: khrClassId, enrolled_at: '2026-01-01T00:00:00Z' },
+      ],
+    }, { failNextPaymentsUpsert: true })
+
+    // 1. Inactive & unenrolled students blocked
+    await expect(createStudentPayWayCheckout(client, TEST_PAYWAY_CFG, inactiveUserId, {}))
+      .rejects
+      .toMatchObject({ statusCode: 403 })
+    await expect(createStudentPayWayCheckout(client, TEST_PAYWAY_CFG, unenrolledUserId, {}))
+      .rejects
+      .toMatchObject({ statusCode: 400 })
+
+    // 2. Out-of-range months blocked
+    await expect(createStudentPayWayCheckout(client, TEST_PAYWAY_CFG, activeUserId, { month: '1999-01' }))
+      .rejects
+      .toMatchObject({ statusCode: 400 })
+    await expect(createStudentPayWayCheckout(client, TEST_PAYWAY_CFG, activeUserId, { month: '2099-12' }))
+      .rejects
+      .toMatchObject({ statusCode: 400 })
+
+    // 3. Micro-partial KHR rounding attack rejected (< 4,000 KHR partial)
+    await expect(createStudentPayWayCheckout(client, TEST_PAYWAY_CFG, activeUserId, { amount: 61 }))
+      .rejects
+      .toMatchObject({ statusCode: 400 })
+
+    // 4. Valid partial KHR (5,000 KHR at 4100 = 1.2195 -> $1.22 ceiling)
+    const partialCheckoutFetch = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      const fd = init?.body as FormData
+      if (String(fd.get('currency')) === 'KHR') {
+        return new Response(JSON.stringify({ status: { code: 12, message: 'Payment currency is not allowed.' } }), { status: 403 })
+      }
+      expect(fd.get('amount')).toBe('1.22')
+      const tid = String(fd.get('tran_id'))
+      return new Response(JSON.stringify({
+        qrString: `000201${tid}`,
+        qrImage: 'data:image/png;base64,AQID',
+        status: { code: '00', message: 'Success!' },
+      }), { status: 200 })
+    }) as unknown as typeof fetch
+
+    const partial = await createStudentPayWayCheckout(client, TEST_PAYWAY_CFG, activeUserId, { amount: 5000 }, partialCheckoutFetch)
+    expect(partial.chargedAmount).toBe(1.22)
+    expect(partial.chargedCurrency).toBe('USD')
+
+    // 5. Zero-amount check bypass attempt MUST fail with 400
+    const zeroAmountFetch = vi.fn(async () => new Response(JSON.stringify({
+      status: { code: '00', message: 'Success!' },
+      data: { payment_status: 'APPROVED', payment_status_code: 0, total_amount: 0, payment_currency: 'USD' },
+    }), { status: 200 })) as unknown as typeof fetch
+
+    await expect(verifyAndSettlePayWayTransaction(client, TEST_PAYWAY_CFG, partial.tranId, {
+      fetchImpl: zeroAmountFetch,
+    })).rejects.toMatchObject({ statusCode: 400 })
+
+    // 6. Non-00 root status code with forged APPROVED body MUST fail with 502
+    const badRootCodeFetch = vi.fn(async () => new Response(JSON.stringify({
+      status: { code: '05', message: 'Signature invalid' },
+      data: { payment_status: 'APPROVED', payment_status_code: 0, total_amount: 1.22, payment_currency: 'USD' },
+    }), { status: 200 })) as unknown as typeof fetch
+
+    await expect(verifyAndSettlePayWayTransaction(client, TEST_PAYWAY_CFG, partial.tranId, {
+      fetchImpl: badRootCodeFetch,
+    })).rejects.toMatchObject({ statusCode: 502 })
+
+    // 7. Mismatched transaction_id MUST fail with 502
+    const mismatchTranFetch = vi.fn(async () => new Response(JSON.stringify({
+      status: { code: '00', message: 'Success!' },
+      data: { transaction_id: 'OTHERTRAN123', payment_status: 'APPROVED', payment_status_code: 0, total_amount: 1.22, payment_currency: 'USD' },
+    }), { status: 200 })) as unknown as typeof fetch
+
+    await expect(verifyAndSettlePayWayTransaction(client, TEST_PAYWAY_CFG, partial.tranId, {
+      fetchImpl: mismatchTranFetch,
+    })).rejects.toMatchObject({ statusCode: 502 })
+
+    // 8. Transient ledger error rolls back settled_at = null so retry settles cleanly
+    const validApprovedFetch = vi.fn(async () => new Response(JSON.stringify({
+      status: { code: '00', message: 'Success!' },
+      data: {
+        transaction_id: partial.tranId,
+        payment_status: 'APPROVED',
+        payment_status_code: 0,
+        total_amount: 1.22,
+        payment_currency: 'USD',
+        apv: 'ROLLBACK1',
+      },
+    }), { status: 200 })) as unknown as typeof fetch
+
+    await expect(verifyAndSettlePayWayTransaction(client, TEST_PAYWAY_CFG, partial.tranId, {
+      fetchImpl: validApprovedFetch,
+    })).rejects.toMatchObject({ statusCode: 500 })
+
+    expect(db.payway_transactions[0]!.status).toBe('pending')
+    expect(db.payway_transactions[0]!.settled_at).toBeNull()
+    expect(db.payments).toHaveLength(0)
+
+    const retry = await verifyAndSettlePayWayTransaction(client, TEST_PAYWAY_CFG, partial.tranId, {
+      fetchImpl: validApprovedFetch,
+    })
+    expect(retry.settledNow).toBe(true)
+    expect(retry.dto.status).toBe('approved')
+    expect(db.payments[0]!.paid_amount).toBe(5000)
+    expect(db.payments[0]!.status).toBe('partial')
+    expect(db.receipts).toHaveLength(1)
   })
 })
