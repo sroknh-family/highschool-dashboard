@@ -14,7 +14,7 @@ const { data: summary, pending, error, refresh } = useInstantFetch<AdminSummaryD
   key: 'admin-summary',
 })
 
-useLiveTopics(['payments', 'students', 'approvals', 'announcements'], () => refresh())
+useLiveTopics(['payments', 'students', 'approvals', 'announcements', 'classes', 'documents', 'schedule'], () => refresh())
 
 const editingAlert = ref<PaymentAlertItemDTO | null>(null)
 const viewingReceiptId = ref<string | null>(null)
@@ -243,13 +243,20 @@ function openReceipt(id: string | null) {
           <span class="tabular-nums">{{ formatMoney(summary.monthlyTotalPaid, 'USD') }}</span>
         </template>
         <template #subtitle>
-          {{ t('dashboard.ofExpected', { amount: formatMoney(summary.monthlyTotalExpected, 'USD') }) }}
+          <span>{{ t('dashboard.ofExpected', { amount: formatMoney(summary.monthlyTotalExpected, 'USD') }) }}</span>
+          <span
+            v-if="summary.revenueGrowthPercent !== null"
+            class="ml-1.5 font-medium tabular-nums"
+            :class="summary.revenueGrowthPercent >= 0 ? 'text-emerald-600' : 'text-amber-600'"
+          >
+            ({{ summary.revenueGrowthPercent >= 0 ? '+' : '' }}{{ summary.revenueGrowthPercent }}%)
+          </span>
         </template>
       </MotionStatCard>
     </div>
 
     <div v-if="summary" class="grid gap-6 lg:grid-cols-12">
-      <!-- 6-Month Revenue Chart -->
+      <!-- Row 1: 6-Month Revenue Chart + Collection Health & Payment Methods -->
       <MotionReveal :delay="190" class="lg:col-span-7">
         <Card class="motion-card h-full">
           <CardHeader class="flex flex-row items-center justify-between gap-2">
@@ -289,8 +296,29 @@ function openReceipt(id: string | null) {
         </Card>
       </MotionReveal>
 
-      <!-- Recent Payment Activities -->
-      <MotionReveal :delay="220" class="lg:col-span-5">
+      <MotionReveal :delay="210" class="lg:col-span-5">
+        <DashboardCollectionHealthCard :summary="summary" />
+      </MotionReveal>
+
+      <!-- Row 2: Class Performance Leaderboard + Teaching Schedule & Library Pulse -->
+      <MotionReveal :delay="220" class="lg:col-span-7">
+        <DashboardClassLeaderboardCard :items="summary.classPerformance" />
+      </MotionReveal>
+
+      <MotionReveal :delay="230" class="lg:col-span-5">
+        <DashboardTodayScheduleCard
+          :slots="summary.weeklySchedule"
+          :classes="summary.classPerformance"
+          :library-pulse="summary.libraryPulse"
+        />
+      </MotionReveal>
+
+      <!-- Row 3: Grade 7-12 Overview + Recent Payment Activities -->
+      <MotionReveal :delay="240" class="lg:col-span-5">
+        <DashboardGradeDistributionCard :grades="summary.gradeDistribution" />
+      </MotionReveal>
+
+      <MotionReveal :delay="250" class="lg:col-span-7">
         <Card class="motion-card h-full">
           <CardHeader class="flex flex-row items-center justify-between gap-2">
             <div>

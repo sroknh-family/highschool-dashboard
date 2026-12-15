@@ -1,12 +1,17 @@
 import type {
   AdminSummaryDTO,
+  ClassPerformanceDTO,
+  GradeDistributionDTO,
+  LibraryPulseDTO,
   MonthlyRevenuePointDTO,
   PaymentMethod,
+  PaymentMethodBreakdownDTO,
   PaymentStatus,
   RecentPaymentActivityDTO,
+  ScheduleSlotDTO,
 } from '#shared/types/domain'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { formatClassDisplayName } from '#shared/constants/content'
+import { CLASS_GRADES, formatClassDisplayName } from '#shared/constants/content'
 import { getLastNMonths, roundCurrency } from '#shared/utils/tuition'
 import { listClassSummariesMap } from './classes.service'
 import { getPaymentsByMonth } from './payments.service'
@@ -70,13 +75,167 @@ async function countPendingClassRequests(supabase: SupabaseClient): Promise<numb
   }
 }
 
+interface ActiveClassSummaryRow {
+  id: string
+  subject: string
+  grade: string | null
+  group_name: string | null
+  schedule_time: string
+  currency: string
+}
+
+async function fetchActiveClassesSafe(supabase: SupabaseClient): Promise<ActiveClassSummaryRow[]> {
+  try {
+    const primary = await supabase
+      .from('classes')
+      .select('id, subject, grade, group_name, schedule_time, currency')
+      .eq('active', true)
+      .order('created_at', { ascending: false })
+
+    if (!primary.error) {
+      return (primary.data ?? []).map(c => ({
+        id: c.id,
+        subject: c.subject,
+        grade: c.grade ?? null,
+        group_name: c.group_name ?? null,
+        schedule_time: c.schedule_time || '',
+        currency: c.currency || 'USD',
+      }))
+    }
+
+    if (isMissingSchemaError(primary.error)) {
+      const selects = [
+        'id, subject, grade, schedule_time, currency',
+        'id, subject, schedule_time, currency',
+      ]
+      for (const cols of selects) {
+        const res = await supabase
+          .from('classes')
+          .select(cols)
+          .eq('active', true)
+          .order('created_at', { ascending: false })
+        if (!res.error) {
+          return ((res.data ?? []) as unknown as Array<Record<string, any>>).map(c => ({
+            id: c.id,
+            subject: c.subject,
+            grade: c.grade ?? null,
+            group_name: null,
+            schedule_time: c.schedule_time || '',
+            currency: c.currency || 'USD',
+          }))
+        }
+        if (!isMissingSchemaError(res.error))
+          return []
+      }
+    }
+    return []
+  }
+  catch {
+    return []
+  }
+}
+
+async function fetchWeeklyScheduleSafe(supabase: SupabaseClient): Promise<ScheduleSlotDTO[]> {
+  try {
+    const { data, error } = await supabase
+      .from('class_schedule')
+      .select('id, weekday, start_time, end_time, room')
+      .order('weekday', { ascending: true })
+      .order('start_time', { ascending: true })
+
+    if (error)
+      return []
+    return (data ?? []) as ScheduleSlotDTO[]
+  }
+  catch {
+    return []
+  }
+}
+
+async function fetchLibraryPulseSafe(supabase: SupabaseClient): Promise<{
+  pulse: LibraryPulseDTO
+  docCountByGrade: Map<string, number>
+}> {
+  const docCountByGrade = new Map<string, number>()
+  try {
+    let docsData: Array<Record<string, any>> = []
+    const primaryDocs = await supabase
+      .from('documents')
+      .select('id, grade, is_public')
+
+    if (!primaryDocs.error) {
+      docsData = primaryDocs.data ?? []
+    }
+    else if (isMissingSchemaError(primaryDocs.error)) {
+      for (const cols of ['id, grade', 'id']) {
+        const res = await supabase.from('documents').select(cols)
+        if (!res.error) {
+          docsData = (res.data ?? []) as unknown as Array<Record<string, any>>
+          break
+        }
+        if (!isMissingSchemaError(res.error))
+          break
+      }
+    }
+
+    let publicDocuments = 0
+    for (const doc of docsData) {
+      if (doc.is_public)
+        publicDocuments++
+      if (doc.grade) {
+        docCountByGrade.set(doc.grade, (docCountByGrade.get(doc.grade) ?? 0) + 1)
+      }
+    }
+
+    let totalFolders = 0
+    try {
+      const folderRes = await supabase
+        .from('document_folders')
+        .select('id', { count: 'exact', head: true })
+      if (!folderRes.error) {
+        totalFolders = folderRes.count ?? (Array.isArray(folderRes.data) ? folderRes.data.length : 0)
+      }
+    }
+    catch {
+      totalFolders = 0
+    }
+
+    return {
+      pulse: {
+        totalDocuments: docsData.length,
+        publicDocuments,
+        totalFolders,
+      },
+      docCountByGrade,
+    }
+  }
+  catch {
+    return {
+      pulse: { totalDocuments: 0, publicDocuments: 0, totalFolders: 0 },
+      docCountByGrade,
+    }
+  }
+}
+
 export async function getAdminSummary(supabase: SupabaseClient): Promise<AdminSummaryDTO> {
   const currentMonth = new Date().toISOString().slice(0, 7)
   const monthStartIso = `${currentMonth}-01T00:00:00.000Z`
   const last6Months = getLastNMonths(currentMonth, 6)
   const last6Periods = last6Months.map(m => `${m}-01`)
 
-  const [monthPayments, pendingRes, pendingClassReqCount, announcementRes, allStudentsRes, classMap, historyPayRes, recentPayRes] = await Promise.all([
+  const [
+    monthPayments,
+    pendingRes,
+    pendingClassReqCount,
+    announcementRes,
+    allStudentsRes,
+    classMap,
+    historyPayRes,
+    recentPayRes,
+    activeClasses,
+    weeklySchedule,
+    libraryStats,
+  ] = await Promise.all([
     getPaymentsByMonth(supabase, currentMonth),
     supabase.from('app_users').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
     countPendingClassRequests(supabase),
@@ -102,6 +261,9 @@ export async function getAdminSummary(supabase: SupabaseClient): Promise<AdminSu
       .in('status', ['paid', 'partial', 'overdue'])
       .order('paid_at', { ascending: false })
       .limit(10),
+    fetchActiveClassesSafe(supabase),
+    fetchWeeklyScheduleSafe(supabase),
+    fetchLibraryPulseSafe(supabase),
   ])
 
   const studentRows = await fetchStudentsForSummary(supabase, allStudentsRes)
@@ -253,6 +415,136 @@ export async function getAdminSummary(supabase: SupabaseClient): Promise<AdminSu
   const pendingClassRequests = pendingClassReqCount
   const unassignedStudentsCount = monthPayments.items.filter(item => item.classId === null).length
 
+  const collectionRate = monthPayments.monthlyTotalExpected > 0
+    ? Math.min(100, Math.round((monthPayments.monthlyTotalPaid / monthPayments.monthlyTotalExpected) * 100))
+    : (monthPayments.items.length > 0 && unpaidAlerts.length === 0 ? 100 : 0)
+
+  const previousMonthCollected = revenueByMonth[revenueByMonth.length - 2]?.collected ?? 0
+  const revenueGrowthPercent = previousMonthCollected > 0
+    ? Number((((monthPayments.monthlyTotalPaid - previousMonthCollected) / previousMonthCollected) * 100).toFixed(1))
+    : (monthPayments.monthlyTotalPaid > 0 ? 100 : null)
+
+  const methodBuckets = new Map<PaymentMethod, { count: number, amount: number }>([
+    ['khqr', { count: 0, amount: 0 }],
+    ['cash', { count: 0, amount: 0 }],
+    ['bank_transfer', { count: 0, amount: 0 }],
+  ])
+  for (const item of monthPayments.items) {
+    if (item.paidAmount <= 0)
+      continue
+    const m: PaymentMethod = methodBuckets.has(item.paymentMethod) ? item.paymentMethod : 'cash'
+    const bucket = methodBuckets.get(m)!
+    bucket.count += 1
+    bucket.amount += item.paidAmount
+  }
+  const paymentMethodBreakdown: PaymentMethodBreakdownDTO[] = [...methodBuckets.entries()]
+    .map(([method, data]) => ({
+      method,
+      count: data.count,
+      amount: roundCurrency(data.amount),
+    }))
+    .sort((a, b) => b.amount - a.amount)
+
+  const classAggMap = new Map<string, {
+    classId: string
+    className: string
+    subject: string
+    grade: string | null
+    groupName: string | null
+    scheduleTime: string
+    currency: string
+    studentCount: number
+    paidCount: number
+    unpaidCount: number
+    collected: number
+    expected: number
+  }>()
+
+  for (const cls of activeClasses) {
+    classAggMap.set(cls.id, {
+      classId: cls.id,
+      className: formatClassDisplayName(cls),
+      subject: cls.subject,
+      grade: cls.grade,
+      groupName: cls.group_name,
+      scheduleTime: cls.schedule_time,
+      currency: cls.currency,
+      studentCount: 0,
+      paidCount: 0,
+      unpaidCount: 0,
+      collected: 0,
+      expected: 0,
+    })
+  }
+
+  const gradeAggMap = new Map<string, { studentCount: number, monthlyExpected: number }>()
+  for (const item of monthPayments.items) {
+    const gradeKey = item.classInfo?.grade || 'Unassigned'
+    const gBucket = gradeAggMap.get(gradeKey) ?? { studentCount: 0, monthlyExpected: 0 }
+    gBucket.studentCount += 1
+    gBucket.monthlyExpected += item.amount
+    gradeAggMap.set(gradeKey, gBucket)
+
+    if (!item.classId)
+      continue
+    let agg = classAggMap.get(item.classId)
+    if (!agg) {
+      const info = item.classInfo
+      agg = {
+        classId: item.classId,
+        className: info ? formatClassDisplayName(info) : 'Class',
+        subject: info?.subject || 'Class',
+        grade: info?.grade ?? null,
+        groupName: info?.group_name ?? null,
+        scheduleTime: info?.schedule_time || '',
+        currency: item.currency || info?.currency || 'USD',
+        studentCount: 0,
+        paidCount: 0,
+        unpaidCount: 0,
+        collected: 0,
+        expected: 0,
+      }
+      classAggMap.set(item.classId, agg)
+    }
+    agg.studentCount += 1
+    if (item.status === 'paid' || item.status === 'waived')
+      agg.paidCount += 1
+    if (item.remaining > 0)
+      agg.unpaidCount += 1
+    agg.collected += item.paidAmount
+    agg.expected += item.amount
+  }
+
+  const classPerformance: ClassPerformanceDTO[] = [...classAggMap.values()]
+    .map(agg => ({
+      ...agg,
+      collected: roundCurrency(agg.collected),
+      expected: roundCurrency(agg.expected),
+      collectionRate: agg.expected > 0
+        ? Math.min(100, Math.round((agg.collected / agg.expected) * 100))
+        : (agg.studentCount > 0 && agg.unpaidCount === 0 ? 100 : 0),
+    }))
+    .sort((a, b) => b.expected - a.expected || b.studentCount - a.studentCount)
+
+  const gradeDistribution: GradeDistributionDTO[] = CLASS_GRADES.map((g) => {
+    const bucket = gradeAggMap.get(g.value)
+    return {
+      grade: g.value,
+      studentCount: bucket?.studentCount ?? 0,
+      documentCount: libraryStats.docCountByGrade.get(g.value) ?? 0,
+      monthlyExpected: roundCurrency(bucket?.monthlyExpected ?? 0),
+    }
+  })
+  const unassignedGradeBucket = gradeAggMap.get('Unassigned')
+  if (unassignedGradeBucket && unassignedGradeBucket.studentCount > 0) {
+    gradeDistribution.push({
+      grade: 'Unassigned',
+      studentCount: unassignedGradeBucket.studentCount,
+      documentCount: 0,
+      monthlyExpected: roundCurrency(unassignedGradeBucket.monthlyExpected),
+    })
+  }
+
   return {
     currentMonth,
     totalStudents,
@@ -272,6 +564,14 @@ export async function getAdminSummary(supabase: SupabaseClient): Promise<AdminSu
     pendingUserApprovals,
     pendingClassRequests,
     unassignedStudentsCount,
+    collectionRate,
+    previousMonthCollected: roundCurrency(previousMonthCollected),
+    revenueGrowthPercent,
+    paymentMethodBreakdown,
+    classPerformance,
+    gradeDistribution,
+    weeklySchedule,
+    libraryPulse: libraryStats.pulse,
     revenueByMonth,
     recentPayments,
     latestAnnouncement: announcementRes.data ?? null,

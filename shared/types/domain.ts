@@ -300,6 +300,41 @@ export interface RecentPaymentActivityDTO {
   receiptNumber: string | null
 }
 
+export interface PaymentMethodBreakdownDTO {
+  method: PaymentMethod
+  count: number
+  amount: number
+}
+
+export interface ClassPerformanceDTO {
+  classId: string
+  className: string
+  subject: string
+  grade: string | null
+  groupName: string | null
+  scheduleTime: string
+  currency: string
+  studentCount: number
+  paidCount: number
+  unpaidCount: number
+  collected: number
+  expected: number
+  collectionRate: number
+}
+
+export interface GradeDistributionDTO {
+  grade: string
+  studentCount: number
+  documentCount: number
+  monthlyExpected: number
+}
+
+export interface LibraryPulseDTO {
+  totalDocuments: number
+  publicDocuments: number
+  totalFolders: number
+}
+
 export interface AdminSummaryDTO {
   currentMonth: string
   totalStudents: number
@@ -319,6 +354,14 @@ export interface AdminSummaryDTO {
   pendingUserApprovals: number
   pendingClassRequests: number
   unassignedStudentsCount: number
+  collectionRate: number
+  previousMonthCollected: number
+  revenueGrowthPercent: number | null
+  paymentMethodBreakdown: PaymentMethodBreakdownDTO[]
+  classPerformance: ClassPerformanceDTO[]
+  gradeDistribution: GradeDistributionDTO[]
+  weeklySchedule: ScheduleSlotDTO[]
+  libraryPulse: LibraryPulseDTO
   revenueByMonth: MonthlyRevenuePointDTO[]
   recentPayments: RecentPaymentActivityDTO[]
   latestAnnouncement: {
