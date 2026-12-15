@@ -10,6 +10,7 @@ import { getStudentDetail } from './students.service'
 export async function getStudentPortalMe(
   supabase: SupabaseClient,
   appUserId: string,
+  opts: { paywayEnabled?: boolean, paywaySandbox?: boolean } = {},
 ): Promise<StudentPortalMeDTO> {
   const currentMonth = new Date().toISOString().slice(0, 7)
   const currentPeriod = `${currentMonth}-01`
@@ -60,6 +61,8 @@ export async function getStudentPortalMe(
       receipts: [],
       paymentQrUrl: settings.payment_qr_url,
       schoolName: settings.school_name,
+      paywayEnabled: Boolean(opts.paywayEnabled),
+      paywaySandbox: Boolean(opts.paywaySandbox),
     }
   }
 
@@ -127,5 +130,7 @@ export async function getStudentPortalMe(
     receipts: detail.receipts,
     paymentQrUrl: settings.payment_qr_url,
     schoolName: settings.school_name,
+    paywayEnabled: Boolean(opts.paywayEnabled),
+    paywaySandbox: Boolean(opts.paywaySandbox),
   }
 }

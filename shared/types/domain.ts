@@ -419,6 +419,45 @@ export interface FinancialReportDTO {
   payments: FinancialReportPaymentDTO[]
 }
 
+export type PayWayTransactionStatus = 'pending' | 'approved' | 'declined' | 'cancelled' | 'expired' | 'failed'
+
+export interface PayWayCheckoutDTO {
+  tranId: string
+  period: string
+  month: string
+  invoiceAmount: number
+  invoiceCurrency: string
+  chargedAmount: number
+  chargedCurrency: 'USD' | 'KHR'
+  exchangeRateApplied: number | null
+  qrString: string
+  qrImage: string | null
+  abapayDeeplink: string | null
+  appStoreUrl: string | null
+  playStoreUrl: string | null
+  expiresAt: string
+  status: PayWayTransactionStatus
+  isSandbox: boolean
+  items: Array<{ name: string, quantity: number, price: number }>
+}
+
+export interface PayWayStatusDTO {
+  tranId: string
+  status: PayWayTransactionStatus
+  apv: string | null
+  bankRef: string | null
+  paidAt: string | null
+  expiresAt: string
+  invoiceAmount: number
+  invoiceCurrency: string
+  chargedAmount: number
+  chargedCurrency: string
+  receiptId: string | null
+  receiptNumber: string | null
+  receipt: ReceiptDTO | null
+  alreadySettled?: boolean
+}
+
 export interface StudentPortalMeDTO {
   student: StudentDTO | null
   currentMonth: string
@@ -437,6 +476,8 @@ export interface StudentPortalMeDTO {
   receipts: ReceiptDTO[]
   paymentQrUrl: string | null
   schoolName: string
+  paywayEnabled?: boolean
+  paywaySandbox?: boolean
 }
 
 export interface SchoolSettingsDTO {

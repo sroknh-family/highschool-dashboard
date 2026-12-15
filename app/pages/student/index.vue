@@ -67,6 +67,8 @@ useLiveTopics(['announcements', 'documents', 'schedule', 'classes', 'settings'],
 const activeTab = ref<'classes' | 'documents' | 'tuition'>('classes')
 const showAllAnnouncements = ref(false)
 const showKhqrDialog = ref(false)
+const showPayWayDialog = ref(false)
+const paywayReturnTranId = ref<string | null>(null)
 const viewingReceiptId = ref<string | null>(null)
 const preloadedReceipt = ref<ReceiptDTO | null>(null)
 
@@ -416,6 +418,36 @@ async function saveProfile() {
   }
   finally {
     savingProfile.value = false
+  }
+}
+
+const route = useRoute()
+
+onMounted(() => {
+  if (route.query.tab === 'tuition') {
+    activeTab.value = 'tuition'
+  }
+  const returnTran = typeof route.query.payway_tran === 'string' ? route.query.payway_tran.trim() : ''
+  if (returnTran) {
+    activeTab.value = 'tuition'
+    paywayReturnTranId.value = returnTran
+    showPayWayDialog.value = true
+  }
+})
+
+async function handlePayWaySettled(payload: { receipt: ReceiptDTO | null, receiptId: string | null }) {
+  showPayWayDialog.value = false
+  paywayReturnTranId.value = null
+  invalidateFetchCache('student-me')
+  invalidateFetchCache('admin-payments')
+  invalidateFetchCache('admin-summary')
+  notifyLiveChange(['payments', 'students'])
+  await refreshPortalMe()
+  if (payload.receipt) {
+    openReceipt(payload.receipt)
+  }
+  else if (payload.receiptId) {
+    viewingReceiptId.value = payload.receiptId
   }
 }
 </script>
@@ -1017,17 +1049,29 @@ async function saveProfile() {
               </div>
             </div>
 
-            <Button
-              v-if="portalMe.paymentQrUrl"
-              type="button"
-              variant="outline"
-              size="sm"
-              class="pressable w-full sm:w-auto"
-              @click="showKhqrDialog = true"
-            >
-              <Icon name="i-lucide-qr-code" class="mr-2 size-4 text-primary" />
-              {{ t('portal.payKhqr') }}
-            </Button>
+            <div class="flex flex-wrap gap-2">
+              <Button
+                v-if="portalMe.paywayEnabled && portalMe.currentPayment && portalMe.currentPayment.remaining > 0"
+                type="button"
+                size="sm"
+                class="pressable w-full sm:w-auto"
+                @click="paywayReturnTranId = null; showPayWayDialog = true"
+              >
+                <Icon name="i-lucide-credit-card" class="mr-2 size-4" />
+                {{ t('portal.payOnline') }}
+              </Button>
+              <Button
+                v-if="portalMe.paymentQrUrl"
+                type="button"
+                variant="outline"
+                size="sm"
+                class="pressable w-full sm:w-auto"
+                @click="showKhqrDialog = true"
+              >
+                <Icon name="i-lucide-qr-code" class="mr-2 size-4 text-primary" />
+                {{ portalMe.paywayEnabled ? t('portal.staticKhqr') : t('portal.payKhqr') }}
+              </Button>
+            </div>
           </CardContent>
         </Card>
 
@@ -1191,6 +1235,18 @@ async function saveProfile() {
         </form>
       </DialogContent>
     </Dialog>
+
+    <PaymentsPayWayCheckoutDialog
+      :open="showPayWayDialog"
+      :month="portalMe?.currentMonth || ''"
+      :remaining="portalMe?.currentPayment?.remaining || 0"
+      :currency="portalMe?.currentPayment?.currency || 'USD'"
+      :school-name="portalMe?.schoolName || 'Class Manager'"
+      :is-sandbox="Boolean(portalMe?.paywaySandbox)"
+      :initial-tran-id="paywayReturnTranId"
+      @update:open="val => { showPayWayDialog = val; if (!val) paywayReturnTranId = null }"
+      @paid="handlePayWaySettled"
+    />
 
     <PaymentsReceiptModal
       :receipt-id="viewingReceiptId"

@@ -88,3 +88,76 @@ export async function notifyAdminsClassRequest(
     // Best-effort admin notification
   }
 }
+
+export async function notifyAdminsPayWayPayment(
+  botToken: unknown,
+  supabase: SupabaseClient,
+  info: {
+    studentName: string
+    month: string
+    amountLabel: string
+    apv?: string | null
+    receiptNumber?: string | null
+  },
+) {
+  const token = String(botToken ?? '').trim()
+  if (!token)
+    return
+
+  try {
+    const { data: admins } = await supabase
+      .from('app_users')
+      .select('telegram_id')
+      .eq('role', 'admin')
+      .eq('status', 'approved')
+
+    if (!admins?.length)
+      return
+
+    const apvLine = info.apv ? `\nAPV: ${info.apv}` : ''
+    const receiptLine = info.receiptNumber ? `\nReceipt: ${info.receiptNumber}` : ''
+    const text
+      = `💳 Tuition Paid via ABA PayWay\n\n`
+        + `Student: ${info.studentName}\n`
+        + `Month: ${info.month}\n`
+        + `Amount: ${info.amountLabel}${apvLine}${receiptLine}`
+
+    await Promise.allSettled(
+      admins.map(admin => notifyUserTelegram(token, admin.telegram_id, text)),
+    )
+  }
+  catch {
+    // Best-effort admin notification
+  }
+}
+
+export async function notifyPayWaySettlement(
+  botToken: unknown,
+  supabase: SupabaseClient,
+  info: {
+    appUserId: string
+    studentName: string
+    month: string
+    invoiceAmount: number
+    invoiceCurrency: string
+    apv?: string | null
+    receiptNumber?: string | null
+  },
+) {
+  const amountLabel = info.invoiceCurrency === 'KHR'
+    ? `${Math.round(info.invoiceAmount).toLocaleString()} KHR`
+    : `$${info.invoiceAmount.toFixed(2)}`
+  const receiptPart = info.receiptNumber ? ` (Receipt ${info.receiptNumber})` : ''
+  const studentMsg = `✅ Your ABA PayWay payment of ${amountLabel} for ${info.month} is confirmed!${receiptPart}`
+
+  await Promise.allSettled([
+    notifyAdminsPayWayPayment(botToken, supabase, {
+      studentName: info.studentName,
+      month: info.month,
+      amountLabel,
+      apv: info.apv,
+      receiptNumber: info.receiptNumber,
+    }),
+    notifyStudentDecision(botToken, supabase, info.appUserId, studentMsg),
+  ])
+}

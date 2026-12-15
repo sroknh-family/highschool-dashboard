@@ -11,8 +11,8 @@ A class-management web app for a high school teacher's part-time class, built wi
 ## 1. Supabase Setup
 
 1. Create a free project at [supabase.com](https://supabase.com).
-2. Open **SQL Editor** and run the migrations in `supabase/migrations/` in order (`0001_init.sql` through `0013_student_classes.sql`):
-   - Core schema, RLS policies, classes, grades, academic years, documents & public library folders, multi-class enrollments (`student_classes`), class enrollment requests, payments, receipts, and school settings.
+2. Open **SQL Editor** and run the migrations in `supabase/migrations/` in order (`0001_init.sql` through `0014_payway_transactions.sql`):
+   - Core schema, RLS policies, classes, grades, academic years, documents & public library folders, multi-class enrollments (`student_classes`), class enrollment requests, payments, receipts, ABA PayWay transactions (`payway_transactions`), and school settings.
    - See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for open-source license attributions.
 3. *(Optional)* Run [`supabase/seed.sql`](supabase/seed.sql) in the SQL Editor if you want sample students, payments, announcements, and schedule rows for testing (all editable/deletable from `/admin`).
 4. In **Project Settings → API**, copy:
@@ -74,6 +74,11 @@ In **Cloudflare Dashboard → Workers & Pages → `<your-worker>` → Settings �
 | `NUXT_SESSION_SECRET` | Random 32-byte base64 key (`openssl rand -base64 32`) |
 | `NUXT_APP_URL` | Public origin with no trailing slash (e.g. `https://<your-worker>.workers.dev`) |
 | `NUXT_INITIAL_ADMIN_TELEGRAM_ID` | Your numeric Telegram ID for initial admin bootstrap |
+| `NUXT_ABA_PAYWAY_MERCHANT_ID` | ABA PayWay Merchant ID (e.g. `ec...`) |
+| `NUXT_ABA_PAYWAY_API_KEY` | ABA PayWay API / Public Key for HMAC-SHA512 signing |
+| `NUXT_ABA_PAYWAY_API_URL` | ABA PayWay Purchase API URL (sandbox or production) |
+| `NUXT_ABA_PAYWAY_RSA_PUBLIC_KEY` | Optional ABA PayWay RSA Public Key |
+| `NUXT_ABA_PAYWAY_RSA_PRIVATE_KEY` | Optional ABA PayWay RSA Private Key |
 
 ---
 
