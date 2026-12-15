@@ -7,6 +7,7 @@ import type {
   SchoolSettingsDTO,
 } from '#shared/types/domain'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { computeBackupChecksum } from '#shared/utils/backupIntegrity'
 import { createError } from 'h3'
 import { resolveSafeImageUpload } from '../utils/uploadSafety'
 
@@ -218,15 +219,58 @@ export async function uploadSchoolAsset(
   return getSchoolSettings(supabase)
 }
 
+const BACKUP_PAGE_SIZE = 1000
+const BACKUP_MAX_PAGES = 100
+
 async function safeSelectAll(supabase: SupabaseClient, table: string): Promise<Array<Record<string, any>>> {
   try {
-    const { data, error } = await supabase.from(table).select('*')
-    if (error) {
-      if (isMissingSettingsSchemaError(error))
-        return []
-      throw createError({ statusCode: 500, message: `Backup failed on ${table}: ${error.message}` })
+    const firstQuery = supabase.from(table).select('*') as any
+    if (typeof firstQuery.range !== 'function') {
+      const { data, error } = await firstQuery
+      if (error) {
+        if (isMissingSettingsSchemaError(error))
+          return []
+        throw createError({ statusCode: 500, message: `Backup failed on ${table}: ${error.message}` })
+      }
+      return data ?? []
     }
-    return data ?? []
+
+    const allRows: Array<Record<string, any>> = []
+    for (let page = 0; page < BACKUP_MAX_PAGES; page++) {
+      const from = page * BACKUP_PAGE_SIZE
+      const to = from + BACKUP_PAGE_SIZE - 1
+      let query = supabase.from(table).select('*') as any
+      if (typeof query.order === 'function') {
+        query = query.order('id', { ascending: true })
+      }
+      const { data, error } = await query.range(from, to)
+      if (error) {
+        // Retry without .order('id') for composite-key tables (e.g. student_classes)
+        if (/column .*id.* does not exist/i.test(error.message || '')) {
+          const unordered = await (supabase.from(table).select('*') as any).range(from, to)
+          if (unordered.error) {
+            if (isMissingSettingsSchemaError(unordered.error))
+              return []
+            throw createError({ statusCode: 500, message: `Backup failed on ${table}: ${unordered.error.message}` })
+          }
+          const batch = (unordered.data ?? []) as Array<Record<string, any>>
+          allRows.push(...batch)
+          if (batch.length < BACKUP_PAGE_SIZE)
+            break
+          continue
+        }
+        if (isMissingSettingsSchemaError(error))
+          return []
+        throw createError({ statusCode: 500, message: `Backup failed on ${table}: ${error.message}` })
+      }
+
+      const batch = (data ?? []) as Array<Record<string, any>>
+      allRows.push(...batch)
+      if (batch.length < BACKUP_PAGE_SIZE)
+        break
+    }
+
+    return allRows
   }
   catch (err: any) {
     if (err?.statusCode)
@@ -251,6 +295,7 @@ export async function exportFullBackup(supabase: SupabaseClient) {
     announcements,
     class_schedule,
     class_enrollment_requests,
+    attendance,
   ] = await Promise.all([
     safeSelectAll(supabase, 'school_settings'),
     safeSelectAll(supabase, 'app_users'),
@@ -265,7 +310,34 @@ export async function exportFullBackup(supabase: SupabaseClient) {
     safeSelectAll(supabase, 'announcements'),
     safeSelectAll(supabase, 'class_schedule'),
     safeSelectAll(supabase, 'class_enrollment_requests'),
+    safeSelectAll(supabase, 'attendance'),
   ])
+
+  const tables = {
+    school_settings,
+    app_users,
+    classes,
+    students,
+    student_classes,
+    payments,
+    receipts,
+    payway_transactions,
+    document_folders,
+    documents,
+    announcements,
+    class_schedule,
+    class_enrollment_requests,
+    attendance,
+  }
+
+  const tableCounts: Record<string, number> = {}
+  let totalRows = 0
+  for (const [name, rows] of Object.entries(tables)) {
+    tableCounts[name] = rows.length
+    totalRows += rows.length
+  }
+
+  const sha256 = await computeBackupChecksum(tables)
 
   await supabase
     .from('school_settings')
@@ -274,21 +346,14 @@ export async function exportFullBackup(supabase: SupabaseClient) {
 
   return {
     exportedAt,
-    version: 1,
-    tables: {
-      school_settings,
-      app_users,
-      classes,
-      students,
-      student_classes,
-      payments,
-      receipts,
-      payway_transactions,
-      document_folders,
-      documents,
-      announcements,
-      class_schedule,
-      class_enrollment_requests,
+    version: 2,
+    manifest: {
+      schemaVersion: 2,
+      exportedAt,
+      tableCounts,
+      totalRows,
+      sha256,
     },
+    tables,
   }
 }

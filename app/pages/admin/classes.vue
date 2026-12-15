@@ -50,6 +50,8 @@ const statusOptions: ReadonlyArray<{ value: 'all' | 'active' | 'archived', label
 const showForm = ref(false)
 const editingClass = ref<ClassDTO | null>(null)
 const managingStudentsClassId = ref<string | null>(null)
+const deletingClass = ref<ClassDTO | null>(null)
+const deleting = ref(false)
 const saving = ref(false)
 const busyId = ref<string | null>(null)
 
@@ -202,8 +204,25 @@ async function toggleActive(item: ClassDTO) {
   }
 }
 
-async function deleteClassItem(item: ClassDTO) {
+function requestDeleteClass(item: ClassDTO) {
+  deletingClass.value = item
+}
+
+async function archiveClassInstead() {
+  const item = deletingClass.value
+  if (!item)
+    return
+  deletingClass.value = null
+  if (item.active)
+    await toggleActive(item)
+}
+
+async function confirmDeleteClass() {
+  const item = deletingClass.value
+  if (!item)
+    return
   markLocalMutation()
+  deleting.value = true
   const snapshot = classes.value ? classes.value.map(c => ({ ...c })) : null
   if (classes.value) {
     classes.value = classes.value.filter(c => c.id !== item.id)
@@ -211,6 +230,7 @@ async function deleteClassItem(item: ClassDTO) {
   busyId.value = item.id
   try {
     await $fetch(`/api/classes/${item.id}`, { method: 'DELETE' })
+    deletingClass.value = null
     syncCachesAfterClassChange()
     toast.success(`Deleted "${item.subject}"`)
   }
@@ -220,6 +240,7 @@ async function deleteClassItem(item: ClassDTO) {
     toast.error(err?.data?.message || 'Failed to delete class')
   }
   finally {
+    deleting.value = false
     busyId.value = null
   }
 }
@@ -345,7 +366,7 @@ async function deleteClassItem(item: ClassDTO) {
           @edit="openEdit"
           @manage-students="cls => managingStudentsClassId = cls.id"
           @toggle-active="toggleActive"
-          @delete="deleteClassItem"
+          @delete="requestDeleteClass"
         />
       </TransitionGroup>
 
@@ -378,5 +399,42 @@ async function deleteClassItem(item: ClassDTO) {
       @close="managingStudentsClassId = null"
       @updated="handleClassStudentsUpdated"
     />
+
+    <Dialog :open="Boolean(deletingClass)" @update:open="val => { if (!val && !deleting) deletingClass = null }">
+      <DialogContent class="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Delete Class "{{ deletingClass?.subject }}"?</DialogTitle>
+          <DialogDescription>
+            This permanently deletes the class. Past payment records and receipts remain safely intact, while enrolled links and shared class assignments are removed.
+          </DialogDescription>
+        </DialogHeader>
+        <div v-if="deletingClass" class="space-y-1.5 rounded-lg border bg-muted/30 p-3 text-xs text-muted-foreground">
+          <p v-if="deletingClass.grade || deletingClass.group_name">
+            Grade / Group: <strong class="text-foreground">{{ [deletingClass.grade, deletingClass.group_name].filter(Boolean).join(' · ') }}</strong>
+          </p>
+          <p>
+            Enrolled students: <strong class="text-foreground">{{ deletingClass.studentCount }}</strong> · Linked documents: <strong class="text-foreground">{{ deletingClass.documentCount }}</strong>
+          </p>
+        </div>
+        <DialogFooter class="flex-wrap gap-2">
+          <Button type="button" variant="outline" class="pressable" :disabled="deleting" @click="deletingClass = null">
+            {{ t('common.cancel') }}
+          </Button>
+          <Button
+            v-if="deletingClass?.active"
+            type="button"
+            variant="secondary"
+            class="pressable"
+            :disabled="deleting"
+            @click="archiveClassInstead"
+          >
+            Archive Instead
+          </Button>
+          <Button type="button" variant="destructive" class="pressable" :disabled="deleting" @click="confirmDeleteClass">
+            {{ deleting ? 'Deleting...' : 'Delete Permanently' }}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   </div>
 </template>

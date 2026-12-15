@@ -1,10 +1,33 @@
 export type XlsxCellValue = string | number | boolean | null | undefined
+export type XlsxCellStyle = 'default' | 'header' | 'usd' | 'khr' | 'percent' | 'totalText' | 'totalUsd' | 'totalKhr' | 'totalInt'
+
+export interface XlsxRichCell {
+  value?: XlsxCellValue
+  style?: XlsxCellStyle
+  formula?: string
+}
+
+export type XlsxCellInput = XlsxCellValue | XlsxRichCell
 
 export interface XlsxSheetInput {
   name: string
   headers: string[]
-  rows: XlsxCellValue[][]
+  rows: XlsxCellInput[][]
   colWidths?: number[]
+  freezeHeader?: boolean
+  autoFilter?: boolean
+}
+
+const STYLE_INDEX: Record<XlsxCellStyle, number> = {
+  default: 0,
+  header: 1,
+  usd: 2,
+  khr: 3,
+  percent: 4,
+  totalText: 5,
+  totalUsd: 6,
+  totalKhr: 7,
+  totalInt: 8,
 }
 
 const encoder = new TextEncoder()
@@ -29,8 +52,23 @@ function crc32(bytes: Uint8Array): number {
   return (crc ^ 0xFFFFFFFF) >>> 0
 }
 
+/** Strip illegal XML 1.0 control characters so Excel never flags corrupted strings. */
+function stripXmlControlChars(raw: string): string {
+  let out = ''
+  for (let i = 0; i < raw.length; i++) {
+    const code = raw.charCodeAt(i)
+    const allowed = code === 0x09
+      || code === 0x0A
+      || code === 0x0D
+      || (code >= 0x20 && code !== 0xFFFE && code !== 0xFFFF)
+    if (allowed)
+      out += raw[i]!
+  }
+  return out
+}
+
 function escapeXml(raw: string): string {
-  return raw
+  return stripXmlControlChars(raw)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -54,8 +92,24 @@ function sanitizeSheetName(raw: string, fallback: string): string {
   return cleaned || fallback
 }
 
-function renderCellXml(ref: string, value: XlsxCellValue, isHeader = false): string {
-  const styleAttr = isHeader ? ' s="1"' : ''
+function isRichCell(cell: XlsxCellInput): cell is XlsxRichCell {
+  return Boolean(cell && typeof cell === 'object')
+}
+
+function renderCellXml(ref: string, input: XlsxCellInput, defaultStyle: XlsxCellStyle = 'default'): string {
+  const rich = isRichCell(input) ? input : { value: input }
+  const styleId = STYLE_INDEX[rich.style ?? defaultStyle] ?? 0
+  const styleAttr = styleId > 0 ? ` s="${styleId}"` : ''
+
+  if (rich.formula && rich.formula.trim()) {
+    const cleanFormula = escapeXml(rich.formula.trim().replace(/^=/, ''))
+    const cachedVal = typeof rich.value === 'number' && Number.isFinite(rich.value)
+      ? `<v>${rich.value}</v>`
+      : ''
+    return `<c r="${ref}"${styleAttr}><f>${cleanFormula}</f>${cachedVal}</c>`
+  }
+
+  const value = rich.value
   if (value === null || value === undefined || value === '') {
     return `<c r="${ref}"${styleAttr} t="inlineStr"><is><t></t></is></c>`
   }
@@ -76,28 +130,40 @@ function buildWorksheetXml(sheet: XlsxSheetInput): string {
   }).join('')
 
   const rowXmlParts: string[] = []
+  const hasHeaders = sheet.headers.length > 0
 
-  if (sheet.headers.length > 0) {
+  if (hasHeaders) {
     const headerCells = sheet.headers
-      .map((h, colIdx) => renderCellXml(`${colLetter(colIdx)}1`, h, true))
+      .map((h, colIdx) => renderCellXml(`${colLetter(colIdx)}1`, h, 'header'))
       .join('')
-    rowXmlParts.push(`<row r="1" ht="22" customHeight="1">${headerCells}</row>`)
+    rowXmlParts.push(`<row r="1" ht="24" customHeight="1">${headerCells}</row>`)
   }
 
-  const startRow = sheet.headers.length > 0 ? 2 : 1
+  const startRow = hasHeaders ? 2 : 1
   sheet.rows.forEach((row, rIdx) => {
     const rowNum = startRow + rIdx
     const cells = row
-      .map((cell, colIdx) => renderCellXml(`${colLetter(colIdx)}${rowNum}`, cell, false))
+      .map((cell, colIdx) => renderCellXml(`${colLetter(colIdx)}${rowNum}`, cell, 'default'))
       .join('')
-    rowXmlParts.push(`<row r="${rowNum}">${cells}</row>`)
+    rowXmlParts.push(`<row r="${rowNum}" ht="19">${cells}</row>`)
   })
+
+  const totalRows = Math.max(1, (hasHeaders ? 1 : 0) + sheet.rows.length)
+  const shouldFreeze = sheet.freezeHeader ?? hasHeaders
+  const sheetViewsXml = shouldFreeze
+    ? '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
+    : ''
+  const autoFilterXml = sheet.autoFilter && hasHeaders
+    ? `<autoFilter ref="A1:${colLetter(colsCount - 1)}${totalRows}"/>`
+    : ''
 
   return [
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
     '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">',
+    sheetViewsXml,
     `<cols>${colsXml}</cols>`,
     `<sheetData>${rowXmlParts.join('')}</sheetData>`,
+    autoFilterXml,
     '</worksheet>',
   ].join('')
 }
@@ -246,20 +312,36 @@ export function buildXlsxWorkbook(sheets: XlsxSheetInput[]): Uint8Array {
   const stylesXml = [
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
     '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">',
-    '<fonts count="2">',
+    '<numFmts count="2">',
+    '<numFmt numFmtId="164" formatCode="$#,##0.00"/>',
+    '<numFmt numFmtId="165" formatCode="#,##0&quot; ៛&quot;"/>',
+    '</numFmts>',
+    '<fonts count="3">',
     '<font><sz val="11"/><name val="Calibri"/></font>',
     '<font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>',
+    '<font><b/><sz val="11"/><color rgb="FF0F172A"/><name val="Calibri"/></font>',
     '</fonts>',
-    '<fills count="3">',
+    '<fills count="4">',
     '<fill><patternFill patternType="none"/></fill>',
     '<fill><patternFill patternType="gray125"/></fill>',
     '<fill><patternFill patternType="solid"><fgColor rgb="FF1E3A5F"/></patternFill></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFF1F5F9"/></patternFill></fill>',
     '</fills>',
-    '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>',
+    '<borders count="2">',
+    '<border><left/><right/><top/><bottom/><diagonal/></border>',
+    '<border><left/><right/><top style="thin"><color rgb="FFCBD5E1"/></top><bottom style="double"><color rgb="FF1E3A5F"/></bottom><diagonal/></border>',
+    '</borders>',
     '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>',
-    '<cellXfs count="2">',
+    '<cellXfs count="9">',
     '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>',
     '<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/>',
+    '<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>',
+    '<xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>',
+    '<xf numFmtId="10" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>',
+    '<xf numFmtId="0" fontId="2" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"/>',
+    '<xf numFmtId="164" fontId="2" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1"/>',
+    '<xf numFmtId="165" fontId="2" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1"/>',
+    '<xf numFmtId="3" fontId="2" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1"/>',
     '</cellXfs>',
     '</styleSheet>',
   ].join('')

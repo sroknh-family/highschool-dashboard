@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { ReceiptDTO } from '#shared/types/domain'
 import { toast } from 'vue-sonner'
-import { downloadReceiptPdf } from '~/utils/exportPdf'
+import { downloadReceiptPdf, saveOrShareReceiptImage } from '~/utils/exportPdf'
 
 const props = defineProps<{
   receiptId: string | null
@@ -19,6 +19,17 @@ const { formatMoney, formatDateTime, formatPaymentMethod } = useFormatters()
 const receipt = ref<ReceiptDTO | null>(null)
 const loading = ref(false)
 const downloading = ref(false)
+const savingImage = ref(false)
+
+const receiptStatusBadge = computed<{ label: string, variant: 'default' | 'secondary' | 'outline' }>(() => {
+  if (!receipt.value)
+    return { label: 'Paid', variant: 'default' }
+  if (receipt.value.amount_paid <= 0 && receipt.value.remaining_balance <= 0)
+    return { label: t('status.waived'), variant: 'outline' }
+  if (receipt.value.remaining_balance > 0)
+    return { label: t('status.partial'), variant: 'secondary' }
+  return { label: t('status.paid'), variant: 'default' }
+})
 
 watch([() => props.receiptId, () => props.initialReceipt], async ([id, preloaded]) => {
   if (!id && !preloaded) {
@@ -50,6 +61,50 @@ function handlePrint() {
   window.print()
 }
 
+async function copyReceiptSummary() {
+  if (!receipt.value)
+    return
+  const r = receipt.value
+  const lines = [
+    `${r.school_name_snapshot} — ${t('payments.receiptTitle')}`,
+    `Receipt: ${r.receipt_number}`,
+    `Student: ${r.student_name_snapshot}${r.student_code_snapshot ? ` (${r.student_code_snapshot})` : ''}`,
+    `Class: ${r.class_name_snapshot || '—'}`,
+    `Month: ${r.period.slice(0, 7)}`,
+    `Paid: ${formatMoney(r.amount_paid, r.currency)} via ${formatPaymentMethod(r.payment_method)}${r.reference_no ? ` (Ref: ${r.reference_no})` : ''}`,
+    `Remaining: ${formatMoney(r.remaining_balance, r.currency)}`,
+    `Date: ${formatDateTime(r.payment_date)}`,
+  ]
+  try {
+    await navigator.clipboard.writeText(lines.join('\n'))
+    toast.success('Receipt summary copied')
+  }
+  catch {
+    toast.error('Unable to copy receipt summary')
+  }
+}
+
+async function handleSaveImage() {
+  if (!receipt.value)
+    return
+  savingImage.value = true
+  try {
+    const mode = await saveOrShareReceiptImage(receipt.value, {
+      displayCurrency: displayCurrency.value,
+      exchangeRateKhr: exchangeRateKhr.value,
+      logoUrl: settings.value.logo_url,
+    })
+    if (mode === 'downloaded')
+      toast.success('Receipt PNG image saved')
+  }
+  catch {
+    toast.error('Failed to save receipt image')
+  }
+  finally {
+    savingImage.value = false
+  }
+}
+
 async function handleDownloadPdf() {
   if (!receipt.value)
     return
@@ -58,6 +113,7 @@ async function handleDownloadPdf() {
     await downloadReceiptPdf(receipt.value, {
       displayCurrency: displayCurrency.value,
       exchangeRateKhr: exchangeRateKhr.value,
+      logoUrl: settings.value.logo_url,
     })
   }
   catch {
@@ -73,10 +129,17 @@ async function handleDownloadPdf() {
   <Dialog :open="Boolean(receiptId || initialReceipt)" @update:open="val => { if (!val) emit('close') }">
     <DialogContent class="sm:max-w-lg">
       <DialogHeader class="no-print">
-        <DialogTitle>{{ t('payments.receiptTitle') }}</DialogTitle>
-        <DialogDescription>
-          {{ receipt?.receipt_number || '' }}
-        </DialogDescription>
+        <div class="flex items-center justify-between gap-2 pr-6">
+          <div>
+            <DialogTitle>{{ t('payments.receiptTitle') }}</DialogTitle>
+            <DialogDescription>
+              {{ receipt?.receipt_number || '' }}
+            </DialogDescription>
+          </div>
+          <Badge v-if="receipt" :variant="receiptStatusBadge.variant" class="capitalize">
+            {{ receiptStatusBadge.label }}
+          </Badge>
+        </div>
       </DialogHeader>
 
       <div v-if="loading" class="space-y-3 py-6">
@@ -131,6 +194,11 @@ async function handleDownloadPdf() {
           <span class="text-muted-foreground">{{ t('payments.method') }}</span>
           <span class="text-right">{{ formatPaymentMethod(receipt.payment_method) }}</span>
 
+          <template v-if="receipt.reference_no">
+            <span class="text-muted-foreground">{{ t('payments.referenceNo') }}</span>
+            <span class="text-right font-mono">{{ receipt.reference_no }}</span>
+          </template>
+
           <span class="text-muted-foreground">{{ t('payments.issuedBy') }}</span>
           <span class="text-right">{{ receipt.issued_by_name }}</span>
 
@@ -159,15 +227,20 @@ async function handleDownloadPdf() {
         </div>
       </div>
 
-      <DialogFooter class="no-print gap-2">
-        <Button type="button" variant="outline" class="pressable" @click="emit('close')">
-          {{ t('common.close') }}
+      <DialogFooter class="no-print flex-wrap gap-2">
+        <Button type="button" variant="ghost" size="sm" class="pressable" :disabled="!receipt" @click="copyReceiptSummary">
+          <Icon name="i-lucide-copy" class="mr-1.5 size-4" />
+          Copy Text
         </Button>
-        <Button type="button" variant="outline" class="pressable" :disabled="!receipt" @click="handlePrint">
+        <Button type="button" variant="outline" size="sm" class="pressable" :disabled="!receipt || savingImage" @click="handleSaveImage">
+          <Icon name="i-lucide-image" class="mr-1.5 size-4" />
+          Save Image
+        </Button>
+        <Button type="button" variant="outline" size="sm" class="pressable" :disabled="!receipt" @click="handlePrint">
           <Icon name="i-lucide-printer" class="mr-1.5 size-4" />
           {{ t('payments.printReceipt') }}
         </Button>
-        <Button type="button" class="pressable" :disabled="!receipt || downloading" @click="handleDownloadPdf">
+        <Button type="button" size="sm" class="pressable" :disabled="!receipt || downloading" @click="handleDownloadPdf">
           <Icon name="i-lucide-download" class="mr-1.5 size-4" />
           {{ t('payments.downloadPdf') }}
         </Button>

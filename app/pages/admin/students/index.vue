@@ -2,6 +2,7 @@
 import type { ClassDTO, StudentDTO } from '#shared/types/domain'
 import type { StudentFormSubmitPayload } from '~/components/students/StudentFormDialog.vue'
 import { toast } from 'vue-sonner'
+import { downloadStudentsXlsx } from '~/utils/exportExcel'
 
 definePageMeta({
   middleware: 'auth',
@@ -9,7 +10,8 @@ definePageMeta({
 
 const route = useRoute()
 const router = useRouter()
-const { t } = useLocale()
+const { t, displayCurrency } = useLocale()
+const { exchangeRateKhr } = useSchoolSettings()
 const { formatMoney, formatClassLabel } = useFormatters()
 
 const search = ref('')
@@ -92,6 +94,17 @@ const filteredStudents = computed(() => {
       )
   })
 })
+
+function exportRosterExcel() {
+  const rows = filteredStudents.value
+  if (rows.length === 0)
+    return
+  downloadStudentsXlsx(rows, {
+    displayCurrency: displayCurrency.value,
+    exchangeRateKhr: exchangeRateKhr.value,
+  })
+  toast.success('Students Excel (.xlsx) downloaded')
+}
 
 function buildStudentBody(payload: StudentFormSubmitPayload) {
   return {
@@ -251,6 +264,16 @@ async function confirmDeleteStudent() {
       :description="t('students.description')"
     >
       <template #actions>
+        <Button
+          type="button"
+          variant="outline"
+          class="pressable"
+          :disabled="filteredStudents.length === 0"
+          @click="exportRosterExcel"
+        >
+          <Icon name="i-lucide-file-spreadsheet" class="mr-2 size-4" />
+          {{ t('reports.exportExcel') }}
+        </Button>
         <Button class="pressable" @click="showAddDialog = true">
           <Icon name="i-lucide-plus" class="mr-2 size-4" />
           {{ t('students.add') }}

@@ -459,7 +459,17 @@ button,
     background: #ffffff !important;
     color: #0f172a !important;
     box-shadow: none !important;
-    border: none !important;
+    border: 1px solid #cbd5e1 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .receipt-print-area .text-muted-foreground {
+    color: #475569 !important;
+  }
+
+  .receipt-print-area .text-primary {
+    color: #1e3a5f !important;
   }
 
   .no-print {

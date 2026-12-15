@@ -49,6 +49,9 @@ const classFilter = ref('all')
 
 const showDialog = ref(false)
 const editingItem = ref<AnnouncementDTO | null>(null)
+const deletingAnnouncement = ref<AnnouncementDTO | null>(null)
+const deletingSlot = ref<ScheduleSlotDTO | null>(null)
+const deletingBusy = ref(false)
 
 const schedWeekday = ref('2')
 const schedStart = ref('18:00')
@@ -151,14 +154,23 @@ async function togglePublished(item: AnnouncementDTO) {
   }
 }
 
-async function deleteAnnouncement(item: AnnouncementDTO) {
+function requestDeleteAnnouncement(item: AnnouncementDTO) {
+  deletingAnnouncement.value = item
+}
+
+async function confirmDeleteAnnouncement() {
+  const item = deletingAnnouncement.value
+  if (!item)
+    return
   markLocalMutation()
+  deletingBusy.value = true
   const snapshot = announcements.value ? [...announcements.value] : null
   if (announcements.value) {
     announcements.value = announcements.value.filter(a => a.id !== item.id)
   }
   try {
     await $fetch(`/api/announcements/${item.id}`, { method: 'DELETE' })
+    deletingAnnouncement.value = null
     invalidateFetchCache('admin-summary')
     invalidateFetchCache('student-announcements')
     notifyLiveChange(['announcements'])
@@ -168,6 +180,9 @@ async function deleteAnnouncement(item: AnnouncementDTO) {
     if (snapshot)
       announcements.value = snapshot
     toast.error(err?.data?.message || 'Failed to delete announcement')
+  }
+  finally {
+    deletingBusy.value = false
   }
 }
 
@@ -199,14 +214,23 @@ async function addScheduleSlot() {
   }
 }
 
-async function deleteScheduleSlot(id: string) {
+function requestDeleteScheduleSlot(slot: ScheduleSlotDTO) {
+  deletingSlot.value = slot
+}
+
+async function confirmDeleteScheduleSlot() {
+  const slot = deletingSlot.value
+  if (!slot)
+    return
   markLocalMutation()
+  deletingBusy.value = true
   const snapshot = schedule.value ? [...schedule.value] : null
   if (schedule.value) {
-    schedule.value = schedule.value.filter(s => s.id !== id)
+    schedule.value = schedule.value.filter(s => s.id !== slot.id)
   }
   try {
-    await $fetch(`/api/schedule/${id}`, { method: 'DELETE' })
+    await $fetch(`/api/schedule/${slot.id}`, { method: 'DELETE' })
+    deletingSlot.value = null
     invalidateFetchCache('admin-summary')
     invalidateFetchCache('student-schedule')
     notifyLiveChange(['schedule'])
@@ -216,6 +240,9 @@ async function deleteScheduleSlot(id: string) {
     if (snapshot)
       schedule.value = snapshot
     toast.error(err?.data?.message || 'Failed to delete schedule slot')
+  }
+  finally {
+    deletingBusy.value = false
   }
 }
 
@@ -318,7 +345,7 @@ function handleAnnouncementSaved() {
                 <Button variant="ghost" size="sm" class="pressable" @click="openEdit(item)">
                   Edit
                 </Button>
-                <Button variant="ghost" size="sm" class="pressable text-destructive" @click="deleteAnnouncement(item)">
+                <Button variant="ghost" size="sm" class="pressable text-destructive" @click="requestDeleteAnnouncement(item)">
                   Delete
                 </Button>
               </div>
@@ -369,7 +396,7 @@ function handleAnnouncementSaved() {
                   <Badge v-if="slot.room" variant="outline">
                     {{ slot.room }}
                   </Badge>
-                  <Button variant="ghost" size="icon" class="pressable size-8 text-destructive" @click="deleteScheduleSlot(slot.id)">
+                  <Button variant="ghost" size="icon" class="pressable size-8 text-destructive" @click="requestDeleteScheduleSlot(slot)">
                     <Icon name="i-lucide-trash-2" class="size-4" />
                   </Button>
                 </div>
@@ -424,5 +451,43 @@ function handleAnnouncementSaved() {
       :classes="classes ?? []"
       @saved="handleAnnouncementSaved()"
     />
+
+    <Dialog :open="Boolean(deletingAnnouncement)" @update:open="val => { if (!val && !deletingBusy) deletingAnnouncement = null }">
+      <DialogContent class="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Delete Announcement?</DialogTitle>
+          <DialogDescription>
+            Permanently remove <strong>{{ deletingAnnouncement?.title }}</strong>? Students will no longer see this notice.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button type="button" variant="outline" class="pressable" :disabled="deletingBusy" @click="deletingAnnouncement = null">
+            Cancel
+          </Button>
+          <Button type="button" variant="destructive" class="pressable" :disabled="deletingBusy" @click="confirmDeleteAnnouncement">
+            {{ deletingBusy ? 'Deleting...' : 'Delete Notice' }}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+
+    <Dialog :open="Boolean(deletingSlot)" @update:open="val => { if (!val && !deletingBusy) deletingSlot = null }">
+      <DialogContent class="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Remove Schedule Slot?</DialogTitle>
+          <DialogDescription>
+            Remove <strong>{{ deletingSlot ? `${WEEKDAYS[deletingSlot.weekday] || 'Day'} ${formatTime(deletingSlot.start_time)}–${formatTime(deletingSlot.end_time)}` : '' }}</strong> from the weekly teaching schedule?
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button type="button" variant="outline" class="pressable" :disabled="deletingBusy" @click="deletingSlot = null">
+            Cancel
+          </Button>
+          <Button type="button" variant="destructive" class="pressable" :disabled="deletingBusy" @click="confirmDeleteScheduleSlot">
+            {{ deletingBusy ? 'Removing...' : 'Remove Slot' }}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   </div>
 </template>

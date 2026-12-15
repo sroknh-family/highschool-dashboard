@@ -94,6 +94,7 @@ export interface ReceiptDTO {
   remaining_balance: number
   currency: string
   payment_method: PaymentMethod | string
+  reference_no?: string | null
   payment_date: string
   school_name_snapshot: string
   issued_by_name: string
@@ -534,4 +535,45 @@ export interface ClassEnrollmentRequestDTO {
 export interface StudentClassCatalogDTO {
   availableClasses: ClassDTO[]
   requests: ClassEnrollmentRequestDTO[]
+}
+
+export type HealthTableStatus = 'ok' | 'missing_migration' | 'error'
+
+export interface SystemHealthTableCheckDTO {
+  table: string
+  status: HealthTableStatus
+  rowCount: number | null
+  migrationHint: string | null
+  errorMessage?: string | null
+}
+
+export interface SystemHealthDTO {
+  checkedAt: string
+  overallStatus: 'healthy' | 'warning' | 'degraded'
+  tables: SystemHealthTableCheckDTO[]
+  missingMigrations: string[]
+  storage: {
+    bucket: string
+    ok: boolean
+    errorMessage?: string | null
+  }
+  integrations: {
+    telegramBotConfigured: boolean
+    paywayConfigured: boolean
+    paywayMode: 'sandbox' | 'live' | 'disabled'
+    appUrl: string
+  }
+  integrity: {
+    unassignedActiveStudents: number
+    stuckPayWayTransactions: Array<{
+      tranId: string
+      status: string
+      createdAt: string
+      expiresAt: string
+    }>
+  }
+  backup: {
+    lastBackupAt: string | null
+    daysSinceBackup: number | null
+  }
 }

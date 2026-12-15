@@ -541,16 +541,7 @@ export async function deleteDocument(supabase: SupabaseClient, id: string) {
   if (!doc)
     throw createError({ statusCode: 404, message: 'Document not found' })
 
-  if (doc.storage_path) {
-    const { error: storageError } = await supabase.storage
-      .from('documents')
-      .remove([doc.storage_path])
-
-    if (storageError) {
-      throw createError({ statusCode: 500, message: `Storage delete failed: ${storageError.message}` })
-    }
-  }
-
+  // Delete metadata first so a DB failure never leaves an intact row pointing at a deleted Storage blob
   const { error: dbError } = await supabase
     .from('documents')
     .delete()
@@ -558,6 +549,13 @@ export async function deleteDocument(supabase: SupabaseClient, id: string) {
 
   if (dbError) {
     throw createError({ statusCode: 500, message: dbError.message })
+  }
+
+  if (doc.storage_path) {
+    await supabase.storage
+      .from('documents')
+      .remove([doc.storage_path])
+      .catch(() => {})
   }
 
   return { ok: true }

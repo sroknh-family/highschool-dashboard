@@ -6,7 +6,28 @@ export interface PdfJpegPageInput {
   pageHeightPt?: number
 }
 
+export interface PdfDocumentMeta {
+  title?: string
+  author?: string
+  creator?: string
+}
+
 const encoder = new TextEncoder()
+
+function escapePdfString(raw: string): string {
+  // Strip non-ASCII chars for PDFWinAnsi Info metadata and escape parens/backslashes
+  let ascii = ''
+  for (let i = 0; i < raw.length; i++) {
+    const code = raw.charCodeAt(i)
+    if (code >= 0x20 && code <= 0x7E)
+      ascii += raw[i]!
+  }
+  return ascii
+    .replace(/\\/g, '\\\\')
+    .replace(/\(/g, '\\(')
+    .replace(/\)/g, '\\)')
+    .slice(0, 120)
+}
 
 function concatChunks(chunks: Uint8Array[]): Uint8Array {
   const total = chunks.reduce((sum, c) => sum + c.length, 0)
@@ -23,7 +44,7 @@ function concatChunks(chunks: Uint8Array[]): Uint8Array {
  * Assemble a valid PDF 1.4 document from one or more JPEG-encoded pages.
  * Zero external dependencies and safe in both browser and Node/Vitest.
  */
-export function buildPdfFromJpegPages(pages: PdfJpegPageInput[]): Uint8Array {
+export function buildPdfFromJpegPages(pages: PdfJpegPageInput[], meta?: PdfDocumentMeta): Uint8Array {
   const safePages = pages.length > 0
     ? pages
     : [{ jpegBytes: new Uint8Array(0), widthPx: 595, heightPx: 842 }]
@@ -96,6 +117,20 @@ export function buildPdfFromJpegPages(pages: PdfJpegPageInput[]): Uint8Array {
     pushText('\nendstream\nendobj\n')
   }
 
+  let infoObjId: number | null = null
+  if (meta && (meta.title || meta.author || meta.creator)) {
+    infoObjId = nextObjId++
+    offsets[infoObjId] = currentOffset
+    const entries: string[] = []
+    if (meta.title)
+      entries.push(`/Title (${escapePdfString(meta.title)})`)
+    if (meta.author)
+      entries.push(`/Author (${escapePdfString(meta.author)})`)
+    if (meta.creator)
+      entries.push(`/Creator (${escapePdfString(meta.creator)})`)
+    pushText(`${infoObjId} 0 obj\n<< ${entries.join(' ')} >>\nendobj\n`)
+  }
+
   const xrefOffset = currentOffset
   const totalObjects = nextObjId
   pushText(`xref\n0 ${totalObjects}\n`)
@@ -105,7 +140,8 @@ export function buildPdfFromJpegPages(pages: PdfJpegPageInput[]): Uint8Array {
     pushText(`${String(off).padStart(10, '0')} 00000 n \n`)
   }
 
-  pushText(`trailer\n<< /Size ${totalObjects} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`)
+  const infoRef = infoObjId ? ` /Info ${infoObjId} 0 R` : ''
+  pushText(`trailer\n<< /Size ${totalObjects} /Root 1 0 R${infoRef} >>\nstartxref\n${xrefOffset}\n%%EOF\n`)
 
   return concatChunks(chunks)
 }

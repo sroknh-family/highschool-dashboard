@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import type { AppCurrency, AppLocale, PaymentMethod, SchoolSettingsDTO } from '#shared/types/domain'
+import type { AppCurrency, AppLocale, PaymentMethod, SchoolSettingsDTO, SystemHealthDTO } from '#shared/types/domain'
+import type { BackupVerificationResult } from '#shared/utils/backupIntegrity'
+import { verifyBackupPayload } from '#shared/utils/backupIntegrity'
 import { toast } from 'vue-sonner'
 
 definePageMeta({
@@ -9,6 +11,7 @@ definePageMeta({
 const { t, setLocale, setDisplayCurrency } = useLocale()
 const { setSettings } = useSchoolSettings()
 const { formatDateTime } = useFormatters()
+const { status: liveStatus } = useLiveStatus()
 
 const { data, pending, error, refresh } = useInstantFetch<SchoolSettingsDTO>('/api/settings', {
   key: 'school-settings-api',
@@ -29,6 +32,50 @@ const saving = ref(false)
 const uploadingLogo = ref(false)
 const uploadingKhqr = ref(false)
 const downloadingBackup = ref(false)
+const verifyingBackup = ref(false)
+const backupVerification = ref<(BackupVerificationResult & { filename: string }) | null>(null)
+const healthData = ref<SystemHealthDTO | null>(null)
+const loadingHealth = ref(false)
+
+const hasUnsavedChanges = computed(() => {
+  const s = data.value
+  if (!s)
+    return false
+  return schoolName.value !== s.school_name
+    || teacherName.value !== (s.teacher_name ?? '')
+    || academicYear.value !== s.academic_year
+    || defaultCurrency.value !== s.default_currency
+    || Number(exchangeRateKhr.value) !== Number(s.exchange_rate_khr)
+    || defaultLanguage.value !== s.default_language
+    || Number(defaultDueDay.value) !== Number(s.default_due_day)
+    || paymentMethods.value.slice().sort().join(',') !== [...s.payment_methods].sort().join(',')
+})
+
+const isBackupStale = computed(() => {
+  const last = data.value?.last_backup_at
+  if (!last)
+    return true
+  const diffDays = Math.floor((Date.now() - new Date(last).getTime()) / (24 * 60 * 60 * 1000))
+  return diffDays > 7
+})
+
+function handleBeforeUnload(e: BeforeUnloadEvent) {
+  if (hasUnsavedChanges.value) {
+    e.preventDefault()
+    e.returnValue = ''
+  }
+}
+
+onMounted(() => {
+  if (import.meta.client)
+    window.addEventListener('beforeunload', handleBeforeUnload)
+  void runHealthCheck(true)
+})
+
+onBeforeUnmount(() => {
+  if (import.meta.client)
+    window.removeEventListener('beforeunload', handleBeforeUnload)
+})
 
 watch(data, (val) => {
   if (!val)
@@ -129,7 +176,10 @@ async function handleAssetUpload(kind: 'logo' | 'khqr', event: Event) {
 async function downloadBackup() {
   downloadingBackup.value = true
   try {
-    const backup = await $fetch<Record<string, any>>('/api/admin/backup')
+    const backup = await $fetch<{
+      exportedAt?: string
+      manifest?: { totalRows?: number, sha256?: string }
+    }>('/api/admin/backup')
     const json = JSON.stringify(backup, null, 2)
     const blob = new Blob([json], { type: 'application/json;charset=utf-8' })
     const url = URL.createObjectURL(blob)
@@ -139,8 +189,10 @@ async function downloadBackup() {
     document.body.appendChild(link)
     link.click()
     link.remove()
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
-    toast.success('Database JSON backup downloaded')
+    setTimeout(() => URL.revokeObjectURL(url), 60_000)
+    const rows = backup.manifest?.totalRows
+    const shortSha = backup.manifest?.sha256 ? backup.manifest.sha256.slice(0, 10) : ''
+    toast.success(rows !== undefined ? `Backup downloaded (${rows} rows · SHA ${shortSha})` : 'Database JSON backup downloaded')
     await refresh()
   }
   catch (err: any) {
@@ -148,6 +200,84 @@ async function downloadBackup() {
   }
   finally {
     downloadingBackup.value = false
+  }
+}
+
+async function handleVerifyBackupFile(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file)
+    return
+
+  verifyingBackup.value = true
+  try {
+    const rawText = await file.text()
+    const parsed = JSON.parse(rawText) as unknown
+    const result = await verifyBackupPayload(parsed)
+    backupVerification.value = { ...result, filename: file.name }
+    if (result.valid)
+      toast.success(`Verified ${file.name} (${result.totalRows} rows)`)
+    else
+      toast.error(result.errors[0] || 'Backup verification failed')
+  }
+  catch {
+    backupVerification.value = {
+      filename: file.name,
+      valid: false,
+      version: 0,
+      exportedAt: null,
+      totalRows: 0,
+      tableCounts: {},
+      checksumMatch: null,
+      errors: ['File is not valid JSON.'],
+    }
+    toast.error('Backup file is not valid JSON')
+  }
+  finally {
+    input.value = ''
+    verifyingBackup.value = false
+  }
+}
+
+async function runHealthCheck(silent = false) {
+  loadingHealth.value = true
+  try {
+    healthData.value = await $fetch<SystemHealthDTO>('/api/admin/health')
+    if (!silent)
+      toast.success(`Health check complete (${healthData.value.overallStatus})`)
+  }
+  catch (err: any) {
+    if (!silent)
+      toast.error(err?.data?.message || 'Failed to run system health check')
+  }
+  finally {
+    loadingHealth.value = false
+  }
+}
+
+async function copySupportReport() {
+  const h = healthData.value
+  const lines = [
+    `Class Manager Support Diagnostics`,
+    `Checked At: ${h?.checkedAt || new Date().toISOString()}`,
+    `Overall Status: ${h?.overallStatus || 'unknown'}`,
+    `Live Sync: ${liveStatus.value}`,
+    `App URL: ${h?.integrations.appUrl || (import.meta.client ? window.location.origin : '')}`,
+    `Storage Bucket (documents): ${h ? (h.storage.ok ? 'OK' : `ERROR (${h.storage.errorMessage || 'unavailable'})`) : 'unchecked'}`,
+    `Telegram Bot: ${h?.integrations.telegramBotConfigured ? 'Configured' : 'Not configured'}`,
+    `ABA PayWay: ${h?.integrations.paywayMode || 'unknown'}`,
+    `Missing Migrations: ${h?.missingMigrations.length ? h.missingMigrations.join(', ') : 'None'}`,
+    `Unassigned Active Students: ${h?.integrity.unassignedActiveStudents ?? 0}`,
+    `Pending/Unsettled PayWay Alerts: ${h?.integrity.stuckPayWayTransactions.length ?? 0}`,
+    `Last Backup: ${h?.backup.lastBackupAt || data.value?.last_backup_at || 'Never'}`,
+    `Tables: ${(h?.tables ?? []).map(tbl => `${tbl.table}:${tbl.status}(${tbl.rowCount ?? '-'})`).join(', ')}`,
+  ]
+  try {
+    await navigator.clipboard.writeText(lines.join('\n'))
+    toast.success('Support report copied to clipboard')
+  }
+  catch {
+    toast.error('Unable to copy support report')
   }
 }
 </script>
@@ -257,7 +387,10 @@ async function downloadBackup() {
               </div>
             </div>
 
-            <div class="flex justify-end pt-2">
+            <div class="flex items-center justify-end gap-3 pt-2">
+              <Badge v-if="hasUnsavedChanges" variant="outline" class="border-amber-500/50 text-amber-600">
+                Unsaved changes
+              </Badge>
               <Button type="submit" class="pressable" :disabled="saving">
                 {{ saving ? t('common.saving') : t('common.save') }}
               </Button>
@@ -355,16 +488,145 @@ async function downloadBackup() {
             <p v-if="data?.last_backup_at" class="text-xs text-muted-foreground">
               Last backup: {{ formatDateTime(data.last_backup_at) }}
             </p>
-            <Button
-              type="button"
-              variant="outline"
-              class="pressable w-full"
-              :disabled="downloadingBackup"
-              @click="downloadBackup"
+            <Alert v-if="isBackupStale" class="border-amber-500/40 bg-amber-500/5 py-2.5">
+              <Icon name="i-lucide-alert-triangle" class="size-4 text-amber-600" />
+              <AlertDescription class="text-xs text-muted-foreground">
+                {{ data?.last_backup_at ? 'It has been over 7 days since your last backup.' : 'No backup has been downloaded yet.' }} Download a SHA-256 verified JSON snapshot regularly.
+              </AlertDescription>
+            </Alert>
+            <div class="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                class="pressable flex-1"
+                :disabled="downloadingBackup"
+                @click="downloadBackup"
+              >
+                <Icon name="i-lucide-database-backup" class="mr-2 size-4" />
+                {{ downloadingBackup ? 'Preparing Backup...' : t('settings.downloadBackup') }}
+              </Button>
+              <label class="cursor-pointer">
+                <Button type="button" variant="ghost" class="pressable" :disabled="verifyingBackup" as-child>
+                  <span>
+                    <Icon name="i-lucide-shield-check" class="mr-1.5 size-4" />
+                    {{ verifyingBackup ? 'Checking...' : 'Verify File' }}
+                  </span>
+                </Button>
+                <input
+                  type="file"
+                  accept="application/json,.json"
+                  class="hidden"
+                  :disabled="verifyingBackup"
+                  @change="handleVerifyBackupFile"
+                >
+              </label>
+            </div>
+            <div
+              v-if="backupVerification"
+              class="space-y-1 rounded-lg border p-2.5 text-xs"
+              :class="backupVerification.valid ? 'border-emerald-500/40 bg-emerald-500/5' : 'border-destructive/40 bg-destructive/5'"
             >
-              <Icon name="i-lucide-database-backup" class="mr-2 size-4" />
-              {{ downloadingBackup ? 'Preparing Backup...' : t('settings.downloadBackup') }}
-            </Button>
+              <p class="font-medium" :class="backupVerification.valid ? 'text-emerald-700 dark:text-emerald-400' : 'text-destructive'">
+                {{ backupVerification.valid ? 'Verified Valid Backup' : 'Backup Verification Failed' }} · {{ backupVerification.filename }}
+              </p>
+              <p v-if="backupVerification.valid" class="text-muted-foreground tabular-nums">
+                {{ backupVerification.totalRows }} total rows across {{ Object.keys(backupVerification.tableCounts).length }} tables
+                <template v-if="backupVerification.checksumMatch === true">
+                  · SHA-256 matched
+                </template>
+              </p>
+              <p v-for="errMsg in backupVerification.errors" :key="errMsg" class="text-destructive">
+                {{ errMsg }}
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card class="motion-card">
+          <CardHeader class="flex flex-row items-start justify-between gap-2 pb-3">
+            <div>
+              <CardTitle class="text-base">
+                System Health &amp; Diagnostics
+              </CardTitle>
+              <CardDescription>
+                Live checks for database migrations, storage, PayWay, and support troubleshooting.
+              </CardDescription>
+            </div>
+            <Badge
+              v-if="healthData"
+              :variant="healthData.overallStatus === 'healthy' ? 'default' : healthData.overallStatus === 'warning' ? 'secondary' : 'destructive'"
+              class="capitalize"
+            >
+              {{ healthData.overallStatus }}
+            </Badge>
+          </CardHeader>
+          <CardContent class="space-y-3 text-xs">
+            <div v-if="healthData" class="grid grid-cols-2 gap-2">
+              <div class="rounded-md border p-2">
+                <p class="text-muted-foreground">
+                  Storage Bucket
+                </p>
+                <p class="mt-0.5 font-medium" :class="healthData.storage.ok ? 'text-emerald-600' : 'text-destructive'">
+                  {{ healthData.storage.ok ? 'Ready (documents)' : 'Error' }}
+                </p>
+              </div>
+              <div class="rounded-md border p-2">
+                <p class="text-muted-foreground">
+                  ABA PayWay
+                </p>
+                <p class="mt-0.5 font-medium capitalize">
+                  {{ healthData.integrations.paywayMode }}
+                </p>
+              </div>
+              <div class="rounded-md border p-2">
+                <p class="text-muted-foreground">
+                  Telegram Bot
+                </p>
+                <p class="mt-0.5 font-medium">
+                  {{ healthData.integrations.telegramBotConfigured ? 'Connected' : 'Not configured' }}
+                </p>
+              </div>
+              <div class="rounded-md border p-2">
+                <p class="text-muted-foreground">
+                  Live Sync
+                </p>
+                <p class="mt-0.5 font-medium capitalize">
+                  {{ liveStatus }}
+                </p>
+              </div>
+            </div>
+
+            <div v-if="healthData && healthData.missingMigrations.length > 0" class="rounded-md border border-amber-500/40 bg-amber-500/5 p-2.5 text-amber-700 dark:text-amber-400">
+              Missing SQL migration(s): {{ healthData.missingMigrations.join(', ') }}
+            </div>
+
+            <div v-if="healthData && healthData.integrity.stuckPayWayTransactions.length > 0" class="rounded-md border border-amber-500/40 bg-amber-500/5 p-2.5 text-amber-700 dark:text-amber-400">
+              {{ healthData.integrity.stuckPayWayTransactions.length }} PayWay transaction(s) need attention ({{ healthData.integrity.stuckPayWayTransactions.map(s => s.tranId).join(', ') }}).
+            </div>
+
+            <div class="flex flex-wrap gap-2 pt-1">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                class="pressable flex-1"
+                :disabled="loadingHealth"
+                @click="runHealthCheck(false)"
+              >
+                <Icon name="i-lucide-activity" class="mr-1.5 size-3.5" />
+                {{ loadingHealth ? 'Checking...' : 'Run Health Check' }}
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                class="pressable flex-1"
+                @click="copySupportReport"
+              >
+                <Icon name="i-lucide-clipboard-copy" class="mr-1.5 size-3.5" />
+                Copy Support Report
+              </Button>
+            </div>
           </CardContent>
         </Card>
       </div>

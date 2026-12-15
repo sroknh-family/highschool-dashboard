@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { ClassDTO, PaymentItemDTO, PaymentsMonthDTO, PaymentStatus, ReceiptDTO } from '#shared/types/domain'
 import { toast } from 'vue-sonner'
+import { downloadPaymentsMonthXlsx } from '~/utils/exportExcel'
 
 definePageMeta({
   middleware: 'auth',
@@ -8,7 +9,8 @@ definePageMeta({
 
 const route = useRoute()
 const router = useRouter()
-const { t } = useLocale()
+const { t, displayCurrency } = useLocale()
+const { exchangeRateKhr } = useSchoolSettings()
 const { formatMoney, formatClassLabel, formatPaymentMethod } = useFormatters()
 
 const defaultMonth = new Date().toISOString().slice(0, 7)
@@ -230,6 +232,16 @@ function applyOptimisticItem(studentId: string, updater: (item: PaymentItemDTO) 
   })
 }
 
+function exportMonthExcel() {
+  if (!data.value)
+    return
+  downloadPaymentsMonthXlsx(data.value, {
+    displayCurrency: displayCurrency.value,
+    exchangeRateKhr: exchangeRateKhr.value,
+  })
+  toast.success('Payments Excel (.xlsx) downloaded')
+}
+
 function openReceiptModal(id: string | null, preloaded?: ReceiptDTO | null) {
   if (!id && !preloaded)
     return
@@ -420,7 +432,8 @@ async function deletePayment(item: PaymentItemDTO) {
   busyStudentId.value = item.studentId
 
   try {
-    await $fetch(`/api/payments/${item.paymentId}`, { method: 'DELETE' })
+    const forceFlag = item.referenceNo || item.paymentMethod === 'khqr' ? '?force=1' : ''
+    await $fetch(`/api/payments/${item.paymentId}${forceFlag}`, { method: 'DELETE' })
     invalidateFetchCache('admin-summary')
     invalidateFetchCache('admin-reports-')
     invalidateFetchCache(`student-${item.studentId}`)
@@ -558,6 +571,16 @@ async function confirmRemoveStudent() {
     >
       <template #actions>
         <Input v-model="selectedMonth" type="month" class="w-40" />
+        <Button
+          type="button"
+          variant="outline"
+          class="pressable"
+          :disabled="!data"
+          @click="exportMonthExcel"
+        >
+          <Icon name="i-lucide-file-spreadsheet" class="mr-2 size-4" />
+          {{ t('reports.exportExcel') }}
+        </Button>
         <Button
           type="button"
           class="pressable"
@@ -1137,6 +1160,21 @@ async function confirmRemoveStudent() {
             This removes the {{ selectedMonth }} payment record and any receipts issued for <strong>{{ clearingItem?.fullName }}</strong>.
           </DialogDescription>
         </DialogHeader>
+        <div
+          v-if="clearingItem"
+          class="space-y-1.5 rounded-lg border p-3 text-xs"
+          :class="clearingItem.paidAmount > 0 ? 'border-amber-500/50 bg-amber-500/10' : 'bg-muted/30'"
+        >
+          <p v-if="clearingItem.paidAmount > 0" class="font-medium text-foreground">
+            Recorded amount paid: <strong class="tabular-nums">{{ formatMoney(clearingItem.paidAmount, clearingItem.currency) }}</strong> ({{ formatPaymentMethod(clearingItem.paymentMethod) }})
+          </p>
+          <p v-if="clearingItem.latestReceiptNumber" class="font-mono text-muted-foreground">
+            Receipt to be removed: {{ clearingItem.latestReceiptNumber }}
+          </p>
+          <p v-if="clearingItem.referenceNo" class="font-medium text-amber-700 dark:text-amber-400">
+            Bank / ABA PayWay Reference # {{ clearingItem.referenceNo }} — clearing does not refund the bank transfer.
+          </p>
+        </div>
         <DialogFooter>
           <Button type="button" variant="outline" class="pressable" :disabled="clearing" @click="clearingItem = null">
             {{ t('common.cancel') }}

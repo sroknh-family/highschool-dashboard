@@ -27,6 +27,9 @@ const editingDoc = ref<DocumentDTO | null>(null)
 
 const showFolderDialog = ref(false)
 const editingFolder = ref<DocumentFolderDTO | null>(null)
+const deletingFolder = ref<DocumentFolderDTO | null>(null)
+const deletingDoc = ref<DocumentDTO | null>(null)
+const deletingItem = ref(false)
 
 const categoryOptions = computed(() => [
   { value: 'all', label: 'All Types' },
@@ -346,29 +349,50 @@ async function copyPublicLink() {
   }
 }
 
-async function removeFolder(folder: DocumentFolderDTO) {
+function requestRemoveFolder(folder: DocumentFolderDTO) {
+  deletingFolder.value = folder
+}
+
+async function confirmRemoveFolder() {
+  const folder = deletingFolder.value
+  if (!folder)
+    return
   markLocalMutation()
+  deletingItem.value = true
   try {
     await $fetch(`/api/document-folders/${folder.id}`, { method: 'DELETE' })
     if (currentFolderId.value === folder.id) {
       currentFolderId.value = folder.parent_id ?? null
     }
+    deletingFolder.value = null
     handleDocumentsChanged()
     toast.success(`Deleted folder "${folder.name}" (files moved up safely)`)
   }
   catch (err: any) {
     toast.error(err?.data?.message || 'Failed to delete folder')
   }
+  finally {
+    deletingItem.value = false
+  }
 }
 
-async function removeDoc(doc: DocumentDTO) {
+function requestRemoveDoc(doc: DocumentDTO) {
+  deletingDoc.value = doc
+}
+
+async function confirmRemoveDoc() {
+  const doc = deletingDoc.value
+  if (!doc)
+    return
   markLocalMutation()
+  deletingItem.value = true
   const snapshot = documents.value ? [...documents.value] : null
   if (documents.value) {
     documents.value = documents.value.filter(d => d.id !== doc.id)
   }
   try {
     await $fetch(`/api/documents/${doc.id}`, { method: 'DELETE' })
+    deletingDoc.value = null
     invalidateFetchCache('student-documents')
     invalidateFetchCache('student-document-folders')
     invalidateFetchCache('admin-classes')
@@ -382,6 +406,9 @@ async function removeDoc(doc: DocumentDTO) {
     if (snapshot)
       documents.value = snapshot
     toast.error(err?.data?.message || 'Failed to delete document')
+  }
+  finally {
+    deletingItem.value = false
   }
 }
 
@@ -599,7 +626,7 @@ function handleDocumentsChanged() {
                       Edit / Move
                     </DropdownMenuItem>
                     <DropdownMenuSeparator />
-                    <DropdownMenuItem class="text-destructive focus:text-destructive" @click="removeFolder(folder)">
+                    <DropdownMenuItem class="text-destructive focus:text-destructive" @click="requestRemoveFolder(folder)">
                       <Icon name="i-lucide-trash-2" class="mr-2 size-4" />
                       Delete Folder
                     </DropdownMenuItem>
@@ -727,7 +754,7 @@ function handleDocumentsChanged() {
                   <Button variant="ghost" size="sm" class="pressable" @click="editingDoc = doc">
                     Edit
                   </Button>
-                  <Button variant="ghost" size="sm" class="pressable text-destructive" @click="removeDoc(doc)">
+                  <Button variant="ghost" size="sm" class="pressable text-destructive" @click="requestRemoveDoc(doc)">
                     Delete
                   </Button>
                 </div>
@@ -830,7 +857,7 @@ function handleDocumentsChanged() {
                       <Button variant="ghost" size="sm" class="pressable" @click="editingDoc = doc">
                         Edit
                       </Button>
-                      <Button variant="ghost" size="sm" class="pressable text-destructive" @click="removeDoc(doc)">
+                      <Button variant="ghost" size="sm" class="pressable text-destructive" @click="requestRemoveDoc(doc)">
                         Delete
                       </Button>
                     </div>
@@ -872,5 +899,43 @@ function handleDocumentsChanged() {
       @close="editingDoc = null"
       @updated="handleDocumentsChanged()"
     />
+
+    <Dialog :open="Boolean(deletingFolder)" @update:open="val => { if (!val && !deletingItem) deletingFolder = null }">
+      <DialogContent class="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Delete Folder "{{ deletingFolder?.name }}"?</DialogTitle>
+          <DialogDescription>
+            Removing this folder will NOT delete its study files — any files or subfolders inside will move up safely to its parent level.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button type="button" variant="outline" class="pressable" :disabled="deletingItem" @click="deletingFolder = null">
+            {{ t('common.cancel') }}
+          </Button>
+          <Button type="button" variant="destructive" class="pressable" :disabled="deletingItem" @click="confirmRemoveFolder">
+            {{ deletingItem ? 'Deleting...' : 'Delete Folder' }}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+
+    <Dialog :open="Boolean(deletingDoc)" @update:open="val => { if (!val && !deletingItem) deletingDoc = null }">
+      <DialogContent class="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Delete Document?</DialogTitle>
+          <DialogDescription>
+            Permanently delete <strong>{{ deletingDoc?.title }}</strong> ({{ formatBytes(deletingDoc?.size_bytes) }}) from storage? Students will immediately lose access to download it.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button type="button" variant="outline" class="pressable" :disabled="deletingItem" @click="deletingDoc = null">
+            {{ t('common.cancel') }}
+          </Button>
+          <Button type="button" variant="destructive" class="pressable" :disabled="deletingItem" @click="confirmRemoveDoc">
+            {{ deletingItem ? 'Deleting...' : 'Delete File' }}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   </div>
 </template>

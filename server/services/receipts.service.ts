@@ -14,7 +14,7 @@ function isMissingReceiptsSchemaError(err: { code?: string, message?: string } |
     || /does not exist|schema cache|could not find the table/i.test(err.message || '')
 }
 
-function normalizeReceiptRow(row: Record<string, any>): ReceiptDTO {
+function normalizeReceiptRow(row: Record<string, any>, referenceNo: string | null = null): ReceiptDTO {
   return {
     id: row.id,
     receipt_number: row.receipt_number,
@@ -28,6 +28,7 @@ function normalizeReceiptRow(row: Record<string, any>): ReceiptDTO {
     remaining_balance: roundCurrency(Number(row.remaining_balance) || 0),
     currency: row.currency || 'USD',
     payment_method: row.payment_method || 'cash',
+    reference_no: row.reference_no ?? referenceNo ?? null,
     payment_date: row.payment_date || row.created_at,
     school_name_snapshot: row.school_name_snapshot || 'Class Manager',
     issued_by_name: row.issued_by_name || 'Admin',
@@ -36,12 +37,47 @@ function normalizeReceiptRow(row: Record<string, any>): ReceiptDTO {
   }
 }
 
+async function fetchPaymentReferenceMap(
+  supabase: SupabaseClient,
+  paymentIds: string[],
+): Promise<Map<string, string>> {
+  const map = new Map<string, string>()
+  const uniqueIds = [...new Set(paymentIds.filter(Boolean))]
+  if (uniqueIds.length === 0)
+    return map
+
+  const CHUNK_SIZE = 100
+  for (let i = 0; i < uniqueIds.length; i += CHUNK_SIZE) {
+    const chunk = uniqueIds.slice(i, i + CHUNK_SIZE)
+    try {
+      const { data, error } = await supabase
+        .from('payments')
+        .select('id, reference_no')
+        .in('id', chunk)
+      if (error || !data)
+        return map
+      for (const row of data as Array<{ id?: string, reference_no?: string | null }>) {
+        if (row.id && row.reference_no)
+          map.set(row.id, row.reference_no)
+      }
+    }
+    catch {
+      return map
+    }
+  }
+  return map
+}
+
 export async function generateNextReceiptNumber(supabase: SupabaseClient, month: string): Promise<string> {
   const prefix = `RCP-${month.replace('-', '').slice(0, 6)}-`
-  const { data, error } = await supabase
+  const baseQuery = supabase
     .from('receipts')
-    .select('receipt_number')
-    .order('created_at', { ascending: false })
+    .select('receipt_number') as any
+  const filteredQuery = typeof baseQuery.like === 'function'
+    ? baseQuery.like('receipt_number', `${prefix}%`)
+    : baseQuery
+
+  const { data, error } = await filteredQuery.order('created_at', { ascending: false })
 
   if (error) {
     if (isMissingReceiptsSchemaError(error))
@@ -156,7 +192,11 @@ export async function getReceiptById(
     }
   }
 
-  return normalizeReceiptRow(data)
+  const refMap = data.payment_id
+    ? await fetchPaymentReferenceMap(supabase, [data.payment_id])
+    : new Map<string, string>()
+
+  return normalizeReceiptRow(data, data.payment_id ? (refMap.get(data.payment_id) ?? null) : null)
 }
 
 export async function listReceiptsByStudent(
@@ -175,7 +215,13 @@ export async function listReceiptsByStudent(
     throw createError({ statusCode: 500, message: error.message })
   }
 
-  return (data ?? []).map(row => normalizeReceiptRow(row))
+  const rows = data ?? []
+  const refMap = await fetchPaymentReferenceMap(
+    supabase,
+    rows.map(r => r.payment_id).filter((id): id is string => Boolean(id)),
+  )
+
+  return rows.map(row => normalizeReceiptRow(row, row.payment_id ? (refMap.get(row.payment_id) ?? null) : null))
 }
 
 export async function listLatestReceiptsByPaymentIds(
@@ -202,8 +248,14 @@ export async function listLatestReceiptsByPaymentIds(
       throw createError({ statusCode: 500, message: error.message })
     }
 
-    for (const row of data ?? []) {
-      const normalized = normalizeReceiptRow(row)
+    const rows = data ?? []
+    const refMap = await fetchPaymentReferenceMap(
+      supabase,
+      rows.map(r => r.payment_id).filter((id): id is string => Boolean(id)),
+    )
+
+    for (const row of rows) {
+      const normalized = normalizeReceiptRow(row, row.payment_id ? (refMap.get(row.payment_id) ?? null) : null)
       if (!map.has(normalized.payment_id)) {
         map.set(normalized.payment_id, normalized)
       }

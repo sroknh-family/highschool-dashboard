@@ -4,6 +4,8 @@ export default defineEventHandler(async (event) => {
   checkOrigin(event)
   await requireUser(event, { roles: ['admin'] })
   const paymentId = parseUuidParam(event, 'id')
+  const query = getQuery(event)
+  const force = query.force === '1' || query.force === 'true'
   const supabase = createSupabaseAdmin(event)
 
   let targetUserId: string | null = null
@@ -27,7 +29,7 @@ export default defineEventHandler(async (event) => {
     targetUserId = null
   }
 
-  const res = await deletePayment(supabase, paymentId)
+  const res = await deletePayment(supabase, paymentId, { force })
   publishRealtimeTopics(event, ['payments'], targetUserId ? { targetUserId } : {})
   return res
 })

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { toast } from 'vue-sonner'
+
 const props = defineProps<{
   error: {
     statusCode?: number
@@ -7,6 +9,7 @@ const props = defineProps<{
 }>()
 
 const { theme } = useAppSettings()
+const route = useRoute()
 
 useHead({
   bodyAttrs: {
@@ -17,12 +20,41 @@ useHead({
 const statusCode = computed(() => props.error?.statusCode || 500)
 const safeMessage = computed(() =>
   statusCode.value >= 500
-    ? 'An unexpected server error occurred. Please try again.'
+    ? 'An unexpected server error occurred. Please try again or copy the diagnostic info below.'
     : (props.error?.message || 'An unexpected error occurred.'),
 )
 
+const errorRef = useState('last-error-ref', () => {
+  const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '')
+  const suffix = Math.random().toString(36).slice(2, 6).toUpperCase()
+  return `ERR-${stamp}-${suffix}`
+})
+
+function handleReload() {
+  if (import.meta.client)
+    window.location.reload()
+}
+
 function handleClear() {
   clearError({ redirect: '/' })
+}
+
+async function copyDiagnostics() {
+  const lines = [
+    `Reference: ${errorRef.value}`,
+    `Status: ${statusCode.value}`,
+    `Route: ${route.fullPath}`,
+    `Timestamp: ${new Date().toISOString()}`,
+    `Online: ${typeof navigator !== 'undefined' ? String(navigator.onLine) : 'unknown'}`,
+    `Browser: ${typeof navigator !== 'undefined' ? navigator.userAgent : 'ssr'}`,
+  ]
+  try {
+    await navigator.clipboard.writeText(lines.join('\n'))
+    toast.success('Diagnostic details copied')
+  }
+  catch {
+    toast.info(`Reference: ${errorRef.value}`)
+  }
 }
 </script>
 
@@ -43,8 +75,18 @@ function handleClear() {
           <CardDescription>
             {{ safeMessage }}
           </CardDescription>
+          <p class="font-mono text-xs text-muted-foreground">
+            Ref: {{ errorRef }}
+          </p>
         </CardHeader>
-        <CardFooter class="flex justify-center gap-3">
+        <CardFooter class="flex flex-wrap justify-center gap-2">
+          <Button variant="outline" class="pressable" @click="copyDiagnostics">
+            <Icon name="i-lucide-copy" class="mr-1.5 size-4" />
+            Copy Diagnostic Info
+          </Button>
+          <Button variant="outline" class="pressable" @click="handleReload">
+            Reload
+          </Button>
           <Button class="pressable" @click="handleClear">
             Back to Home
           </Button>

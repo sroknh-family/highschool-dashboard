@@ -638,7 +638,33 @@ export async function upsertPayment(
   }
 }
 
-export async function deletePayment(supabase: SupabaseClient, paymentId: string) {
+export async function deletePayment(
+  supabase: SupabaseClient,
+  paymentId: string,
+  opts: { force?: boolean } = {},
+) {
+  if (!opts.force) {
+    try {
+      const { data: paywayRows, error: pwErr } = await supabase
+        .from('payway_transactions')
+        .select('id, tran_id, status')
+        .eq('payment_id', paymentId)
+        .eq('status', 'approved')
+        .limit(1)
+
+      if (!pwErr && Array.isArray(paywayRows) && paywayRows.length > 0) {
+        throw createError({
+          statusCode: 409,
+          message: 'This payment was verified via ABA PayWay. Confirm force deletion to clear it.',
+        })
+      }
+    }
+    catch (err: any) {
+      if (err?.statusCode === 409)
+        throw err
+    }
+  }
+
   const { error } = await supabase
     .from('payments')
     .delete()

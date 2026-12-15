@@ -1,3 +1,4 @@
+import { computeBackupChecksum, verifyBackupPayload } from '#shared/utils/backupIntegrity'
 import { buildPdfFromJpegPages } from '#shared/utils/pdfBuilder'
 import {
   calculateEffectiveTuition,
@@ -68,12 +69,19 @@ describe('tuition and export utilities', () => {
     expect(getLastNMonths('2026-02', 3)).toEqual(['2025-12', '2026-01', '2026-02'])
   })
 
-  it('builds a valid OOXML .xlsx zip archive preserving Khmer UTF-8 strings', () => {
+  it('builds a valid OOXML .xlsx zip archive preserving Khmer UTF-8 strings, formulas, styles, freeze panes, and strips illegal XML chars', () => {
+    const dirtyNote = `Note${String.fromCharCode(0, 11, 31)}Clean`
     const bytes = buildXlsxWorkbook([
       {
         name: 'Payments',
         headers: ['Student', 'Fee'],
-        rows: [['សុខា តារា', 80]],
+        freezeHeader: true,
+        autoFilter: true,
+        rows: [
+          ['សុខា តារា', { value: 80, style: 'usd' }],
+          [{ value: 'TOTAL', style: 'totalText' }, { formula: 'SUM(B2:B2)', value: 80, style: 'totalUsd' }],
+          [dirtyNote, { value: 0.95, style: 'percent' }],
+        ],
       },
     ])
 
@@ -88,21 +96,72 @@ describe('tuition and export utilities', () => {
     expect(text).toContain('xl/workbook.xml')
     expect(text).toContain('xl/worksheets/sheet1.xml')
     expect(text).toContain('សុខា តារា')
+    expect(text).toContain('state="frozen"')
+    expect(text).toContain('<autoFilter ref="A1:B4"/>')
+    expect(text).toContain('<f>SUM(B2:B2)</f><v>80</v>')
+    expect(text).toContain('NoteClean')
+    const sheetXml = text.slice(text.indexOf('<worksheet'), text.indexOf('</worksheet>') + '</worksheet>'.length)
+    expect(sheetXml).not.toContain(String.fromCharCode(0))
+    expect(sheetXml).not.toContain(String.fromCharCode(11))
+    expect(sheetXml).not.toContain(String.fromCharCode(31))
   })
 
-  it('assembles a valid PDF 1.4 binary document from JPEG page bytes', () => {
+  it('assembles a valid PDF 1.4 binary document from JPEG page bytes with /Info metadata', () => {
     const fakeJpeg = new Uint8Array([0xFF, 0xD8, 0xFF, 0xE0, 0xFF, 0xD9])
     const pdf = buildPdfFromJpegPages([{
       jpegBytes: fakeJpeg,
       widthPx: 1190,
       heightPx: 1684,
-    }])
+    }], {
+      title: 'Receipt RCP-202612-0001 (Verified)',
+      author: 'Class Manager',
+    })
 
     const text = new TextDecoder().decode(pdf)
     expect(text.startsWith('%PDF-1.4')).toBe(true)
     expect(text).toContain('/Type /Catalog')
     expect(text).toContain('/Filter /DCTDecode')
+    expect(text).toContain('/Info ')
+    expect(text).toContain('/Title (Receipt RCP-202612-0001 \\(Verified\\))')
     expect(text).toContain('xref')
     expect(text.trimEnd().endsWith('%%EOF')).toBe(true)
+  })
+
+  it('computes and verifies SHA-256 backup checksums and catches tampering', async () => {
+    const tables = {
+      students: [{ id: 's1', full_name: 'Dara' }],
+      payments: [{ id: 'p1', amount: 25, status: 'paid' }],
+    }
+    const sha256 = await computeBackupChecksum(tables)
+    expect(sha256).toMatch(/^[0-9a-f]{64}$/)
+
+    const validBackup = {
+      exportedAt: '2026-12-15T00:00:00Z',
+      version: 2,
+      manifest: {
+        schemaVersion: 2,
+        exportedAt: '2026-12-15T00:00:00Z',
+        tableCounts: { students: 1, payments: 1 },
+        totalRows: 2,
+        sha256,
+      },
+      tables,
+    }
+
+    const okResult = await verifyBackupPayload(validBackup)
+    expect(okResult.valid).toBe(true)
+    expect(okResult.checksumMatch).toBe(true)
+    expect(okResult.totalRows).toBe(2)
+
+    const tampered = {
+      ...validBackup,
+      tables: {
+        students: [{ id: 's1', full_name: 'Hacked' }],
+        payments: [{ id: 'p1', amount: 25, status: 'paid' }],
+      },
+    }
+    const badResult = await verifyBackupPayload(tampered)
+    expect(badResult.valid).toBe(false)
+    expect(badResult.checksumMatch).toBe(false)
   })
 })
