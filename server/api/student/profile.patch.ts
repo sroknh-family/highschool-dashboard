@@ -9,6 +9,6 @@ export default defineEventHandler(async (event) => {
   const supabase = createSupabaseAdmin(event)
 
   const updated = await updateStudentSelfProfile(supabase, user.userId, body)
-  publishRealtimeTopics(event, ['students', 'approvals'])
+  publishRealtimeTopics(event, ['students', 'approvals'], { targetUserId: user.userId })
   return updated
 })

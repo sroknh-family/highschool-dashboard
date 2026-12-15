@@ -8,6 +8,7 @@ definePageMeta({
   middleware: 'auth',
 })
 
+const route = useRoute()
 const { t, displayCurrency } = useLocale()
 const { settings, exchangeRateKhr } = useSchoolSettings()
 const { formatMoney, formatClassLabel, formatPaymentMethod } = useFormatters()
@@ -17,10 +18,17 @@ const currentYear = todayIso.slice(0, 4)
 
 const fromDate = ref(`${currentYear}-01-01`)
 const toDate = ref(todayIso)
-const classFilter = ref<string>('all')
-const studentFilter = ref<string>('all')
+const classFilter = ref<string>(typeof route.query.classId === 'string' && route.query.classId ? route.query.classId : 'all')
+const studentFilter = ref<string>(typeof route.query.studentId === 'string' && route.query.studentId ? route.query.studentId : 'all')
 const exportingPdf = ref(false)
 const viewingReceiptId = ref<string | null>(null)
+
+watch(() => [route.query.classId, route.query.studentId], ([cid, sid]) => {
+  if (typeof cid === 'string' && cid)
+    classFilter.value = cid
+  if (typeof sid === 'string' && sid)
+    studentFilter.value = sid
+})
 
 const { data: report, pending, error, refresh } = useInstantFetch<FinancialReportDTO>('/api/admin/reports', {
   key: computed(() => `admin-reports-${fromDate.value}-${toDate.value}-${classFilter.value}-${studentFilter.value}`),
@@ -33,14 +41,18 @@ const { data: report, pending, error, refresh } = useInstantFetch<FinancialRepor
   watch: [fromDate, toDate, classFilter, studentFilter],
 })
 
-const { data: classes } = useInstantFetch<ClassDTO[]>('/api/classes', {
+const { data: classes, refresh: refreshClasses } = useInstantFetch<ClassDTO[]>('/api/classes', {
   key: 'admin-classes',
 })
-const { data: students } = useInstantFetch<StudentDTO[]>('/api/students', {
+const { data: students, refresh: refreshStudents } = useInstantFetch<StudentDTO[]>('/api/students', {
   key: 'admin-students',
 })
 
-useLiveTopics(['payments', 'students', 'classes'], () => refresh())
+useLiveTopics(['payments', 'students', 'classes', 'settings'], () => {
+  void refresh()
+  void refreshClasses()
+  void refreshStudents()
+})
 
 const monthChartData = computed(() => {
   const rate = exchangeRateKhr.value
@@ -357,7 +369,10 @@ async function handleExportPdf() {
               {{ formatMoney(p.remaining, p.currency) }}
             </TableCell>
             <TableCell class="text-xs text-muted-foreground">
-              {{ formatPaymentMethod(p.paymentMethod) }}
+              <div>{{ formatPaymentMethod(p.paymentMethod) }}</div>
+              <p v-if="p.referenceNo" class="font-mono text-[11px] text-muted-foreground">
+                {{ p.referenceNo }}
+              </p>
             </TableCell>
             <TableCell>
               <Badge

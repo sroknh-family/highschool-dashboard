@@ -1,12 +1,53 @@
 <script setup lang="ts">
+import type { AdminSummaryDTO, ClassDTO, StudentDTO } from '#shared/types/domain'
 import type { NavLink } from '~/types/nav'
 import { navMenu } from '~/constants/menus'
 
 const { metaSymbol } = useShortcuts()
 const { t } = useLocale()
+const { formatClassLabel } = useFormatters()
 
 const openCommand = ref(false)
 const router = useRouter()
+const nuxtApp = useNuxtApp()
+
+const summaryPayload = useNuxtData<AdminSummaryDTO>('admin-summary')
+const studentsPayload = useNuxtData<StudentDTO[]>('admin-students')
+const classesPayload = useNuxtData<ClassDTO[]>('admin-classes')
+
+const pendingApprovalsCount = computed(() => summaryPayload.data.value?.pendingApprovals ?? 0)
+const quickStudents = computed(() => (studentsPayload.data.value ?? []).slice(0, 30))
+const quickClasses = computed(() => (classesPayload.data.value ?? []).slice(0, 20))
+
+let loadedQuickData = false
+watch(openCommand, async (isOpen) => {
+  if (!isOpen || loadedQuickData)
+    return
+  loadedQuickData = true
+  const tasks: Promise<unknown>[] = []
+  if (!studentsPayload.data.value) {
+    tasks.push(
+      $fetch<StudentDTO[]>('/api/students')
+        .then((res) => {
+          nuxtApp.payload.data['admin-students'] = res
+          studentsPayload.data.value = res
+        })
+        .catch(() => {}),
+    )
+  }
+  if (!classesPayload.data.value) {
+    tasks.push(
+      $fetch<ClassDTO[]>('/api/classes')
+        .then((res) => {
+          nuxtApp.payload.data['admin-classes'] = res
+          classesPayload.data.value = res
+        })
+        .catch(() => {}),
+    )
+  }
+  if (tasks.length > 0)
+    await Promise.all(tasks)
+})
 
 defineShortcuts({
   Meta_K: () => openCommand.value = true,
@@ -51,7 +92,44 @@ function handleSelectLink(link: string) {
           @select="handleSelectLink(item.link)"
         >
           <Icon v-if="item.icon" :name="item.icon" />
-          {{ getLabel(item) }}
+          <span class="flex-1">{{ getLabel(item) }}</span>
+          <Badge
+            v-if="item.badgeKey === 'pendingApprovals' && pendingApprovalsCount > 0"
+            variant="destructive"
+            class="h-5 min-w-5 justify-center px-1.5 text-[11px] tabular-nums"
+          >
+            {{ pendingApprovalsCount }}
+          </Badge>
+        </CommandItem>
+      </CommandGroup>
+
+      <CommandGroup v-if="quickStudents.length > 0" :heading="t('nav.students')">
+        <CommandItem
+          v-for="stu in quickStudents"
+          :key="stu.id"
+          :value="`student ${stu.full_name} ${stu.student_code || ''} ${stu.linkedUser?.username || ''}`"
+          class="gap-2"
+          @select="handleSelectLink(`/admin/students/${stu.id}`)"
+        >
+          <Icon name="i-lucide-user" class="text-muted-foreground" />
+          <span class="flex-1 truncate">{{ stu.full_name }}</span>
+          <span v-if="stu.student_code" class="font-mono text-[11px] text-muted-foreground">
+            {{ stu.student_code }}
+          </span>
+        </CommandItem>
+      </CommandGroup>
+
+      <CommandGroup v-if="quickClasses.length > 0" :heading="t('nav.classes')">
+        <CommandItem
+          v-for="cls in quickClasses"
+          :key="cls.id"
+          :value="`class ${formatClassLabel(cls)} ${cls.teacher_name}`"
+          class="gap-2"
+          @select="handleSelectLink(`/admin/payments?classId=${cls.id}`)"
+        >
+          <Icon name="i-lucide-book-open" class="text-muted-foreground" />
+          <span class="flex-1 truncate">{{ formatClassLabel(cls) }}</span>
+          <span class="text-[11px] text-muted-foreground">{{ t('classes.payments') }}</span>
         </CommandItem>
       </CommandGroup>
     </CommandList>

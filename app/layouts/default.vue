@@ -1,14 +1,100 @@
 <script setup lang="ts">
+import type { AdminSummaryDTO } from '#shared/types/domain'
+import { toast } from 'vue-sonner'
+
 const { user, refresh } = useAuth()
 const { refreshSettings } = useSchoolSettings()
+const { formatMoney } = useFormatters()
+const nuxtApp = useNuxtApp()
+const summaryPayload = useNuxtData<AdminSummaryDTO>('admin-summary')
+
+let summaryRefreshTimer: ReturnType<typeof setTimeout> | undefined
+let summaryBaselineSet = false
+let lastPendingApprovals = 0
+let lastRecentPaymentKey: string | null = null
+
+function recordSummaryBaseline(next: AdminSummaryDTO) {
+  summaryBaselineSet = true
+  lastPendingApprovals = next.pendingApprovals
+  const top = next.recentPayments[0]
+  lastRecentPaymentKey = top ? `${top.paymentId}:${top.paidAt}` : null
+}
+
+async function fetchAdminSummarySafe(notifyOnRemoteDelta = false) {
+  try {
+    const next = await $fetch<AdminSummaryDTO>('/api/admin/summary')
+    nuxtApp.payload.data['admin-summary'] = next
+    summaryPayload.data.value = next
+
+    if (!summaryBaselineSet) {
+      recordSummaryBaseline(next)
+      return
+    }
+
+    if (notifyOnRemoteDelta && !wasRecentLocalMutation(3_000)) {
+      if (next.pendingApprovals > lastPendingApprovals) {
+        toast.info('New approval request received', {
+          action: {
+            label: 'Review',
+            onClick: () => navigateTo('/admin/approvals'),
+          },
+        })
+      }
+
+      const top = next.recentPayments[0]
+      const topKey = top ? `${top.paymentId}:${top.paidAt}` : null
+      if (top && topKey && topKey !== lastRecentPaymentKey) {
+        toast.success(`Payment received: ${top.fullName} (${formatMoney(top.amountPaid, top.currency)})`, {
+          action: {
+            label: 'Open',
+            onClick: () => navigateTo('/admin/payments'),
+          },
+        })
+      }
+    }
+
+    recordSummaryBaseline(next)
+  }
+  catch {
+    // Non-fatal background sync error
+  }
+}
+
+function scheduleSummarySync() {
+  if (summaryRefreshTimer)
+    clearTimeout(summaryRefreshTimer)
+  summaryRefreshTimer = setTimeout(() => {
+    void fetchAdminSummarySafe(true)
+  }, 150)
+}
+
+watch(() => summaryPayload.data.value, (val) => {
+  if (val && !summaryBaselineSet) {
+    recordSummaryBaseline(val)
+  }
+}, { immediate: true })
 
 onMounted(() => {
   void refreshSettings()
+  if (!summaryPayload.data.value) {
+    void fetchAdminSummarySafe(false)
+  }
+})
+
+onBeforeUnmount(() => {
+  if (summaryRefreshTimer)
+    clearTimeout(summaryRefreshTimer)
 })
 
 useLiveTopics(['settings'], () => {
   void refreshSettings(true)
 })
+
+useLiveTopics(
+  ['approvals', 'payments', 'students', 'classes', 'announcements', 'documents', 'schedule', 'settings'],
+  scheduleSummarySync,
+  { includeLocal: true },
+)
 
 useLiveAuthChanged(async () => {
   await refresh()

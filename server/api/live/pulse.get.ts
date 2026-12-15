@@ -10,5 +10,5 @@ import { getLivePulse } from '../../services/live.service'
 export default defineEventHandler(async (event) => {
   const user = await requireUser(event, { roles: ['admin', 'student'] })
   setHeader(event, 'Cache-Control', 'no-store')
-  return getLivePulse(createSupabaseAdmin(event), user.role as UserRole)
+  return getLivePulse(createSupabaseAdmin(event), user.role as UserRole, user.userId)
 })

@@ -41,7 +41,9 @@ export default defineEventHandler(async (event) => {
   const result = await verifyAndSettlePayWayTransaction(supabase, paywayCfg, parsedTranId.data)
 
   if (result.settledNow) {
-    publishRealtimeTopics(event, ['payments', 'students'])
+    publishRealtimeTopics(event, ['payments', 'students'], {
+      targetUserId: result.notificationContext?.appUserId ?? null,
+    })
     if (result.notificationContext) {
       runInBackground(event, notifyPayWaySettlement(runtimeCfg.telegramBotToken, supabase, result.notificationContext))
     }

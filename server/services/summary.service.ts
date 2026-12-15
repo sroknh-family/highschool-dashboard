@@ -258,7 +258,7 @@ export async function getAdminSummary(supabase: SupabaseClient): Promise<AdminSu
       .in('period', last6Periods),
     supabase
       .from('payments')
-      .select('id, student_id, period, amount, paid_amount, currency, status, payment_method, paid_at')
+      .select('id, student_id, period, amount, paid_amount, currency, status, payment_method, reference_no, paid_at')
       .in('status', ['paid', 'partial', 'overdue'])
       .order('paid_at', { ascending: false })
       .limit(10),
@@ -382,6 +382,7 @@ export async function getAdminSummary(supabase: SupabaseClient): Promise<AdminSu
       currency: r.currency || 'USD',
       status: (r.status || 'paid') as PaymentStatus,
       paymentMethod: (r.payment_method || 'cash') as PaymentMethod,
+      referenceNo: r.reference_no ?? null,
       paidAt: r.paid_at,
       receiptId: receipt?.id ?? null,
       receiptNumber: receipt?.receipt_number ?? null,

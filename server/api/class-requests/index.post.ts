@@ -9,7 +9,7 @@ export default defineEventHandler(async (event) => {
   const supabase = createSupabaseAdmin(event)
 
   const created = await createClassEnrollmentRequest(supabase, user.userId, body)
-  publishRealtimeTopics(event, ['approvals', 'classes'])
+  publishRealtimeTopics(event, ['approvals', 'students'], { targetUserId: user.userId })
   const config = useRuntimeConfig(event)
   runInBackground(event, notifyAdminsClassRequest(config.telegramBotToken, supabase, created))
   return created

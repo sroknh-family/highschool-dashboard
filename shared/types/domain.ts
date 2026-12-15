@@ -303,6 +303,7 @@ export interface RecentPaymentActivityDTO {
   currency: string
   status: PaymentStatus
   paymentMethod: PaymentMethod
+  referenceNo?: string | null
   paidAt: string
   receiptId: string | null
   receiptNumber: string | null

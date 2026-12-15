@@ -14,7 +14,7 @@ const { data: summary, pending, error, refresh } = useInstantFetch<AdminSummaryD
   key: 'admin-summary',
 })
 
-useLiveTopics(['payments', 'students', 'approvals', 'announcements', 'classes', 'documents', 'schedule'], () => refresh())
+useLiveTopics(['payments', 'students', 'approvals', 'announcements', 'classes', 'documents', 'schedule', 'settings'], () => refresh())
 
 const editingAlert = ref<PaymentAlertItemDTO | null>(null)
 const viewingReceiptId = ref<string | null>(null)
@@ -41,6 +41,9 @@ function chartYFormatter(val: number | Date) {
 async function handlePaymentSaved(receipt?: ReceiptDTO | null) {
   invalidateFetchCache('admin-summary')
   invalidateFetchCache('payments-')
+  invalidateFetchCache('admin-reports-')
+  invalidateFetchCache('admin-students')
+  invalidateFetchCache('student-')
   notifyLiveChange(['payments'])
   await refresh()
   if (receipt) {
@@ -106,7 +109,7 @@ function openReceipt(id: string | null) {
       <NuxtLink v-if="summary.pendingUserApprovals > 0" to="/admin/approvals" class="text-primary hover:underline">
         {{ summary.pendingUserApprovals }} new account(s)
       </NuxtLink>
-      <NuxtLink v-if="summary.pendingClassRequests > 0" to="/admin/approvals" class="text-primary hover:underline">
+      <NuxtLink v-if="summary.pendingClassRequests > 0" to="/admin/approvals#class-requests" class="text-primary hover:underline">
         {{ summary.pendingClassRequests }} class request(s)
       </NuxtLink>
       <NuxtLink v-if="summary.unassignedStudentsCount > 0" to="/admin/students?classId=none&status=active" class="text-primary hover:underline">
@@ -153,14 +156,16 @@ function openReceipt(id: string | null) {
           <span class="tabular-nums">{{ formatMoney(summary.monthlyTotalPaid, 'USD') }}</span>
         </template>
         <template #subtitle>
-          <span>{{ summary.collectionRate }}% of {{ formatMoney(summary.monthlyTotalExpected, 'USD') }}</span>
-          <span
-            v-if="summary.revenueGrowthPercent !== null"
-            class="ml-1 font-medium tabular-nums"
-            :class="summary.revenueGrowthPercent >= 0 ? 'text-emerald-600' : 'text-amber-600'"
-          >
-            ({{ summary.revenueGrowthPercent >= 0 ? '+' : '' }}{{ summary.revenueGrowthPercent }}%)
-          </span>
+          <NuxtLink to="/admin/reports" class="hover:underline">
+            <span>{{ summary.collectionRate }}% of {{ formatMoney(summary.monthlyTotalExpected, 'USD') }}</span>
+            <span
+              v-if="summary.revenueGrowthPercent !== null"
+              class="ml-1 font-medium tabular-nums"
+              :class="summary.revenueGrowthPercent >= 0 ? 'text-emerald-600' : 'text-amber-600'"
+            >
+              ({{ summary.revenueGrowthPercent >= 0 ? '+' : '' }}{{ summary.revenueGrowthPercent }}%)
+            </span>
+          </NuxtLink>
         </template>
       </MotionStatCard>
 
@@ -304,6 +309,9 @@ function openReceipt(id: string | null) {
                       <NuxtLink :to="`/admin/students/${alert.studentId}`" class="font-medium hover:underline">
                         {{ alert.fullName }}
                       </NuxtLink>
+                      <Badge v-if="alert.isOverdue" variant="destructive" class="h-4 px-1.5 text-[10px]">
+                        {{ t('status.overdue') }}
+                      </Badge>
                       <span v-if="alert.classes && alert.classes.length > 0" class="text-xs text-muted-foreground">
                         {{ alert.classes.map(c => c.subject).join(' + ') }}
                       </span>
@@ -339,11 +347,14 @@ function openReceipt(id: string | null) {
                   class="flex items-center justify-between gap-2 py-2.5 text-sm first:pt-0 last:pb-0"
                 >
                   <div class="min-w-0">
-                    <div class="flex items-center gap-1.5">
+                    <div class="flex flex-wrap items-center gap-1.5">
                       <NuxtLink :to="`/admin/students/${act.studentId}`" class="truncate font-medium hover:underline">
                         {{ act.fullName }}
                       </NuxtLink>
                       <span class="text-xs text-muted-foreground">· {{ formatPaymentMethod(act.paymentMethod) }}</span>
+                      <span v-if="act.referenceNo" class="font-mono text-[11px] text-primary">
+                        · {{ act.referenceNo }}
+                      </span>
                     </div>
                     <p class="truncate text-xs text-muted-foreground">
                       {{ act.className || act.period }} · {{ formatDateTime(act.paidAt) }}

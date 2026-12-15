@@ -47,6 +47,7 @@ export const navMenu: NavMenu[] = [
         labelKey: 'nav.payments',
         icon: 'i-lucide-credit-card',
         link: '/admin/payments',
+        badgeKey: 'unpaidAlerts',
       },
       {
         title: 'Financial Reports',

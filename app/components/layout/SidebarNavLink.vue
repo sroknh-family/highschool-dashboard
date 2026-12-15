@@ -17,6 +17,7 @@ const route = useRoute()
 
 const summaryPayload = useNuxtData<AdminSummaryDTO>('admin-summary')
 const pendingApprovalsCount = computed(() => summaryPayload.data.value?.pendingApprovals ?? 0)
+const unpaidAlertsCount = computed(() => summaryPayload.data.value?.alertCount ?? 0)
 const label = computed(() => (props.item.labelKey ? t(props.item.labelKey) : props.item.title))
 const isActive = computed(() => {
   if (props.item.link === '/admin')
@@ -43,6 +44,13 @@ const isActive = computed(() => {
             class="ml-auto h-5 min-w-5 justify-center px-1.5 text-[11px] tabular-nums"
           >
             {{ pendingApprovalsCount }}
+          </Badge>
+          <Badge
+            v-else-if="item.badgeKey === 'unpaidAlerts' && unpaidAlertsCount > 0"
+            variant="secondary"
+            class="ml-auto h-5 min-w-5 justify-center px-1.5 text-[11px] tabular-nums"
+          >
+            {{ unpaidAlertsCount }}
           </Badge>
           <span v-else-if="item.new" class="ml-auto rounded-md bg-primary/15 px-1.5 py-0.5 text-[11px] font-medium text-primary leading-none">
             New

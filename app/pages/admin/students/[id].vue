@@ -108,6 +108,7 @@ async function handlePaymentRecorded(receipt?: ReceiptDTO | null) {
   invalidateFetchCache(`student-${studentId.value}`)
   invalidateFetchCache('admin-students')
   invalidateFetchCache('payments-')
+  invalidateFetchCache('admin-reports-')
   invalidateFetchCache('admin-summary')
   notifyLiveChange(['payments', 'students'])
   await refresh()
@@ -160,6 +161,8 @@ async function addClassToStudent() {
     invalidateFetchCache('admin-classes')
     invalidateFetchCache('admin-summary')
     invalidateFetchCache('payments-')
+    invalidateFetchCache('admin-reports-')
+    invalidateFetchCache('admin-approvals')
     notifyLiveChange(['students', 'classes', 'payments'])
     toast.success('Class added')
     await refresh()
@@ -184,6 +187,8 @@ async function removeClassFromStudent(classIdToRemove: string) {
     invalidateFetchCache('admin-classes')
     invalidateFetchCache('admin-summary')
     invalidateFetchCache('payments-')
+    invalidateFetchCache('admin-reports-')
+    invalidateFetchCache('admin-approvals')
     notifyLiveChange(['students', 'classes', 'payments'])
     toast.success('Removed from class')
     await refresh()
@@ -223,6 +228,7 @@ async function saveEdit(payload: StudentFormSubmitPayload) {
     invalidateFetchCache('admin-students')
     invalidateFetchCache('admin-summary')
     invalidateFetchCache('payments-')
+    invalidateFetchCache('admin-reports-')
     invalidateFetchCache('admin-approvals')
     notifyLiveChange(['students', 'payments', 'classes'])
     toast.success('Student updated')
@@ -239,6 +245,7 @@ async function saveEdit(payload: StudentFormSubmitPayload) {
 async function toggleActive() {
   if (!data.value)
     return
+  markLocalMutation()
   const prevActive = data.value.student.active
   const nextActive = !prevActive
   data.value = {
@@ -251,8 +258,10 @@ async function toggleActive() {
       body: { active: nextActive },
     })
     invalidateFetchCache('admin-students')
+    invalidateFetchCache('admin-classes')
     invalidateFetchCache('admin-summary')
     invalidateFetchCache('payments-')
+    invalidateFetchCache('admin-reports-')
     notifyLiveChange(['students', 'classes'])
     toast.success(nextActive ? 'Student activated' : 'Student deactivated')
   }
@@ -273,14 +282,17 @@ function requestDelete() {
 }
 
 async function confirmDeleteStudent() {
+  markLocalMutation()
   const includeUser = Boolean(data.value?.student.linkedUser) && deleteAlsoUser.value
   deleting.value = true
   try {
     await $fetch(`/api/students/${studentId.value}${includeUser ? '?deleteUser=1' : ''}`, { method: 'DELETE' })
     showDeleteDialog.value = false
     invalidateFetchCache('admin-students')
+    invalidateFetchCache('admin-classes')
     invalidateFetchCache('admin-summary')
     invalidateFetchCache('payments-')
+    invalidateFetchCache('admin-reports-')
     invalidateFetchCache('admin-approvals')
     notifyLiveChange(['students', 'approvals', 'payments', 'classes'])
     toast.success('Student deleted')
@@ -491,17 +503,22 @@ function paymentStatusVariant(status: string): 'default' | 'secondary' | 'destru
               class="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm first:pt-0 last:pb-0"
             >
               <div class="min-w-0">
-                <p class="font-medium">
+                <NuxtLink :to="`/admin/payments?classId=${cls.id}`" class="font-medium hover:underline">
                   {{ formatClassLabel(cls) }}
-                </p>
+                </NuxtLink>
                 <p class="text-xs text-muted-foreground">
                   {{ cls.teacher_name }} · {{ cls.schedule_time }}
                 </p>
               </div>
-              <div class="flex items-center gap-3">
+              <div class="flex items-center gap-2">
                 <span class="font-medium tabular-nums">
                   {{ formatMoney(cls.price, cls.currency) }}/mo
                 </span>
+                <Button variant="ghost" size="sm" class="h-7 px-2 text-xs text-muted-foreground" as-child>
+                  <NuxtLink :to="cls.grade ? `/admin/documents?grade=${encodeURIComponent(cls.grade)}` : `/admin/documents?classId=${cls.id}`">
+                    Docs
+                  </NuxtLink>
+                </Button>
                 <Button
                   size="sm"
                   variant="ghost"
@@ -531,7 +548,7 @@ function paymentStatusVariant(status: string): 'default' | 'secondary' | 'destru
                 {{ t('students.recordPayment') }}
               </Button>
               <Button variant="outline" size="sm" class="pressable w-fit" as-child>
-                <NuxtLink to="/admin/payments">
+                <NuxtLink :to="`/admin/payments?search=${encodeURIComponent(data.student.student_code || data.student.full_name)}`">
                   {{ t('dashboard.managePayments') }}
                 </NuxtLink>
               </Button>
@@ -573,7 +590,10 @@ function paymentStatusVariant(status: string): 'default' | 'secondary' | 'destru
                     {{ formatMoney(Math.max(0, Number((p.amount - p.paid_amount).toFixed(2))), p.currency) }}
                   </TableCell>
                   <TableCell>
-                    {{ formatPaymentMethod(p.payment_method) }}
+                    <div>{{ formatPaymentMethod(p.payment_method) }}</div>
+                    <p v-if="p.reference_no" class="font-mono text-[11px] text-muted-foreground">
+                      {{ p.reference_no }}
+                    </p>
                   </TableCell>
                   <TableCell>
                     <Badge :variant="paymentStatusVariant(p.status)" class="capitalize">

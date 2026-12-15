@@ -13,10 +13,14 @@ const STUDENT_SAFE_TOPICS: ReadonlySet<LiveTopic> = new Set([
   'settings',
 ])
 
+const MAX_TARGET_USER_IDS = 250
+
 export interface RealtimeBroadcastPayload {
   id: string
   topics: LiveTopic[]
   targetUserId?: string | null
+  targetUserIds?: string[] | null
+  authChanged?: boolean
   ts: number
 }
 
@@ -96,10 +100,16 @@ export function extractBroadcastFromPhoenixFrame(raw: string): RealtimeBroadcast
     if (!inner || !Array.isArray(inner.topics))
       return null
 
+    const rawTargetIds = Array.isArray(inner.targetUserIds)
+      ? [...new Set(inner.targetUserIds.filter((id): id is string => typeof id === 'string' && id.trim().length > 0))].slice(0, MAX_TARGET_USER_IDS)
+      : []
+
     return {
       id: typeof inner.id === 'string' && inner.id ? inner.id : '',
       topics: inner.topics as LiveTopic[],
-      targetUserId: typeof inner.targetUserId === 'string' ? inner.targetUserId : null,
+      targetUserId: typeof inner.targetUserId === 'string' && inner.targetUserId.trim() ? inner.targetUserId : null,
+      targetUserIds: rawTargetIds.length > 0 ? rawTargetIds : null,
+      authChanged: Boolean(inner.authChanged),
       ts: typeof inner.ts === 'number' && Number.isFinite(inner.ts) ? inner.ts : Date.now(),
     }
   }
@@ -141,11 +151,21 @@ export function deliverEventToPeer(entry: LocalPeerEntry, payload: RealtimeBroad
   }
 
   const filtered = filterTopicsForUser(payload.topics, entry.role, entry.status)
-  const isTargetedAuthChange = Boolean(payload.targetUserId && payload.targetUserId === entry.userId)
+  const isTargetUser = Boolean(
+    (payload.targetUserId && payload.targetUserId === entry.userId)
+    || (Array.isArray(payload.targetUserIds) && payload.targetUserIds.includes(entry.userId)),
+  )
+  const isTargetedAuthChange = Boolean(payload.authChanged && isTargetUser)
   let msg: WsServerMessage | null = null
 
   if (isTargetedAuthChange) {
     msg = { type: 'auth_changed', topics: filtered, ts: payload.ts }
+  }
+  else if (isTargetUser && entry.role === 'student' && entry.status === 'approved') {
+    const targetedStudentTopics = [...new Set(payload.topics)].filter(topic => topic !== 'approvals')
+    if (targetedStudentTopics.length > 0) {
+      msg = { type: 'topics', topics: targetedStudentTopics, ts: payload.ts }
+    }
   }
   else if (filtered.length > 0) {
     msg = { type: 'topics', topics: filtered, ts: payload.ts }
@@ -187,16 +207,22 @@ function fanOutToLocalPeers(payload: RealtimeBroadcastPayload) {
 export function publishRealtimeTopics(
   event: H3Event,
   topics: LiveTopic[],
-  opts: { targetUserId?: string | null } = {},
+  opts: { targetUserId?: string | null, targetUserIds?: string[] | null, authChanged?: boolean } = {},
 ) {
   const uniqueTopics = [...new Set(topics)]
-  if (uniqueTopics.length === 0 && !opts.targetUserId)
+  const uniqueTargetUserIds = Array.isArray(opts.targetUserIds)
+    ? [...new Set(opts.targetUserIds.filter((id): id is string => typeof id === 'string' && id.trim().length > 0))].slice(0, MAX_TARGET_USER_IDS)
+    : []
+
+  if (uniqueTopics.length === 0 && !opts.targetUserId && uniqueTargetUserIds.length === 0)
     return
 
   const payload: RealtimeBroadcastPayload = {
     id: crypto.randomUUID(),
     topics: uniqueTopics,
     targetUserId: opts.targetUserId ?? null,
+    targetUserIds: uniqueTargetUserIds.length > 0 ? uniqueTargetUserIds : null,
+    authChanged: Boolean(opts.authChanged),
     ts: Date.now(),
   }
 

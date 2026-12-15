@@ -23,7 +23,7 @@ export default defineEventHandler(async (event) => {
     fetch,
     {
       onSettled: (notificationContext) => {
-        publishRealtimeTopics(event, ['payments', 'students'])
+        publishRealtimeTopics(event, ['payments', 'students'], { targetUserId: user.userId })
         runInBackground(event, notifyPayWaySettlement(runtimeCfg.telegramBotToken, supabase, notificationContext))
       },
     },

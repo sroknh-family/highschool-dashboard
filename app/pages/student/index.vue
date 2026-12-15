@@ -54,15 +54,86 @@ const { data: classCatalog, pending: loadingCatalog, refresh: refreshClassCatalo
   key: 'student-class-catalog',
 })
 
-useLiveTopics(['announcements', 'documents', 'schedule', 'classes', 'settings'], () => {
+useLiveTopics(['payments'], () => {
   void refreshPortalMe()
-  void refreshAnnouncements()
-  void refreshDocuments()
-  void refreshDocFolders()
-  void refreshSchedule()
+})
+
+useLiveTopics(['students'], () => {
+  void refreshPortalMe()
   void refreshClasses()
   void refreshClassCatalog()
+  void refreshDocuments()
+  void refreshDocFolders()
+  void refreshAnnouncements()
 })
+
+useLiveTopics(['classes'], () => {
+  void refreshPortalMe()
+  void refreshClasses()
+  void refreshClassCatalog()
+  void refreshDocuments()
+  void refreshDocFolders()
+})
+
+useLiveTopics(['documents'], () => {
+  void refreshDocuments()
+  void refreshDocFolders()
+  void refreshClasses()
+})
+
+useLiveTopics(['announcements'], () => {
+  void refreshAnnouncements()
+})
+
+useLiveTopics(['schedule'], () => {
+  void refreshSchedule()
+})
+
+useLiveTopics(['settings'], () => {
+  void refreshPortalMe()
+})
+
+let knownClassIdsSet: Set<string> | null = null
+watch(classes, (list) => {
+  if (!list)
+    return
+  const nextIds = new Set(list.map(c => c.id))
+  if (knownClassIdsSet === null) {
+    knownClassIdsSet = nextIds
+    return
+  }
+  if (!wasRecentLocalMutation(3_000)) {
+    for (const cls of list) {
+      if (!knownClassIdsSet.has(cls.id)) {
+        toast.success(`Enrolled in ${formatClassLabel(cls)}`)
+      }
+    }
+  }
+  knownClassIdsSet = nextIds
+}, { immediate: true })
+
+let knownReceiptIdsSet: Set<string> | null = null
+watch(() => portalMe.value?.receipts, (receipts) => {
+  if (!receipts)
+    return
+  const nextIds = new Set(receipts.map(r => r.id))
+  if (knownReceiptIdsSet === null) {
+    knownReceiptIdsSet = nextIds
+    return
+  }
+  if (!wasRecentLocalMutation(3_000)) {
+    const newest = receipts.find(r => !knownReceiptIdsSet!.has(r.id))
+    if (newest) {
+      toast.success(`Payment confirmed · ${newest.receipt_number}`, {
+        action: {
+          label: t('dashboard.viewReceipt'),
+          onClick: () => openReceipt(newest),
+        },
+      })
+    }
+  }
+  knownReceiptIdsSet = nextIds
+}, { immediate: true })
 
 const activeTab = ref<'classes' | 'documents' | 'tuition'>('classes')
 const showAllAnnouncements = ref(false)
@@ -100,6 +171,7 @@ watch(docFolders, (list) => {
   }
 })
 
+const isStudentInactive = computed(() => Boolean(portalMe.value?.student && portalMe.value.student.active === false))
 const isEnrolledStudent = computed(() => (classes.value?.length ?? 0) > 0)
 const enrolledClassIdSet = computed(() => new Set((classes.value ?? []).map(c => c.id)))
 const latestAnnouncement = computed(() => announcements.value?.[0] ?? null)
@@ -423,9 +495,9 @@ async function saveProfile() {
 
 const route = useRoute()
 
-onMounted(() => {
-  if (route.query.tab === 'tuition') {
-    activeTab.value = 'tuition'
+function syncRouteState() {
+  if (route.query.tab === 'tuition' || route.query.tab === 'documents' || route.query.tab === 'classes') {
+    activeTab.value = route.query.tab
   }
   const returnTran = typeof route.query.payway_tran === 'string' ? route.query.payway_tran.trim() : ''
   if (returnTran) {
@@ -433,6 +505,14 @@ onMounted(() => {
     paywayReturnTranId.value = returnTran
     showPayWayDialog.value = true
   }
+}
+
+onMounted(() => {
+  syncRouteState()
+})
+
+watch(() => [route.query.tab, route.query.payway_tran], () => {
+  syncRouteState()
 })
 
 async function handlePayWaySettled(payload: { receipt: ReceiptDTO | null, receiptId: string | null }) {
@@ -479,14 +559,20 @@ function handlePayWayOpenChange(val: boolean) {
           </span>
         </div>
         <div class="flex flex-wrap items-center gap-1.5">
-          <Badge
+          <button
             v-for="cls in portalMe.student.classes"
             :key="cls.id"
-            variant="secondary"
-            class="text-[11px] font-normal"
+            type="button"
+            class="rounded-md focus:outline-none focus:ring-2 focus:ring-ring"
+            @click="openClassMaterials(cls.id)"
           >
-            {{ formatClassLabel(cls) }}
-          </Badge>
+            <Badge
+              variant="secondary"
+              class="cursor-pointer text-[11px] font-normal transition-colors hover:bg-primary/15 hover:text-primary"
+            >
+              {{ formatClassLabel(cls) }}
+            </Badge>
+          </button>
           <span v-if="portalMe.student.classes.length === 0" class="text-xs text-muted-foreground">
             Not enrolled in a class yet
           </span>
@@ -496,17 +582,50 @@ function handlePayWayOpenChange(val: boolean) {
         </div>
       </div>
 
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        class="pressable w-fit shrink-0"
-        @click="openEditProfile"
-      >
-        <Icon name="i-lucide-user-pen" class="mr-1.5 size-3.5" />
-        {{ t('portal.editProfile') }}
-      </Button>
+      <div class="flex flex-wrap items-center gap-2 shrink-0">
+        <button
+          v-if="isEnrolledStudent && portalMe.currentPayment"
+          type="button"
+          class="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors hover:bg-muted"
+          @click="activeTab = 'tuition'"
+        >
+          <span
+            class="size-1.5 rounded-full"
+            :class="portalMe.currentPayment.remaining > 0 ? 'bg-destructive' : 'bg-emerald-500'"
+          />
+          <span v-if="portalMe.currentPayment.status === 'waived'">
+            {{ t('status.waived') }}
+          </span>
+          <span v-else-if="portalMe.currentPayment.remaining > 0" class="text-destructive tabular-nums">
+            {{ formatMoney(portalMe.currentPayment.remaining, portalMe.currentPayment.currency) }} due
+          </span>
+          <span v-else class="text-emerald-600">
+            {{ t('status.paid') }}
+          </span>
+        </button>
+
+        <Button
+          v-if="!isStudentInactive"
+          type="button"
+          variant="outline"
+          size="sm"
+          class="pressable w-fit"
+          @click="openEditProfile"
+        >
+          <Icon name="i-lucide-user-pen" class="mr-1.5 size-3.5" />
+          {{ t('portal.editProfile') }}
+        </Button>
+      </div>
     </div>
+
+    <!-- Inactive Student Notice -->
+    <Alert v-if="isStudentInactive" class="border-amber-500/40 bg-amber-500/5 text-foreground">
+      <Icon name="i-lucide-alert-triangle" class="size-4 text-amber-600" />
+      <AlertTitle>Student profile inactive</AlertTitle>
+      <AlertDescription class="text-xs text-muted-foreground">
+        Your enrollment is currently paused or inactive. Contact your teacher to reactivate your student record before joining new classes or making payments.
+      </AlertDescription>
+    </Alert>
 
     <!-- 3-Tab Segmented Navigation -->
     <div class="grid grid-cols-3 gap-1 rounded-xl bg-muted/60 p-1">
@@ -536,6 +655,11 @@ function handlePayWayOpenChange(val: boolean) {
       >
         <Icon name="i-lucide-credit-card" class="size-4" />
         <span>Tuition</span>
+        <span
+          v-if="portalMe?.currentPayment && portalMe.currentPayment.remaining > 0"
+          class="size-1.5 rounded-full bg-destructive"
+          aria-hidden="true"
+        />
       </button>
     </div>
 
@@ -752,6 +876,7 @@ function handlePayWayOpenChange(val: boolean) {
                     size="sm"
                     :variant="isEnrolledStudent ? 'outline' : 'default'"
                     class="pressable w-full"
+                    :disabled="isStudentInactive"
                     @click="openApplyDialog(cls)"
                   >
                     {{ t('portal.applyToStudy') }}
@@ -1013,7 +1138,12 @@ function handlePayWayOpenChange(val: boolean) {
                 {{ t(`status.${portalMe.currentPayment.status}` as any) }}
               </Badge>
             </div>
-            <CardDescription>{{ portalMe.currentMonth }}</CardDescription>
+            <CardDescription>
+              {{ portalMe.currentMonth }}
+              <template v-if="portalMe.currentPayment?.dueDate">
+                · {{ t('payments.dueDate') }}: {{ portalMe.currentPayment.dueDate }}
+              </template>
+            </CardDescription>
           </CardHeader>
 
           <CardContent class="space-y-4 text-sm">
@@ -1064,7 +1194,7 @@ function handlePayWayOpenChange(val: boolean) {
 
             <div class="flex flex-wrap gap-2">
               <Button
-                v-if="portalMe.paywayEnabled && portalMe.currentPayment && portalMe.currentPayment.remaining > 0"
+                v-if="!isStudentInactive && portalMe.paywayEnabled && portalMe.currentPayment && portalMe.currentPayment.remaining > 0"
                 type="button"
                 size="sm"
                 class="pressable w-full sm:w-auto"
@@ -1074,7 +1204,7 @@ function handlePayWayOpenChange(val: boolean) {
                 {{ t('portal.payOnline') }}
               </Button>
               <Button
-                v-if="portalMe.paymentQrUrl"
+                v-if="!isStudentInactive && portalMe.paymentQrUrl"
                 type="button"
                 variant="outline"
                 size="sm"
@@ -1087,44 +1217,44 @@ function handlePayWayOpenChange(val: boolean) {
             </div>
           </CardContent>
         </Card>
-
-        <!-- Past Receipts -->
-        <section v-if="portalMe.receipts.length > 0" class="space-y-2.5">
-          <h2 class="text-sm font-semibold tracking-wide text-muted-foreground uppercase">
-            {{ t('portal.pastReceipts') }}
-          </h2>
-          <div class="grid gap-2.5 sm:grid-cols-2">
-            <button
-              v-for="rcp in portalMe.receipts"
-              :key="rcp.id"
-              type="button"
-              class="text-left"
-              @click="openReceipt(rcp)"
-            >
-              <Card class="transition-colors hover:border-primary/40">
-                <CardContent class="flex items-center justify-between gap-3 p-3.5 text-sm">
-                  <div class="min-w-0">
-                    <p class="font-mono text-xs font-semibold text-primary">
-                      {{ rcp.receipt_number }}
-                    </p>
-                    <p class="text-xs text-muted-foreground">
-                      {{ rcp.period.slice(0, 7) }} · {{ formatPaymentMethod(rcp.payment_method) }}
-                    </p>
-                  </div>
-                  <div class="text-right">
-                    <p class="font-semibold tabular-nums">
-                      {{ formatMoney(rcp.amount_paid, rcp.currency) }}
-                    </p>
-                    <p class="text-[11px] text-primary">
-                      {{ t('dashboard.viewReceipt') }}
-                    </p>
-                  </div>
-                </CardContent>
-              </Card>
-            </button>
-          </div>
-        </section>
       </template>
+
+      <!-- Past Receipts (always visible when student has payment history) -->
+      <section v-if="portalMe?.receipts && portalMe.receipts.length > 0" class="space-y-2.5">
+        <h2 class="text-sm font-semibold tracking-wide text-muted-foreground uppercase">
+          {{ t('portal.pastReceipts') }}
+        </h2>
+        <div class="grid gap-2.5 sm:grid-cols-2">
+          <button
+            v-for="rcp in portalMe.receipts"
+            :key="rcp.id"
+            type="button"
+            class="text-left"
+            @click="openReceipt(rcp)"
+          >
+            <Card class="transition-colors hover:border-primary/40">
+              <CardContent class="flex items-center justify-between gap-3 p-3.5 text-sm">
+                <div class="min-w-0">
+                  <p class="font-mono text-xs font-semibold text-primary">
+                    {{ rcp.receipt_number }}
+                  </p>
+                  <p class="text-xs text-muted-foreground">
+                    {{ rcp.period.slice(0, 7) }} · {{ formatPaymentMethod(rcp.payment_method) }}
+                  </p>
+                </div>
+                <div class="text-right">
+                  <p class="font-semibold tabular-nums">
+                    {{ formatMoney(rcp.amount_paid, rcp.currency) }}
+                  </p>
+                  <p class="text-[11px] text-primary">
+                    {{ t('dashboard.viewReceipt') }}
+                  </p>
+                </div>
+              </CardContent>
+            </Card>
+          </button>
+        </div>
+      </section>
     </div>
 
     <!-- KHQR Payment Dialog -->

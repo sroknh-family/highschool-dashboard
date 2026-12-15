@@ -39,7 +39,7 @@ const { formatMoney } = useFormatters()
             <Badge :variant="item.active ? 'default' : 'secondary'">
               {{ item.active ? t('common.active') : t('common.archived') }}
             </Badge>
-            <NuxtLink v-if="pendingRequestCount > 0" to="/admin/approvals">
+            <NuxtLink v-if="pendingRequestCount > 0" to="/admin/approvals#class-requests">
               <Badge variant="outline" class="border-amber-500/50 text-amber-600 hover:bg-amber-500/10">
                 {{ pendingRequestCount }} pending
               </Badge>
@@ -93,14 +93,21 @@ const { formatMoney } = useFormatters()
         <span class="truncate">{{ item.schedule_time }}</span>
       </div>
       <div class="flex items-center gap-4 text-muted-foreground">
-        <span class="inline-flex items-center gap-1.5 tabular-nums">
+        <button
+          type="button"
+          class="inline-flex items-center gap-1.5 tabular-nums transition-colors hover:text-foreground"
+          @click="$emit('manageStudents', item)"
+        >
           <Icon name="i-lucide-users" class="size-4 shrink-0 text-primary/80" />
           {{ t('classes.enrolledCount', { count: item.studentCount }) }}
-        </span>
-        <span class="inline-flex items-center gap-1.5 tabular-nums">
+        </button>
+        <NuxtLink
+          :to="item.grade ? `/admin/documents?grade=${encodeURIComponent(item.grade)}` : `/admin/documents?classId=${item.id}`"
+          class="inline-flex items-center gap-1.5 tabular-nums transition-colors hover:text-foreground"
+        >
           <Icon name="i-lucide-file-text" class="size-4 shrink-0 text-primary/80" />
           {{ item.documentCount }} doc(s)
-        </span>
+        </NuxtLink>
       </div>
       <p v-if="item.description" class="pt-1 text-xs text-muted-foreground line-clamp-2">
         {{ item.description }}

@@ -62,9 +62,16 @@ export function useFormatters() {
     return ANNOUNCEMENT_CATEGORIES.find(c => c.value === category)?.label || 'General'
   }
 
+  function normalizeCurrencyCode(currency = 'USD'): string {
+    const raw = (currency || 'USD').trim().toUpperCase()
+    if (raw === 'KHR' || raw === 'RIEL' || raw === 'REIL' || raw === '៛')
+      return 'KHR'
+    return raw
+  }
+
   function formatPrice(price: number | null | undefined, currency = 'USD'): string {
     const safe = Number.isFinite(Number(price)) ? Number(price) : 0
-    const cur = (currency || 'USD').toUpperCase()
+    const cur = normalizeCurrencyCode(currency)
     if (cur === 'KHR') {
       const rounded = Math.abs(safe) >= 100 ? Math.round(safe / 100) * 100 : Math.round(safe)
       return `${new Intl.NumberFormat('en-US').format(rounded)} ៛`
@@ -81,7 +88,7 @@ export function useFormatters() {
    */
   function formatMoney(amount: number | null | undefined, sourceCurrency = 'USD'): string {
     const safe = Number.isFinite(Number(amount)) ? Number(amount) : 0
-    const src = (sourceCurrency || 'USD').toUpperCase()
+    const src = normalizeCurrencyCode(sourceCurrency)
     const target = displayCurrency.value
     const rate = exchangeRateKhr.value
 

@@ -589,6 +589,7 @@ describe('bug hunt security & access control regressions', () => {
       id: 'evt-revoke-1',
       topics: ['approvals'],
       targetUserId: activeUserId,
+      authChanged: true,
       ts: 1700000000000,
     })
 

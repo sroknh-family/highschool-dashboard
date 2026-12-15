@@ -107,19 +107,26 @@ function openEdit(item: ClassDTO) {
 
 function syncCachesAfterClassChange() {
   invalidateFetchCache('student-classes')
+  invalidateFetchCache('student-class-catalog')
   invalidateFetchCache('admin-documents')
   invalidateFetchCache('student-documents')
   invalidateFetchCache('admin-students')
   invalidateFetchCache('payments-')
+  invalidateFetchCache('admin-reports-')
   invalidateFetchCache('admin-summary')
   invalidateFetchCache('admin-approvals')
+  invalidateFetchCache('admin-class-requests')
+  invalidateFetchCache('admin-pending-class-requests')
   notifyLiveChange(['classes', 'documents', 'students', 'payments'])
 }
 
 async function handleClassStudentsUpdated() {
   invalidateFetchCache('admin-students')
   invalidateFetchCache('admin-classes')
+  invalidateFetchCache('student-classes')
+  invalidateFetchCache('student-class-catalog')
   invalidateFetchCache('payments-')
+  invalidateFetchCache('admin-reports-')
   invalidateFetchCache('admin-summary')
   notifyLiveChange(['students', 'classes', 'payments'])
   await Promise.all([refreshStudents(), refresh()])

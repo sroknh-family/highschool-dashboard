@@ -32,6 +32,6 @@ export default defineEventHandler(async (event) => {
     targetUserId = null
   }
 
-  publishRealtimeTopics(event, targetUserId ? ['payments', 'classes'] : ['payments'], targetUserId ? { targetUserId } : {})
+  publishRealtimeTopics(event, ['payments'], targetUserId ? { targetUserId } : {})
   return res
 })

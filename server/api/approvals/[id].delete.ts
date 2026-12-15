@@ -9,6 +9,7 @@ export default defineEventHandler(async (event) => {
   const res = await deleteAppUser(createSupabaseAdmin(event), currentUser.userId, targetUserId, { deleteLinkedStudent })
   publishRealtimeTopics(event, ['approvals', 'students', 'payments', 'classes'], {
     targetUserId,
+    authChanged: true,
   })
   return res
 })

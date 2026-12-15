@@ -8,8 +8,11 @@ const MAX_RETRY_MS = 15_000
 const FALLBACK_POLL_MS = 5_000
 
 const topicListeners = new Map<LiveTopic, Set<() => void>>()
+const localTopicListeners = new Map<LiveTopic, Set<() => void>>()
 const authChangeListeners = new Set<() => void>()
 const liveStatus = ref<LiveSyncStatus>('connecting')
+
+const LOCAL_ECHO_SUPPRESS_MS = 1_200
 
 let started = false
 let subscriberCount = 0
@@ -24,18 +27,19 @@ let pollInFlight = false
 let pollHasBaseline = false
 let lastRevisions: Partial<Record<LiveTopic, string>> = {}
 let lastLocalMutationAt = 0
+const lastLocalMutationByTopic = new Map<LiveTopic, number>()
 let authRevoked = false
 let channel: BroadcastChannel | null = null
 
 const TOPIC_CACHE_PREFIXES: Record<LiveTopic, string[]> = {
   approvals: ['admin-approvals', 'admin-class-requests', 'admin-pending-class-requests', 'student-class-catalog', 'admin-summary'],
-  students: ['admin-students', 'student-', 'admin-approvals', 'admin-class-requests', 'payments-', 'admin-summary', 'admin-reports-', 'student-me'],
+  students: ['admin-students', 'student-', 'admin-approvals', 'admin-class-requests', 'student-class-catalog', 'payments-', 'admin-summary', 'admin-reports-', 'student-me'],
   payments: ['payments-', 'student-', 'admin-summary', 'admin-reports-', 'student-me'],
   announcements: ['admin-announcements', 'student-announcements', 'admin-summary'],
   documents: ['admin-documents', 'student-documents', 'admin-document-folders', 'student-document-folders', 'admin-classes', 'student-classes', 'admin-summary'],
-  schedule: ['admin-schedule', 'student-schedule'],
+  schedule: ['admin-schedule', 'student-schedule', 'admin-summary'],
   classes: ['admin-classes', 'student-classes', 'admin-class-requests', 'admin-pending-class-requests', 'student-class-catalog', 'admin-documents', 'student-documents', 'admin-document-folders', 'student-document-folders', 'admin-students', 'student-', 'payments-', 'admin-summary', 'admin-approvals', 'admin-reports-', 'student-me'],
-  settings: ['school-settings-api', 'payments-', 'admin-summary', 'student-me'],
+  settings: ['school-settings-api', 'payments-', 'admin-summary', 'admin-reports-', 'student-me'],
 }
 
 function invalidateTopics(topics: LiveTopic[]) {
@@ -46,14 +50,21 @@ function invalidateTopics(topics: LiveTopic[]) {
   }
 }
 
-function dispatchTopicCallbacks(topics: LiveTopic[]) {
+function dispatchTopicCallbacks(topics: LiveTopic[], opts: { includeLocalOnly?: boolean } = {}) {
   const callbacks = new Set<() => void>()
   for (const topic of topics) {
-    const set = topicListeners.get(topic)
-    if (!set)
-      continue
-    for (const cb of set)
-      callbacks.add(cb)
+    if (!opts.includeLocalOnly) {
+      const set = topicListeners.get(topic)
+      if (set) {
+        for (const cb of set)
+          callbacks.add(cb)
+      }
+    }
+    const localSet = localTopicListeners.get(topic)
+    if (localSet) {
+      for (const cb of localSet)
+        callbacks.add(cb)
+    }
   }
   for (const cb of callbacks)
     cb()
@@ -260,18 +271,28 @@ function connectWebSocket() {
     if (msg.type === 'topics') {
       if (!Array.isArray(msg.topics) || msg.topics.length === 0)
         return
-      if (msg.ts < lastLocalMutationAt)
+      const now = Date.now()
+      const freshTopics = msg.topics.filter(
+        topic => now - (lastLocalMutationByTopic.get(topic) ?? 0) >= LOCAL_ECHO_SUPPRESS_MS,
+      )
+      if (freshTopics.length === 0)
         return
-      invalidateTopics(msg.topics)
-      dispatchTopicCallbacks(msg.topics)
+      invalidateTopics(freshTopics)
+      dispatchTopicCallbacks(freshTopics)
       return
     }
 
     if (msg.type === 'auth_changed') {
       invalidateFetchCache('admin-approvals')
-      if (Array.isArray(msg.topics) && msg.topics.length > 0 && msg.ts >= lastLocalMutationAt) {
-        invalidateTopics(msg.topics)
-        dispatchTopicCallbacks(msg.topics)
+      if (Array.isArray(msg.topics) && msg.topics.length > 0) {
+        const now = Date.now()
+        const freshTopics = msg.topics.filter(
+          topic => now - (lastLocalMutationByTopic.get(topic) ?? 0) >= LOCAL_ECHO_SUPPRESS_MS,
+        )
+        if (freshTopics.length > 0) {
+          invalidateTopics(freshTopics)
+          dispatchTopicCallbacks(freshTopics)
+        }
       }
       dispatchAuthCallbacks()
     }
@@ -392,21 +413,37 @@ function stopEngine() {
 }
 
 /** Record that a local optimistic mutation is starting so delayed pushes don't revert it. */
-export function markLocalMutation() {
+export function markLocalMutation(topics?: LiveTopic[]) {
   if (!import.meta.client)
     return
-  lastLocalMutationAt = Date.now()
+  const now = Date.now()
+  lastLocalMutationAt = now
+  if (Array.isArray(topics)) {
+    for (const topic of topics)
+      lastLocalMutationByTopic.set(topic, now)
+  }
+}
+
+/** Whether a local mutation in this tab occurred within the given window (client clock). */
+export function wasRecentLocalMutation(windowMs = 2_500): boolean {
+  if (!import.meta.client)
+    return false
+  return Date.now() - lastLocalMutationAt < windowMs
 }
 
 /**
  * Notify other open browser tabs in 0ms over BroadcastChannel after a mutation,
- * while invalidating related client caches cleanly.
+ * while invalidating related client caches cleanly and waking layout-level local listeners.
  */
 export function notifyLiveChange(topics: LiveTopic[]) {
   if (!import.meta.client || topics.length === 0)
     return
-  lastLocalMutationAt = Date.now()
+  const now = Date.now()
+  lastLocalMutationAt = now
+  for (const topic of topics)
+    lastLocalMutationByTopic.set(topic, now)
   invalidateTopics(topics)
+  dispatchTopicCallbacks(topics, { includeLocalOnly: true })
   channel?.postMessage({ topics })
 }
 
@@ -423,6 +460,7 @@ export function useLiveStatus() {
 export function useLiveTopics(
   topics: LiveTopic[],
   onChanged: () => void | Promise<void>,
+  opts: { includeLocal?: boolean } = {},
 ) {
   if (!import.meta.client)
     return
@@ -430,14 +468,15 @@ export function useLiveTopics(
   const handler = () => {
     void onChanged()
   }
+  const targetMap = opts.includeLocal ? localTopicListeners : topicListeners
 
   onMounted(() => {
     subscriberCount++
     for (const topic of topics) {
-      let set = topicListeners.get(topic)
+      let set = targetMap.get(topic)
       if (!set) {
         set = new Set()
-        topicListeners.set(topic, set)
+        targetMap.set(topic, set)
       }
       set.add(handler)
     }
@@ -446,12 +485,12 @@ export function useLiveTopics(
 
   onBeforeUnmount(() => {
     for (const topic of topics) {
-      const set = topicListeners.get(topic)
+      const set = targetMap.get(topic)
       if (!set)
         continue
       set.delete(handler)
       if (set.size === 0) {
-        topicListeners.delete(topic)
+        targetMap.delete(topic)
       }
     }
     subscriberCount = Math.max(0, subscriberCount - 1)

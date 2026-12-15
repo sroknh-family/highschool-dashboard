@@ -100,8 +100,14 @@ async function updateUser(
       body: payload,
     })
     invalidateFetchCache('admin-approvals')
+    invalidateFetchCache('admin-class-requests')
+    invalidateFetchCache('admin-pending-class-requests')
     invalidateFetchCache('admin-summary')
     invalidateFetchCache('admin-students')
+    invalidateFetchCache('admin-classes')
+    invalidateFetchCache('payments-')
+    invalidateFetchCache('admin-reports-')
+    invalidateFetchCache('student-')
     notifyLiveChange(['approvals', 'students'])
     void refresh()
     toast.success(successMessage)
@@ -219,11 +225,16 @@ async function reviewClassRequest(req: ClassEnrollmentRequestDTO, status: 'appro
       body: { status },
     })
     invalidateFetchCache('admin-class-requests')
+    invalidateFetchCache('admin-pending-class-requests')
     invalidateFetchCache('admin-approvals')
     invalidateFetchCache('admin-students')
     invalidateFetchCache('admin-classes')
+    invalidateFetchCache('payments-')
+    invalidateFetchCache('admin-reports-')
     invalidateFetchCache('admin-summary')
-    notifyLiveChange(['approvals', 'students', 'classes'])
+    if (req.student_id)
+      invalidateFetchCache(`student-${req.student_id}`)
+    notifyLiveChange(['approvals', 'students', 'classes', 'payments'])
     await Promise.all([refreshClassRequests(), refresh()])
     toast.success(status === 'approved' ? 'Student enrolled in class' : 'Class application rejected')
   }
@@ -247,7 +258,7 @@ async function reviewClassRequest(req: ClassEnrollmentRequestDTO, status: 'appro
           <Icon name="i-lucide-smartphone" class="mr-2 size-4" />
           Android App Code
         </Button>
-        <Button variant="outline" size="sm" class="pressable" @click="refresh()">
+        <Button variant="outline" size="sm" class="pressable" @click="refresh(); refreshClassRequests()">
           <Icon name="i-lucide-refresh-cw" class="mr-2 size-4" />
           Refresh
         </Button>
@@ -500,7 +511,7 @@ async function reviewClassRequest(req: ClassEnrollmentRequestDTO, status: 'appro
       </Card>
     </MotionReveal>
 
-    <MotionReveal :delay="90">
+    <MotionReveal id="class-requests" :delay="90">
       <Card class="overflow-hidden">
         <CardHeader>
           <div class="flex flex-wrap items-center justify-between gap-2">
@@ -523,7 +534,14 @@ async function reviewClassRequest(req: ClassEnrollmentRequestDTO, status: 'appro
               <CardContent class="space-y-3 p-4">
                 <div class="flex items-start justify-between gap-2">
                   <div class="min-w-0">
-                    <p class="truncate font-medium">
+                    <NuxtLink
+                      v-if="req.student_id"
+                      :to="`/admin/students/${req.student_id}`"
+                      class="block truncate font-medium hover:underline"
+                    >
+                      {{ req.studentName || req.telegramName || 'Student' }}
+                    </NuxtLink>
+                    <p v-else class="truncate font-medium">
                       {{ req.studentName || req.telegramName || 'Student' }}
                     </p>
                     <p class="text-xs text-muted-foreground">
@@ -605,7 +623,16 @@ async function reviewClassRequest(req: ClassEnrollmentRequestDTO, status: 'appro
           >
             <TableRow v-for="req in orderedClassRequests" :key="req.id">
               <TableCell class="font-medium">
-                <div>{{ req.studentName || req.telegramName || 'Student' }}</div>
+                <NuxtLink
+                  v-if="req.student_id"
+                  :to="`/admin/students/${req.student_id}`"
+                  class="hover:underline"
+                >
+                  {{ req.studentName || req.telegramName || 'Student' }}
+                </NuxtLink>
+                <div v-else>
+                  {{ req.studentName || req.telegramName || 'Student' }}
+                </div>
                 <div class="text-xs text-muted-foreground">
                   <span v-if="req.studentCode" class="font-mono">{{ req.studentCode }} · </span>
                   {{ req.telegramUsername ? `@${req.telegramUsername}` : (req.telegramName || 'Telegram user') }}

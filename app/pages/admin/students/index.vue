@@ -122,8 +122,10 @@ async function addStudent(payload: StudentFormSubmitPayload) {
     })
     showAddDialog.value = false
     invalidateFetchCache('admin-students')
+    invalidateFetchCache('admin-classes')
     invalidateFetchCache('admin-summary')
     invalidateFetchCache('payments-')
+    invalidateFetchCache('admin-reports-')
     invalidateFetchCache('admin-approvals')
     notifyLiveChange(['students', 'payments', 'classes'])
     toast.success('Student added')
@@ -152,9 +154,11 @@ async function saveEdit(payload: StudentFormSubmitPayload) {
       body: buildStudentBody(payload),
     })
     invalidateFetchCache('admin-students')
+    invalidateFetchCache('admin-classes')
     invalidateFetchCache(`student-${editingStudent.value.id}`)
     invalidateFetchCache('admin-summary')
     invalidateFetchCache('payments-')
+    invalidateFetchCache('admin-reports-')
     invalidateFetchCache('admin-approvals')
     notifyLiveChange(['students', 'payments', 'classes'])
     editingStudent.value = null
@@ -185,8 +189,10 @@ async function toggleActive(student: StudentDTO) {
       body: { active: nextActive },
     })
     invalidateFetchCache(`student-${student.id}`)
+    invalidateFetchCache('admin-classes')
     invalidateFetchCache('admin-summary')
     invalidateFetchCache('payments-')
+    invalidateFetchCache('admin-reports-')
     notifyLiveChange(['students', 'classes'])
     toast.success(nextActive ? 'Student activated' : 'Student deactivated')
   }
@@ -219,8 +225,10 @@ async function confirmDeleteStudent() {
     await $fetch(`/api/students/${student.id}${includeUser ? '?deleteUser=1' : ''}`, { method: 'DELETE' })
     deletingStudent.value = null
     invalidateFetchCache(`student-${student.id}`)
+    invalidateFetchCache('admin-classes')
     invalidateFetchCache('admin-summary')
     invalidateFetchCache('payments-')
+    invalidateFetchCache('admin-reports-')
     invalidateFetchCache('admin-approvals')
     notifyLiveChange(['students', 'approvals', 'payments', 'classes'])
     toast.success(`Deleted ${student.full_name}`)
@@ -361,6 +369,10 @@ async function confirmDeleteStudent() {
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
+                  <DropdownMenuItem @click="navigateTo(`/admin/payments?search=${encodeURIComponent(student.student_code || student.full_name)}`)">
+                    <Icon name="i-lucide-credit-card" class="mr-2 size-4" />
+                    {{ t('classes.payments') }}
+                  </DropdownMenuItem>
                   <DropdownMenuItem @click="toggleActive(student)">
                     <Icon :name="student.active ? 'i-lucide-user-x' : 'i-lucide-user-check'" class="mr-2 size-4" />
                     {{ student.active ? 'Deactivate' : 'Activate' }}
@@ -466,6 +478,10 @@ async function confirmDeleteStudent() {
                       </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
+                      <DropdownMenuItem @click="navigateTo(`/admin/payments?search=${encodeURIComponent(student.student_code || student.full_name)}`)">
+                        <Icon name="i-lucide-credit-card" class="mr-2 size-4" />
+                        {{ t('classes.payments') }}
+                      </DropdownMenuItem>
                       <DropdownMenuItem @click="toggleActive(student)">
                         <Icon :name="student.active ? 'i-lucide-user-x' : 'i-lucide-user-check'" class="mr-2 size-4" />
                         {{ student.active ? 'Deactivate' : 'Activate' }}

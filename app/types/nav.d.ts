@@ -6,7 +6,7 @@ export interface NavLink {
   link: string
   icon?: string
   new?: boolean
-  badgeKey?: 'pendingApprovals'
+  badgeKey?: 'pendingApprovals' | 'unpaidAlerts'
 }
 
 export interface NavSectionTitle {

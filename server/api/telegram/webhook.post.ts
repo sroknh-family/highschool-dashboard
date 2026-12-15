@@ -198,7 +198,10 @@ export default defineEventHandler(async (event) => {
     .eq('id', parsed.userId)
     .maybeSingle()
 
-  publishRealtimeTopics(event, ['approvals', 'students', 'payments', 'classes'], { targetUserId: parsed.userId })
+  publishRealtimeTopics(event, ['approvals', 'students', 'payments', 'classes'], {
+    targetUserId: parsed.userId,
+    authChanged: true,
+  })
 
   const decisionLabel
     = parsed.action === 'approve_student'

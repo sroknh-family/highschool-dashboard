@@ -172,6 +172,7 @@ async function deleteAnnouncement(item: AnnouncementDTO) {
 }
 
 async function addScheduleSlot() {
+  markLocalMutation()
   savingSched.value = true
   try {
     await $fetch('/api/schedule', {
@@ -184,6 +185,7 @@ async function addScheduleSlot() {
       },
     })
     schedRoom.value = ''
+    invalidateFetchCache('admin-summary')
     invalidateFetchCache('student-schedule')
     notifyLiveChange(['schedule'])
     toast.success('Schedule slot added')
@@ -205,6 +207,7 @@ async function deleteScheduleSlot(id: string) {
   }
   try {
     await $fetch(`/api/schedule/${id}`, { method: 'DELETE' })
+    invalidateFetchCache('admin-summary')
     invalidateFetchCache('student-schedule')
     notifyLiveChange(['schedule'])
     toast.success('Schedule slot removed')

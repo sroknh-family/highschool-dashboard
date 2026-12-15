@@ -75,6 +75,10 @@ const barTone = computed(() => {
             </button>
             <Badge v-if="item.paidAmount > 0" variant="outline" class="text-[11px] font-normal">
               {{ formatPaymentMethod(item.paymentMethod) }}
+              <template v-if="item.referenceNo">
+                · {{ item.referenceNo }}
+              </template>
+              <template v-if="item.referenceNo"> · {{ item.referenceNo }}</template>
             </Badge>
           </div>
           <p v-if="mode === 'alerts'" class="mt-1 text-xs text-muted-foreground">

@@ -10,6 +10,7 @@ export default defineEventHandler(async (event) => {
   const res = await updateApproval(supabase, currentUser.userId, targetUserId, body)
   publishRealtimeTopics(event, ['approvals', 'students', 'payments', 'classes', 'documents', 'announcements'], {
     targetUserId,
+    authChanged: Boolean(body.status !== undefined || body.role !== undefined),
   })
 
   if (body.status === 'approved' || body.status === 'rejected') {

@@ -11,9 +11,11 @@ const router = useRouter()
 const { t } = useLocale()
 const { formatMoney, formatClassLabel, formatPaymentMethod } = useFormatters()
 
-const selectedMonth = ref(new Date().toISOString().slice(0, 7))
+const defaultMonth = new Date().toISOString().slice(0, 7)
+const rawMonthQuery = typeof route.query.month === 'string' && /^\d{4}-\d{2}$/.test(route.query.month) ? route.query.month : defaultMonth
+const selectedMonth = ref(rawMonthQuery)
 const activeTab = ref<'all' | 'alerts'>(route.query.tab === 'alerts' ? 'alerts' : 'all')
-const search = ref('')
+const search = ref(typeof route.query.search === 'string' ? route.query.search : '')
 const VALID_PAYMENT_STATUSES = new Set<string>(['all', 'paid', 'partial', 'unpaid', 'overdue', 'waived'])
 const rawStatusQuery = typeof route.query.status === 'string' ? route.query.status : 'all'
 const statusFilter = ref<'all' | PaymentStatus>(
@@ -29,13 +31,19 @@ const statusOptions = computed<ReadonlyArray<{ value: 'all' | PaymentStatus, lab
   { value: 'waived', label: t('status.waived') },
 ])
 
-watch(() => [route.query.tab, route.query.classId, route.query.status], ([tab, cid, st]) => {
+watch(() => [route.query.tab, route.query.classId, route.query.status, route.query.month, route.query.search], ([tab, cid, st, mo, sq]) => {
   activeTab.value = tab === 'alerts' ? 'alerts' : 'all'
   classFilter.value = typeof cid === 'string' && cid ? cid : 'all'
   statusFilter.value = (typeof st === 'string' && VALID_PAYMENT_STATUSES.has(st) ? st : 'all') as 'all' | PaymentStatus
+  if (typeof mo === 'string' && /^\d{4}-\d{2}$/.test(mo))
+    selectedMonth.value = mo
+  if (typeof sq === 'string')
+    search.value = sq
+  else if (sq === undefined && route.query.search === undefined && !search.value)
+    search.value = ''
 })
 
-watch([activeTab, classFilter, statusFilter], ([tab, cid, st]) => {
+watch([activeTab, classFilter, statusFilter, selectedMonth, search], ([tab, cid, st, mo, sq]) => {
   const nextQuery: Record<string, any> = { ...route.query }
   if (tab === 'alerts')
     nextQuery.tab = 'alerts'
@@ -49,6 +57,14 @@ watch([activeTab, classFilter, statusFilter], ([tab, cid, st]) => {
     nextQuery.status = st
   else
     delete nextQuery.status
+  if (mo && mo !== defaultMonth)
+    nextQuery.month = mo
+  else
+    delete nextQuery.month
+  if (sq && sq.trim())
+    nextQuery.search = sq.trim()
+  else
+    delete nextQuery.search
   router.replace({ query: nextQuery })
 })
 
@@ -61,7 +77,7 @@ const { data: classes, refresh: refreshClasses } = useInstantFetch<ClassDTO[]>('
   key: 'admin-classes',
 })
 
-useLiveTopics(['payments', 'students', 'classes'], () => {
+useLiveTopics(['payments', 'students', 'classes', 'settings'], () => {
   void refresh()
   void refreshClasses()
 })
@@ -455,8 +471,10 @@ async function saveAssignClass() {
     })
     assigningClassItem.value = null
     invalidateFetchCache('admin-students')
+    invalidateFetchCache('admin-classes')
     invalidateFetchCache(`student-${item.studentId}`)
     invalidateFetchCache('admin-summary')
+    invalidateFetchCache('admin-reports-')
     invalidateFetchCache('admin-approvals')
     invalidateFetchCache('payments-')
     notifyLiveChange(['students', 'payments', 'classes'])
@@ -512,6 +530,8 @@ async function confirmRemoveStudent() {
 
     removingItem.value = null
     invalidateFetchCache('admin-summary')
+    invalidateFetchCache('admin-reports-')
+    invalidateFetchCache('admin-classes')
     invalidateFetchCache('admin-students')
     invalidateFetchCache(`student-${item.studentId}`)
     invalidateFetchCache('admin-approvals')
@@ -752,6 +772,7 @@ async function confirmRemoveStudent() {
                       </Badge>
                       <p v-if="item.paidAmount > 0" class="text-[11px] text-muted-foreground">
                         {{ formatPaymentMethod(item.paymentMethod) }}
+                        <span v-if="item.referenceNo" class="font-mono text-foreground/80"> · {{ item.referenceNo }}</span>
                       </p>
                       <p v-else-if="item.dueDate" class="text-[11px] text-muted-foreground tabular-nums">
                         {{ t('payments.dueDate') }}: {{ item.dueDate }}
@@ -787,6 +808,17 @@ async function confirmRemoveStudent() {
                         @click="editingItem = item"
                       >
                         {{ item.status === 'paid' ? t('common.edit') : t('payments.partialPay') }}
+                      </Button>
+                      <Button
+                        v-if="item.latestReceiptId && item.status !== 'paid' && item.status !== 'waived'"
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        class="size-8 text-muted-foreground"
+                        :title="t('dashboard.viewReceipt')"
+                        @click="openReceiptModal(item.latestReceiptId)"
+                      >
+                        <Icon name="i-lucide-receipt" class="size-3.5" />
                       </Button>
                       <DropdownMenu>
                         <DropdownMenuTrigger as-child>

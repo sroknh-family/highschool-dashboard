@@ -145,11 +145,13 @@ async function fetchClassesRevision(supabase: SupabaseClient, includeInactive: b
   if (!includeInactive)
     query = query.eq('active', true)
 
-  const [{ data, error }, classReqRows, stuClassRows] = await Promise.all([
-    query,
-    fetchClassRequestsRevisionRows(supabase, 'id, status, updated_at'),
-    fetchStudentClassesRevisionRows(supabase),
-  ])
+  const [{ data, error }, classReqRows, stuClassRows] = includeInactive
+    ? await Promise.all([
+        query,
+        fetchClassRequestsRevisionRows(supabase, 'id, status, updated_at'),
+        fetchStudentClassesRevisionRows(supabase),
+      ])
+    : [await query, [] as Array<Record<string, any>>, [] as Array<Record<string, any>>]
 
   if (error) {
     if (isMissingSchemaError(error)) {
@@ -242,25 +244,153 @@ async function fetchStudentsRevision(supabase: SupabaseClient): Promise<string> 
 async function fetchPaymentsRevision(supabase: SupabaseClient): Promise<string> {
   const primary = await supabase
     .from('payments')
-    .select('id, student_id, period, amount, paid_amount, status, paid_at, note')
+    .select('id, student_id, period, amount, paid_amount, status, payment_method, reference_no, paid_at, note')
     .order('period', { ascending: false })
 
   if (isMissingSchemaError(primary.error)) {
-    const fallback = await supabase
-      .from('payments')
-      .select('id, student_id, period, amount, status, paid_at, note')
-      .order('period', { ascending: false })
+    const selects = [
+      'id, student_id, period, amount, paid_amount, status, paid_at, note',
+      'id, student_id, period, amount, status, paid_at, note',
+    ]
+    let lastError = primary.error
+    for (const cols of selects) {
+      const fallback = await supabase
+        .from('payments')
+        .select(cols)
+        .order('period', { ascending: false })
 
-    if (fallback.error)
-      throw createError({ statusCode: 500, message: fallback.error.message })
-
-    return computeRevisionHash(fallback.data ?? [])
+      if (!fallback.error)
+        return computeRevisionHash(fallback.data ?? [])
+      lastError = fallback.error
+      if (!isMissingSchemaError(fallback.error))
+        throw createError({ statusCode: 500, message: fallback.error.message })
+    }
+    throw createError({ statusCode: 500, message: lastError?.message || 'Failed to compute payments revision' })
   }
 
   if (primary.error)
     throw createError({ statusCode: 500, message: primary.error.message })
 
   return computeRevisionHash(primary.data ?? [])
+}
+
+async function fetchStudentSelfRevisions(
+  supabase: SupabaseClient,
+  userId: string,
+): Promise<{ students: string, payments: string }> {
+  let ownStudentRows: Array<Record<string, any>> = []
+  const stuPrimary = await supabase
+    .from('students')
+    .select('id, full_name, student_code, contact, parent_phone, gender, address, active, class_id, custom_fee_override, discount_amount, is_free_tuition')
+    .eq('app_user_id', userId)
+    .order('id', { ascending: true })
+
+  if (!stuPrimary.error) {
+    ownStudentRows = (stuPrimary.data ?? []) as unknown as Array<Record<string, any>>
+  }
+  else if (isMissingSchemaError(stuPrimary.error)) {
+    for (const cols of ['id, full_name, contact, active, class_id', 'id, full_name, contact, active']) {
+      const fb = await supabase
+        .from('students')
+        .select(cols)
+        .eq('app_user_id', userId)
+        .order('id', { ascending: true })
+      if (!fb.error) {
+        ownStudentRows = (fb.data ?? []) as unknown as Array<Record<string, any>>
+        break
+      }
+      if (!isMissingSchemaError(fb.error))
+        break
+    }
+  }
+  else {
+    throw createError({ statusCode: 500, message: stuPrimary.error.message })
+  }
+
+  const studentIds = ownStudentRows.map(s => s.id).filter((id): id is string => typeof id === 'string' && id.length > 0)
+
+  let ownClassReqs: Array<Record<string, any>> = []
+  try {
+    const reqRes = await supabase
+      .from('class_enrollment_requests')
+      .select('id, class_id, status, note, updated_at')
+      .eq('app_user_id', userId)
+      .order('updated_at', { ascending: false })
+    if (!reqRes.error)
+      ownClassReqs = (reqRes.data ?? []) as unknown as Array<Record<string, any>>
+  }
+  catch {
+    ownClassReqs = []
+  }
+
+  if (studentIds.length === 0) {
+    return {
+      students: computeRevisionHash([...ownStudentRows, ...ownClassReqs]),
+      payments: computeRevisionHash([]),
+    }
+  }
+
+  let ownStuClasses: Array<Record<string, any>> = []
+  try {
+    const scRes = await supabase
+      .from('student_classes')
+      .select('student_id, class_id, enrolled_at')
+      .in('student_id', studentIds)
+      .order('enrolled_at', { ascending: false })
+    if (!scRes.error)
+      ownStuClasses = (scRes.data ?? []) as unknown as Array<Record<string, any>>
+  }
+  catch {
+    ownStuClasses = []
+  }
+
+  let ownPayments: Array<Record<string, any>> = []
+  const payPrimary = await supabase
+    .from('payments')
+    .select('id, student_id, period, amount, paid_amount, status, due_date, payment_method, reference_no, paid_at')
+    .in('student_id', studentIds)
+    .order('period', { ascending: false })
+
+  if (!payPrimary.error) {
+    ownPayments = (payPrimary.data ?? []) as unknown as Array<Record<string, any>>
+  }
+  else if (isMissingSchemaError(payPrimary.error)) {
+    for (const cols of ['id, student_id, period, amount, paid_amount, status, paid_at', 'id, student_id, period, amount, status, paid_at']) {
+      const fb = await supabase
+        .from('payments')
+        .select(cols)
+        .in('student_id', studentIds)
+        .order('period', { ascending: false })
+      if (!fb.error) {
+        ownPayments = (fb.data ?? []) as unknown as Array<Record<string, any>>
+        break
+      }
+      if (!isMissingSchemaError(fb.error))
+        break
+    }
+  }
+  else {
+    throw createError({ statusCode: 500, message: payPrimary.error.message })
+  }
+
+  let ownReceipts: Array<Record<string, any>> = []
+  try {
+    const rcpRes = await supabase
+      .from('receipts')
+      .select('id, receipt_number, payment_id, amount_paid, remaining_balance, created_at')
+      .in('student_id', studentIds)
+      .order('created_at', { ascending: false })
+    if (!rcpRes.error)
+      ownReceipts = (rcpRes.data ?? []) as unknown as Array<Record<string, any>>
+  }
+  catch {
+    ownReceipts = []
+  }
+
+  return {
+    students: computeRevisionHash([...ownStudentRows, ...ownStuClasses, ...ownClassReqs]),
+    payments: computeRevisionHash([...ownPayments, ...ownReceipts]),
+  }
 }
 
 async function fetchSettingsRevision(supabase: SupabaseClient): Promise<string> {
@@ -279,7 +409,11 @@ async function fetchSettingsRevision(supabase: SupabaseClient): Promise<string> 
   return computeRevisionHash(data ? [data] : [])
 }
 
-export async function getLivePulse(supabase: SupabaseClient, role: UserRole): Promise<LivePulseDTO> {
+export async function getLivePulse(
+  supabase: SupabaseClient,
+  role: UserRole,
+  userId?: string,
+): Promise<LivePulseDTO> {
   const isAdmin = role === 'admin'
 
   if (isAdmin) {
@@ -312,12 +446,13 @@ export async function getLivePulse(supabase: SupabaseClient, role: UserRole): Pr
     }
   }
 
-  const [announcements, documents, schedule, classes, settings] = await Promise.all([
+  const [announcements, documents, schedule, classes, settings, selfRevisions] = await Promise.all([
     fetchAnnouncementsRevision(supabase, false),
     fetchDocumentsRevision(supabase),
     fetchScheduleRevision(supabase),
     fetchClassesRevision(supabase, false),
     fetchSettingsRevision(supabase),
+    userId ? fetchStudentSelfRevisions(supabase, userId) : Promise.resolve(null),
   ])
 
   const revisions: Partial<Record<LiveTopic, string>> = {
@@ -326,6 +461,7 @@ export async function getLivePulse(supabase: SupabaseClient, role: UserRole): Pr
     schedule,
     classes,
     settings,
+    ...(selfRevisions ? { students: selfRevisions.students, payments: selfRevisions.payments } : {}),
   }
 
   return {

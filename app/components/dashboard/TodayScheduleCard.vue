@@ -73,14 +73,15 @@ const activeGrades = computed(() =>
         <div v-else class="space-y-1.5 py-1 text-xs text-muted-foreground">
           <p>{{ t('dashboard.noSlotsDay') }}</p>
           <div v-if="classes.length > 0" class="divide-y">
-            <div
+            <NuxtLink
               v-for="cls in classes.slice(0, 4)"
               :key="cls.classId"
-              class="flex items-center justify-between py-1.5"
+              :to="`/admin/students?classId=${cls.classId}`"
+              class="flex items-center justify-between py-1.5 transition-colors hover:text-primary"
             >
               <span class="font-medium text-foreground">{{ [cls.subject, cls.grade].filter(Boolean).join(' · ') }}</span>
               <span class="tabular-nums">{{ cls.scheduleTime }}</span>
-            </div>
+            </NuxtLink>
           </div>
         </div>
       </div>
