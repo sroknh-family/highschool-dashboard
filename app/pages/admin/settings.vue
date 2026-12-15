@@ -626,6 +626,11 @@ async function copySupportReport() {
                 <Icon name="i-lucide-clipboard-copy" class="mr-1.5 size-3.5" />
                 Copy Support Report
               </Button>
+              <Button variant="ghost" size="sm" class="pressable" as-child>
+                <NuxtLink to="/docs">
+                  Docs
+                </NuxtLink>
+              </Button>
             </div>
           </CardContent>
         </Card>

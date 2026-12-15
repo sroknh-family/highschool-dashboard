@@ -3,15 +3,15 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { resolvePayWayEndpoints } from '../utils/abaPayway'
 
 const MONITORED_TABLES: Array<{ table: string, migrationHint: string }> = [
-  { table: 'app_users', migrationHint: '0001_initial_schema.sql' },
-  { table: 'students', migrationHint: '0001_initial_schema.sql' },
-  { table: 'payments', migrationHint: '0001_initial_schema.sql' },
-  { table: 'announcements', migrationHint: '0001_initial_schema.sql' },
-  { table: 'documents', migrationHint: '0001_initial_schema.sql' },
-  { table: 'class_schedule', migrationHint: '0001_initial_schema.sql' },
+  { table: 'app_users', migrationHint: '0001_init.sql' },
+  { table: 'students', migrationHint: '0001_init.sql' },
+  { table: 'payments', migrationHint: '0001_init.sql' },
+  { table: 'announcements', migrationHint: '0001_init.sql' },
+  { table: 'documents', migrationHint: '0001_init.sql' },
+  { table: 'class_schedule', migrationHint: '0001_init.sql' },
   { table: 'classes', migrationHint: '0004_classes.sql' },
-  { table: 'student_classes', migrationHint: '0005_class_grade_and_student_class.sql' },
-  { table: 'receipts', migrationHint: '0008_receipts.sql' },
+  { table: 'student_classes', migrationHint: '0013_student_classes.sql' },
+  { table: 'receipts', migrationHint: '0007_payments_and_receipts.sql' },
   { table: 'school_settings', migrationHint: '0009_school_settings.sql' },
   { table: 'document_folders', migrationHint: '0011_document_folders_and_public.sql' },
   { table: 'class_enrollment_requests', migrationHint: '0012_class_enrollment_requests.sql' },

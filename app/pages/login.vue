@@ -88,10 +88,13 @@ const errorMsg = computed(() => {
             </NuxtLink>
           </Button>
         </CardContent>
-        <CardFooter class="justify-center">
-          <p class="text-center text-xs text-muted-foreground">
+        <CardFooter class="flex flex-col gap-1.5 text-center">
+          <p class="text-xs text-muted-foreground">
             {{ locale === 'km' ? 'មានតែគណនីដែលអនុម័តដោយគ្រូប៉ុណ្ណោះដែលអាចចូលប្រើបាន។' : 'Only accounts approved by the teacher can access the portal.' }}
           </p>
+          <NuxtLink to="/docs" class="text-xs text-primary hover:underline">
+            Read Feature Docs
+          </NuxtLink>
         </CardFooter>
       </Card>
     </MotionReveal>
