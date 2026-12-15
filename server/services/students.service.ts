@@ -1,4 +1,4 @@
-import type { CreateStudentInput, UpdateStudentInput } from '#shared/schemas/students'
+import type { CreateStudentInput, UpdateStudentInput, UpdateStudentSelfProfileInput } from '#shared/schemas/students'
 import type {
   ClassSummaryDTO,
   PaymentMethod,
@@ -10,7 +10,7 @@ import type {
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { calculateEffectiveTuition, formatStudentCode, roundCurrency } from '#shared/utils/tuition'
 import { createError } from 'h3'
-import { deleteAppUser } from './approvals.service'
+import { deleteAppUser, ensureStudentRecordForUser } from './approvals.service'
 import { isMissingClassesSchemaError, listClassSummariesMap } from './classes.service'
 import { listLatestReceiptsByPaymentIds, listReceiptsByStudent } from './receipts.service'
 
@@ -695,4 +695,19 @@ export async function deleteStudent(
   }
 
   return { ok: true, deletedId: studentId, deletedUserId }
+}
+
+export async function updateStudentSelfProfile(
+  supabase: SupabaseClient,
+  appUserId: string,
+  input: UpdateStudentSelfProfileInput,
+) {
+  const student = await ensureStudentRecordForUser(supabase, appUserId)
+  return await updateStudent(supabase, String(student.id), {
+    full_name: input.full_name,
+    contact: input.contact ?? null,
+    parent_phone: input.parent_phone ?? null,
+    gender: input.gender ?? null,
+    address: input.address ?? null,
+  })
 }

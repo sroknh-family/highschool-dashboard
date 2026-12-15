@@ -6,6 +6,7 @@
  */
 
 export type ApprovalAction = 'approve_student' | 'approve_admin' | 'reject'
+export type ClassRequestApprovalAction = 'approve_class_req' | 'reject_class_req'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -59,6 +60,34 @@ export function buildPendingApprovalKeyboard(userId: string) {
       ],
       [
         { text: '❌ Reject', callback_data: `reject:${userId}` },
+      ],
+    ],
+  }
+}
+
+export function parseClassRequestCallbackData(
+  data: string,
+): { action: ClassRequestApprovalAction, requestId: string } | null {
+  const parts = String(data || '').split(':')
+  if (parts.length !== 2)
+    return null
+
+  const [action, requestId] = parts
+  if (action !== 'approve_class_req' && action !== 'reject_class_req')
+    return null
+
+  if (!requestId || !UUID_RE.test(requestId))
+    return null
+
+  return { action, requestId }
+}
+
+export function buildClassRequestKeyboard(requestId: string) {
+  return {
+    inline_keyboard: [
+      [
+        { text: '✅ Approve & Enroll', callback_data: `approve_class_req:${requestId}` },
+        { text: '❌ Reject', callback_data: `reject_class_req:${requestId}` },
       ],
     ],
   }

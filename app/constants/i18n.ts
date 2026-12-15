@@ -78,6 +78,8 @@ const en = {
   'dashboard.viewReceipt': 'Receipt',
   'dashboard.pendingApprovals': 'Pending Approvals',
   'dashboard.reviewApprovals': 'Review Telegram requests',
+  'dashboard.actionNeeded': 'Needs Your Attention',
+  'dashboard.unassignedStudents': 'unassigned student(s)',
   'dashboard.allPaidTitle': 'All students paid for {month}',
   'dashboard.allPaidDesc': 'Zero unpaid, partial, or overdue balances remaining.',
   'dashboard.managePayments': 'Manage Payments',
@@ -111,6 +113,7 @@ const en = {
   'students.effectiveFee': 'Effective Monthly Fee',
   'students.notes': 'Notes',
   'students.paymentHistory': 'Payment History',
+  'students.recordPayment': 'Record Payment',
 
   // Classes
   'classes.title': 'Classes',
@@ -120,6 +123,7 @@ const en = {
   'classes.enrolledCount': '{count} student(s)',
   'classes.priceChangeHint': 'Changing monthly price only applies to future invoices; existing payment records remain unchanged.',
   'classes.groupName': 'Group Name (optional)',
+  'classes.payments': 'Payments',
 
   // Documents
   'documents.academicYear': 'Academic Year',
@@ -202,6 +206,20 @@ const en = {
   'portal.payKhqr': 'Pay via KHQR',
   'portal.pastReceipts': 'Payment Receipts',
   'portal.noReceipts': 'No payment receipts issued yet.',
+  'portal.applyClassTitle': 'Apply to Join a Class',
+  'portal.applyClassDesc': 'Request to study in an active class. Your teacher will review and approve your enrollment.',
+  'portal.applyToStudy': 'Apply to Study',
+  'portal.pendingApproval': 'Pending Teacher Approval',
+  'portal.enrolled': 'Enrolled',
+  'portal.myProfile': 'My Profile',
+  'portal.editProfile': 'Edit Profile',
+  'portal.profileTitle': 'Update My Student Profile',
+  'portal.welcomeTitle': 'Getting Started',
+  'portal.welcomeDesc': 'Complete your profile and apply to join your class below.',
+
+  // Approvals
+  'approvals.classRequests': 'Class Enrollment Applications',
+  'approvals.approveEnroll': 'Approve & Enroll',
 } as const
 
 export type I18nKey = keyof typeof en
@@ -284,6 +302,8 @@ const km: Record<I18nKey, string> = {
   'dashboard.viewReceipt': 'បង្កាន់ដៃ',
   'dashboard.pendingApprovals': 'សំណើរង់ចាំអនុម័ត',
   'dashboard.reviewApprovals': 'ពិនិត្យសំណើ Telegram',
+  'dashboard.actionNeeded': 'ការងារត្រូវពិនិត្យ',
+  'dashboard.unassignedStudents': 'សិស្សមិនទាន់មានថ្នាក់',
   'dashboard.allPaidTitle': 'សិស្សទាំងអស់បានបង់រួចរាល់សម្រាប់ខែ {month}',
   'dashboard.allPaidDesc': 'គ្មានសមតុល្យជំពាក់ ឬហួសកំណត់នៅសល់ទេ។',
   'dashboard.managePayments': 'គ្រប់គ្រងការបង់ប្រាក់',
@@ -317,6 +337,7 @@ const km: Record<I18nKey, string> = {
   'students.effectiveFee': 'ថ្លៃសិក្សាត្រូវបង់ប្រចាំខែ',
   'students.notes': 'កំណត់ចំណាំ',
   'students.paymentHistory': 'ប្រវត្តិការបង់ប្រាក់',
+  'students.recordPayment': 'កត់ត្រាការបង់ប្រាក់',
 
   // Classes
   'classes.title': 'ថ្នាក់រៀន',
@@ -326,6 +347,7 @@ const km: Record<I18nKey, string> = {
   'classes.enrolledCount': 'សិស្ស {count} នាក់',
   'classes.priceChangeHint': 'ការផ្លាស់ប្តូរតម្លៃថ្នាក់នឹងអនុវត្តសម្រាប់វិក្កយបត្រថ្មីៗទៅមុខប៉ុណ្ណោះ មិនប៉ះពាល់ការបង់ប្រាក់ចាស់ៗទេ។',
   'classes.groupName': 'ឈ្មោះក្រុម (បន្ថែម)',
+  'classes.payments': 'ការបង់ប្រាក់',
 
   // Documents
   'documents.academicYear': 'ឆ្នាំសិក្សា',
@@ -408,6 +430,20 @@ const km: Record<I18nKey, string> = {
   'portal.payKhqr': 'បង់តាម KHQR',
   'portal.pastReceipts': 'បង្កាន់ដៃបង់ប្រាក់',
   'portal.noReceipts': 'មិនទាន់មានបង្កាន់ដៃបង់ប្រាក់នៅឡើយទេ។',
+  'portal.applyClassTitle': 'ដាក់ពាក្យចូលរៀនថ្នាក់',
+  'portal.applyClassDesc': 'ស្នើសុំចូលរៀនក្នុងថ្នាក់សកម្ម។ គ្រូបង្រៀននឹងពិនិត្យ និងអនុម័តការចុះឈ្មោះរបស់អ្នក។',
+  'portal.applyToStudy': 'ដាក់ពាក្យសុំរៀន',
+  'portal.pendingApproval': 'កំពុងរង់ចាំគ្រូអនុម័ត',
+  'portal.enrolled': 'បានចុះឈ្មោះ',
+  'portal.myProfile': 'ប្រវត្តិរូបរបស់ខ្ញុំ',
+  'portal.editProfile': 'កែសម្រួលប្រវត្តិរូប',
+  'portal.profileTitle': 'កែប្រែព័ត៌មានសិស្សរបស់ខ្ញុំ',
+  'portal.welcomeTitle': 'ការចាប់ផ្តើមប្រើប្រាស់',
+  'portal.welcomeDesc': 'សូមបំពេញឈ្មោះ និងលេខទូរស័ព្ទ រួចដាក់ពាក្យចូលរៀនថ្នាក់ខាងក្រោម។',
+
+  // Approvals
+  'approvals.classRequests': 'សំណើសុំចូលរៀនថ្នាក់',
+  'approvals.approveEnroll': 'អនុម័ត និងបញ្ចូលថ្នាក់',
 }
 
 export const I18N_MESSAGES: Record<AppLocale, Record<I18nKey, string>> = {

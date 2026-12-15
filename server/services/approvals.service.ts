@@ -110,6 +110,224 @@ export async function listApprovals(
   }
 }
 
+async function insertStudentWithFallback(
+  supabase: SupabaseClient,
+  payload: {
+    full_name: string
+    contact: string | null
+    app_user_id: string
+    class_id: string | null
+  },
+): Promise<Record<string, unknown>> {
+  const studentCode = await generateStudentCode(supabase)
+  const insertPayload: Record<string, unknown> = {
+    full_name: payload.full_name,
+    contact: payload.contact || null,
+    active: true,
+    app_user_id: payload.app_user_id,
+    class_id: payload.class_id ?? null,
+  }
+  if (studentCode)
+    insertPayload.student_code = studentCode
+
+  const { data: insertedStudent, error: insertError } = await supabase
+    .from('students')
+    .insert(insertPayload)
+    .select('id, full_name, contact, active, app_user_id, class_id')
+    .single()
+
+  if (isMissingClassesSchemaError(insertError)) {
+    if (payload.class_id)
+      throw createError({ statusCode: 400, message: CLASS_MIGRATION_HINT })
+
+    const noClassPayload: Record<string, unknown> = {
+      full_name: payload.full_name,
+      contact: payload.contact || null,
+      active: true,
+      app_user_id: payload.app_user_id,
+    }
+    if (studentCode)
+      noClassPayload.student_code = studentCode
+
+    const noClassInsert = await supabase
+      .from('students')
+      .insert(noClassPayload)
+      .select('id, full_name, contact, active, app_user_id')
+      .single()
+
+    if (!noClassInsert.error) {
+      return {
+        ...noClassInsert.data,
+        class_id: null,
+      }
+    }
+
+    if (isMissingStudentCodeColumn(noClassInsert.error)) {
+      const fallbackInsert = await supabase
+        .from('students')
+        .insert({
+          full_name: payload.full_name,
+          contact: payload.contact || null,
+          active: true,
+          app_user_id: payload.app_user_id,
+        })
+        .select('id, full_name, contact, active, app_user_id')
+        .single()
+
+      if (fallbackInsert.error)
+        throw createError({ statusCode: 500, message: fallbackInsert.error.message })
+
+      return {
+        ...fallbackInsert.data,
+        class_id: null,
+      }
+    }
+
+    throw createError({ statusCode: 500, message: noClassInsert.error.message })
+  }
+
+  if (insertError && isMissingStudentCodeColumn(insertError)) {
+    const retryNoCode = await supabase
+      .from('students')
+      .insert({
+        full_name: payload.full_name,
+        contact: payload.contact || null,
+        active: true,
+        app_user_id: payload.app_user_id,
+        class_id: payload.class_id ?? null,
+      })
+      .select('id, full_name, contact, active, app_user_id, class_id')
+      .single()
+
+    if (retryNoCode.error)
+      throw createError({ statusCode: 500, message: retryNoCode.error.message })
+
+    return retryNoCode.data
+  }
+
+  if (insertError)
+    throw createError({ statusCode: 500, message: insertError.message })
+
+  return insertedStudent
+}
+
+export async function ensureStudentRecordForUser(
+  supabase: SupabaseClient,
+  appUserId: string,
+): Promise<Record<string, unknown>> {
+  let { data: existing, error: existingError } = await supabase
+    .from('students')
+    .select('id, full_name, contact, active, app_user_id, class_id, student_code')
+    .eq('app_user_id', appUserId)
+    .limit(1)
+    .maybeSingle()
+
+  if (existingError && (isMissingClassesSchemaError(existingError) || isMissingStudentCodeColumn(existingError))) {
+    const fallbackRes = await supabase
+      .from('students')
+      .select('id, full_name, contact, active, app_user_id')
+      .eq('app_user_id', appUserId)
+      .limit(1)
+      .maybeSingle()
+    existing = fallbackRes.data
+      ? { ...fallbackRes.data, class_id: null, student_code: null }
+      : null
+    existingError = fallbackRes.error
+  }
+
+  if (existingError)
+    throw createError({ statusCode: 500, message: existingError.message })
+
+  if (existing) {
+    if (existing.active === false) {
+      const { error: reactivateError } = await supabase
+        .from('students')
+        .update({ active: true })
+        .eq('id', existing.id)
+      if (reactivateError)
+        throw createError({ statusCode: 500, message: reactivateError.message })
+      return { ...existing, active: true }
+    }
+    return existing
+  }
+
+  const { data: appUser, error: userError } = await supabase
+    .from('app_users')
+    .select('id, name, username, telegram_id')
+    .eq('id', appUserId)
+    .maybeSingle()
+
+  if (userError)
+    throw createError({ statusCode: 500, message: userError.message })
+  if (!appUser)
+    throw createError({ statusCode: 404, message: 'User not found' })
+
+  const username = typeof appUser.username === 'string' && appUser.username.trim()
+    ? appUser.username.trim()
+    : null
+  const displayName = typeof appUser.name === 'string' && appUser.name.trim()
+    ? appUser.name.trim()
+    : (username ? `@${username}` : `Student ${appUser.telegram_id}`)
+  const contact = username ? `@${username}` : null
+
+  return await insertStudentWithFallback(supabase, {
+    full_name: displayName,
+    contact,
+    app_user_id: appUserId,
+    class_id: null,
+  })
+}
+
+async function assertNotLastApprovedAdmin(supabase: SupabaseClient, targetUserId: string) {
+  const { data: target, error: targetErr } = await supabase
+    .from('app_users')
+    .select('id, role, status')
+    .eq('id', targetUserId)
+    .maybeSingle()
+
+  if (targetErr)
+    throw createError({ statusCode: 500, message: targetErr.message })
+  if (!target)
+    return
+
+  if (target.role === 'admin' && target.status === 'approved') {
+    const { count, data: adminRows, error: countErr } = await supabase
+      .from('app_users')
+      .select('id', { count: 'exact', head: true })
+      .eq('role', 'admin')
+      .eq('status', 'approved')
+
+    if (countErr)
+      throw createError({ statusCode: 500, message: countErr.message })
+
+    const remainingAdmins = count ?? (Array.isArray(adminRows) ? adminRows.length : 0)
+    if (remainingAdmins <= 1) {
+      throw createError({ statusCode: 400, message: 'Cannot remove or demote the last remaining admin.' })
+    }
+  }
+}
+
+async function cancelPendingClassRequestsForUser(supabase: SupabaseClient, targetUserId: string) {
+  try {
+    const { error } = await supabase
+      .from('class_enrollment_requests')
+      .update({
+        status: 'cancelled',
+        updated_at: new Date().toISOString(),
+      })
+      .eq('app_user_id', targetUserId)
+      .eq('status', 'pending')
+
+    if (error && !/class_enrollment_requests|does not exist|schema cache/i.test(error.message || '')) {
+      throw createError({ statusCode: 500, message: error.message })
+    }
+  }
+  catch (err: any) {
+    if (err?.statusCode)
+      throw err
+  }
+}
+
 export async function updateApproval(
   supabase: SupabaseClient,
   currentUserId: string,
@@ -121,6 +339,10 @@ export async function updateApproval(
     && (input.role === 'student' || (input.status !== undefined && input.status !== 'approved'))
   ) {
     throw createError({ statusCode: 400, message: 'You cannot demote or reject your own admin account.' })
+  }
+
+  if (input.role === 'student' || (input.status !== undefined && input.status !== 'approved')) {
+    await assertNotLastApprovedAdmin(supabase, targetUserId)
   }
 
   const updateFields: Record<string, unknown> = {}
@@ -139,6 +361,7 @@ export async function updateApproval(
   }
 
   const needsUnlink = input.createStudent !== undefined || input.studentId !== undefined
+  let updatedUser: { id: string, role?: string | null, status?: string | null } | null = null
 
   if (Object.keys(updateFields).length > 0 && needsUnlink) {
     const [userUpdateRes, unlinkRes] = await Promise.all([
@@ -146,7 +369,7 @@ export async function updateApproval(
         .from('app_users')
         .update(updateFields)
         .eq('id', targetUserId)
-        .select('id')
+        .select('id, role, status')
         .maybeSingle(),
       supabase
         .from('students')
@@ -160,6 +383,7 @@ export async function updateApproval(
       throw createError({ statusCode: 404, message: 'User not found' })
     if (unlinkRes.error)
       throw createError({ statusCode: 500, message: unlinkRes.error.message })
+    updatedUser = userUpdateRes.data
   }
   else {
     if (Object.keys(updateFields).length > 0) {
@@ -167,13 +391,14 @@ export async function updateApproval(
         .from('app_users')
         .update(updateFields)
         .eq('id', targetUserId)
-        .select('id')
+        .select('id, role, status')
         .maybeSingle()
 
       if (error)
         throw createError({ statusCode: 500, message: error.message })
       if (!data)
         throw createError({ statusCode: 404, message: 'User not found' })
+      updatedUser = data
     }
 
     if (needsUnlink) {
@@ -190,96 +415,12 @@ export async function updateApproval(
   let createdStudent: Record<string, unknown> | null = null
 
   if (input.createStudent !== undefined) {
-    const studentCode = await generateStudentCode(supabase)
-    const insertPayload: Record<string, unknown> = {
+    createdStudent = await insertStudentWithFallback(supabase, {
       full_name: input.createStudent.full_name,
       contact: input.createStudent.contact || null,
-      active: true,
       app_user_id: targetUserId,
       class_id: input.createStudent.class_id ?? null,
-    }
-    if (studentCode) {
-      insertPayload.student_code = studentCode
-    }
-
-    const { data: insertedStudent, error: insertError } = await supabase
-      .from('students')
-      .insert(insertPayload)
-      .select('id, full_name, contact, active, app_user_id, class_id')
-      .single()
-
-    if (isMissingClassesSchemaError(insertError)) {
-      if (input.createStudent.class_id)
-        throw createError({ statusCode: 400, message: CLASS_MIGRATION_HINT })
-
-      const noClassPayload: Record<string, unknown> = {
-        full_name: input.createStudent.full_name,
-        contact: input.createStudent.contact || null,
-        active: true,
-        app_user_id: targetUserId,
-      }
-      if (studentCode)
-        noClassPayload.student_code = studentCode
-
-      const noClassInsert = await supabase
-        .from('students')
-        .insert(noClassPayload)
-        .select('id, full_name, contact, active, app_user_id')
-        .single()
-
-      if (!noClassInsert.error) {
-        createdStudent = {
-          ...noClassInsert.data,
-          class_id: null,
-        }
-      }
-      else if (isMissingStudentCodeColumn(noClassInsert.error)) {
-        const fallbackInsert = await supabase
-          .from('students')
-          .insert({
-            full_name: input.createStudent.full_name,
-            contact: input.createStudent.contact || null,
-            active: true,
-            app_user_id: targetUserId,
-          })
-          .select('id, full_name, contact, active, app_user_id')
-          .single()
-
-        if (fallbackInsert.error)
-          throw createError({ statusCode: 500, message: fallbackInsert.error.message })
-
-        createdStudent = {
-          ...fallbackInsert.data,
-          class_id: null,
-        }
-      }
-      else {
-        throw createError({ statusCode: 500, message: noClassInsert.error.message })
-      }
-    }
-    else if (insertError && isMissingStudentCodeColumn(insertError)) {
-      const retryNoCode = await supabase
-        .from('students')
-        .insert({
-          full_name: input.createStudent.full_name,
-          contact: input.createStudent.contact || null,
-          active: true,
-          app_user_id: targetUserId,
-          class_id: input.createStudent.class_id ?? null,
-        })
-        .select('id, full_name, contact, active, app_user_id, class_id')
-        .single()
-
-      if (retryNoCode.error)
-        throw createError({ statusCode: 500, message: retryNoCode.error.message })
-      createdStudent = retryNoCode.data
-    }
-    else {
-      if (insertError)
-        throw createError({ statusCode: 500, message: insertError.message })
-
-      createdStudent = insertedStudent
-    }
+    })
   }
   else if (input.studentId !== undefined && input.studentId !== null) {
     const { data: linked, error: linkError } = await supabase
@@ -294,6 +435,28 @@ export async function updateApproval(
     if (!linked)
       throw createError({ statusCode: 404, message: 'Student record not found' })
   }
+  else if (
+    input.studentId === undefined
+    && updatedUser?.role === 'student'
+    && updatedUser?.status === 'approved'
+  ) {
+    createdStudent = await ensureStudentRecordForUser(supabase, targetUserId)
+  }
+
+  if (input.status === 'rejected') {
+    const { error: deactivateErr } = await supabase
+      .from('students')
+      .update({ active: false })
+      .eq('app_user_id', targetUserId)
+
+    if (deactivateErr)
+      throw createError({ statusCode: 500, message: deactivateErr.message })
+
+    await cancelPendingClassRequestsForUser(supabase, targetUserId)
+  }
+  else if (updatedUser?.role === 'admin') {
+    await cancelPendingClassRequestsForUser(supabase, targetUserId)
+  }
 
   return createdStudent ? { ok: true, student: createdStudent } : { ok: true }
 }
@@ -307,6 +470,8 @@ export async function deleteAppUser(
   if (targetUserId === currentUserId) {
     throw createError({ statusCode: 400, message: 'You cannot delete your own account.' })
   }
+
+  await assertNotLastApprovedAdmin(supabase, targetUserId)
 
   if (opts.deleteLinkedStudent) {
     const { data: linkedStudents, error: lookupError } = await supabase

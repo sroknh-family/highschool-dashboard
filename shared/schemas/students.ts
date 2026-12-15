@@ -38,5 +38,14 @@ export const updateStudentSchema = z.object({
   class_id: z.string().uuid('Invalid class ID').nullable().optional(),
 })
 
+export const updateStudentSelfProfileSchema = z.object({
+  full_name: z.string().trim().min(1, 'Full name is required').max(120),
+  contact: z.string().trim().max(120).nullable().optional(),
+  parent_phone: z.string().trim().max(60).nullable().optional(),
+  gender: studentGenderSchema.nullable().optional(),
+  address: z.string().trim().max(240).nullable().optional(),
+})
+
 export type CreateStudentInput = z.infer<typeof createStudentSchema>
 export type UpdateStudentInput = z.infer<typeof updateStudentSchema>
+export type UpdateStudentSelfProfileInput = z.infer<typeof updateStudentSelfProfileSchema>

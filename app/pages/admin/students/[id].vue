@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import type { ClassDTO, ReceiptDTO, StudentDetailDTO } from '#shared/types/domain'
+import type { ClassDTO, PaymentItemDTO, ReceiptDTO, StudentDetailDTO } from '#shared/types/domain'
 import type { StudentFormSubmitPayload } from '~/components/students/StudentFormDialog.vue'
+import { resolvePaymentState } from '#shared/schemas/payments'
+import { calculateEffectiveTuition, isPaymentOverdue } from '#shared/utils/tuition'
 import { toast } from 'vue-sonner'
 
 definePageMeta({
@@ -36,6 +38,79 @@ const deleting = ref(false)
 
 const viewingReceiptId = ref<string | null>(null)
 const preloadedReceipt = ref<ReceiptDTO | null>(null)
+const currentMonth = new Date().toISOString().slice(0, 7)
+const recordingPayment = ref<PaymentItemDTO | null>(null)
+
+function openRecordPayment() {
+  if (!data.value)
+    return
+  const stu = data.value.student
+  const existing = data.value.payments.find(p => p.period.slice(0, 7) === currentMonth)
+  const tuition = calculateEffectiveTuition({
+    classPrice: stu.classInfo?.price ?? 0,
+    customFeeOverride: stu.custom_fee_override,
+    discountAmount: stu.discount_amount,
+    isFreeTuition: stu.is_free_tuition,
+  })
+  const amount = existing ? existing.amount : tuition.netAmount
+  const paidAmount = existing ? existing.paid_amount : 0
+  const todayIso = new Date().toISOString().slice(0, 10)
+  const resolved = resolvePaymentState(
+    amount,
+    existing ? paidAmount : undefined,
+    existing ? existing.status : (tuition.waived ? 'waived' : 'unpaid'),
+    existing?.due_date ? { dueDate: existing.due_date, today: todayIso } : undefined,
+  )
+
+  recordingPayment.value = {
+    paymentId: existing?.id ?? null,
+    studentId: stu.id,
+    studentCode: stu.student_code,
+    fullName: stu.full_name,
+    contact: stu.contact,
+    classId: stu.class_id,
+    classInfo: stu.classInfo,
+    hasLinkedUser: Boolean(stu.linkedUser),
+    baseAmount: existing ? existing.base_amount : tuition.baseAmount,
+    discountAmount: existing ? existing.discount_amount : tuition.discountAmount,
+    adjustmentAmount: existing ? existing.adjustment_amount : 0,
+    amount: resolved.amount,
+    paidAmount: resolved.paidAmount,
+    remaining: resolved.remaining,
+    currency: existing?.currency || stu.classInfo?.currency || 'USD',
+    status: resolved.status,
+    dueDate: existing?.due_date ?? null,
+    isOverdue: isPaymentOverdue(resolved.status, existing?.due_date ?? null, todayIso),
+    isFreeTuition: stu.is_free_tuition || resolved.status === 'waived',
+    paymentMethod: existing?.payment_method || 'cash',
+    referenceNo: existing?.reference_no ?? null,
+    paidAt: existing?.paid_at ?? null,
+    note: existing?.note ?? '',
+    latestReceiptId: existing?.receiptId ?? null,
+    latestReceiptNumber: existing?.receiptNumber ?? null,
+  }
+}
+
+async function handlePaymentRecorded(receipt?: ReceiptDTO | null) {
+  recordingPayment.value = null
+  invalidateFetchCache(`student-${studentId.value}`)
+  invalidateFetchCache('admin-students')
+  invalidateFetchCache('payments-')
+  invalidateFetchCache('admin-summary')
+  notifyLiveChange(['payments', 'students'])
+  await refresh()
+  if (receipt) {
+    toast.success(`Receipt ${receipt.receipt_number} issued`, {
+      action: {
+        label: t('dashboard.viewReceipt'),
+        onClick: () => {
+          preloadedReceipt.value = receipt
+          viewingReceiptId.value = receipt.id
+        },
+      },
+    })
+  }
+}
 
 function openEdit() {
   if (!data.value)
@@ -198,6 +273,10 @@ function paymentStatusVariant(status: string): 'default' | 'secondary' | 'destru
           </template>
         </template>
         <template #actions>
+          <Button size="sm" class="pressable" @click="openRecordPayment">
+            <Icon name="i-lucide-credit-card" class="mr-1.5 size-3.5" />
+            {{ t('students.recordPayment') }}
+          </Button>
           <Button variant="outline" size="sm" class="pressable" @click="openEdit">
             {{ t('common.edit') }}
           </Button>
@@ -296,11 +375,17 @@ function paymentStatusVariant(status: string): 'default' | 'secondary' | 'destru
               <CardTitle>{{ t('students.paymentHistory') }}</CardTitle>
               <CardDescription>Monthly tuition records with instant receipt printing</CardDescription>
             </div>
-            <Button variant="outline" size="sm" class="pressable w-fit" as-child>
-              <NuxtLink to="/admin/payments">
-                {{ t('dashboard.managePayments') }}
-              </NuxtLink>
-            </Button>
+            <div class="flex flex-wrap gap-2">
+              <Button size="sm" class="pressable w-fit" @click="openRecordPayment">
+                <Icon name="i-lucide-credit-card" class="mr-1.5 size-3.5" />
+                {{ t('students.recordPayment') }}
+              </Button>
+              <Button variant="outline" size="sm" class="pressable w-fit" as-child>
+                <NuxtLink to="/admin/payments">
+                  {{ t('dashboard.managePayments') }}
+                </NuxtLink>
+              </Button>
+            </div>
           </CardHeader>
           <CardContent>
             <Table>
@@ -381,6 +466,13 @@ function paymentStatusVariant(status: string): 'default' | 'secondary' | 'destru
       :classes="classes ?? []"
       :saving="saving"
       @submit="saveEdit"
+    />
+
+    <PaymentsPaymentDialog
+      :item="recordingPayment"
+      :month="currentMonth"
+      @close="recordingPayment = null"
+      @saved="handlePaymentRecorded"
     />
 
     <PaymentsReceiptModal

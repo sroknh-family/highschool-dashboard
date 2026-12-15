@@ -18,6 +18,20 @@ export default defineEventHandler(async (event) => {
     recordedById: user.userId,
     issuedByName,
   })
-  publishRealtimeTopics(event, ['payments'])
+
+  let targetUserId: string | null = null
+  try {
+    const { data: studentRow } = await supabase
+      .from('students')
+      .select('app_user_id')
+      .eq('id', body.studentId)
+      .maybeSingle()
+    targetUserId = studentRow?.app_user_id ?? null
+  }
+  catch {
+    targetUserId = null
+  }
+
+  publishRealtimeTopics(event, targetUserId ? ['payments', 'classes'] : ['payments'], targetUserId ? { targetUserId } : {})
   return res
 })

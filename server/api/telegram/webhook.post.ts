@@ -1,3 +1,7 @@
+import { formatClassDisplayName } from '#shared/constants/content'
+import { updateApproval } from '../../services/approvals.service'
+import { reviewClassEnrollmentRequest } from '../../services/classRequests.service'
+
 /**
  * POST /api/telegram/webhook
  *
@@ -113,6 +117,50 @@ export default defineEventHandler(async (event) => {
     return { ok: true }
   }
 
+  const classParsed = parseClassRequestCallbackData(cq.data)
+  if (classParsed) {
+    try {
+      const reviewed = await reviewClassEnrollmentRequest(supabase, adminUser.id, classParsed.requestId, {
+        status: classParsed.action === 'approve_class_req' ? 'approved' : 'rejected',
+      })
+
+      publishRealtimeTopics(event, ['approvals', 'students', 'classes', 'documents', 'announcements'], {
+        targetUserId: reviewed.app_user_id,
+      })
+
+      const classLabel = reviewed.classInfo ? formatClassDisplayName(reviewed.classInfo) : 'your requested class'
+      const studentMsg = classParsed.action === 'approve_class_req'
+        ? `✅ You have been enrolled in ${classLabel}. Open Class Manager to view your class materials & tuition.`
+        : `❌ Your application to join ${classLabel} was not approved. You can apply to another class in the portal.`
+      void notifyStudentDecision(botToken, supabase, reviewed.app_user_id, studentMsg)
+
+      const label = classParsed.action === 'approve_class_req' ? 'Approved & Enrolled' : 'Application Rejected'
+      await telegramBotCall(botToken, 'answerCallbackQuery', {
+        callback_query_id: cq.id,
+        text: label,
+      })
+
+      if (cq.message?.chat?.id && cq.message?.message_id) {
+        const stuName = reviewed.studentName || reviewed.telegramName || 'Student'
+        const byName = adminUser.name || adminUser.username || 'Admin'
+        await telegramBotCall(botToken, 'editMessageText', {
+          chat_id: cq.message.chat.id,
+          message_id: cq.message.message_id,
+          text: `${label}: ${stuName} -> ${classLabel}\nProcessed by ${byName}`,
+          reply_markup: { inline_keyboard: [] },
+        })
+      }
+    }
+    catch (err: any) {
+      await telegramBotCall(botToken, 'answerCallbackQuery', {
+        callback_query_id: cq.id,
+        text: err?.message || 'Unable to process class application.',
+        show_alert: true,
+      })
+    }
+    return { ok: true }
+  }
+
   const parsed = parseApprovalCallbackData(cq.data)
   if (!parsed) {
     await telegramBotCall(botToken, 'answerCallbackQuery', {
@@ -123,38 +171,34 @@ export default defineEventHandler(async (event) => {
   }
 
   const nextStatus = parsed.action === 'reject' ? 'rejected' : 'approved'
-  const updateFields: Record<string, unknown> = { status: nextStatus }
-  if (parsed.action === 'approve_student')
-    updateFields.role = 'student'
-  else if (parsed.action === 'approve_admin')
-    updateFields.role = 'admin'
+  const nextRole = parsed.action === 'approve_student'
+    ? 'student'
+    : parsed.action === 'approve_admin'
+      ? 'admin'
+      : undefined
 
-  if (nextStatus === 'approved') {
-    updateFields.approved_by = adminUser.id
-    updateFields.approved_at = new Date().toISOString()
+  try {
+    await updateApproval(supabase, adminUser.id, parsed.userId, {
+      status: nextStatus,
+      ...(nextRole ? { role: nextRole } : {}),
+    })
   }
-  else {
-    updateFields.approved_by = null
-    updateFields.approved_at = null
-  }
-
-  const { data: targetUser, error } = await supabase
-    .from('app_users')
-    .update(updateFields)
-    .eq('id', parsed.userId)
-    .select('id, name, username, telegram_id, role, status')
-    .maybeSingle()
-
-  if (error || !targetUser) {
+  catch (err: any) {
     await telegramBotCall(botToken, 'answerCallbackQuery', {
       callback_query_id: cq.id,
-      text: 'User not found or update failed.',
+      text: err?.message || 'User not found or update failed.',
       show_alert: true,
     })
     return { ok: true }
   }
 
-  publishRealtimeTopics(event, ['approvals', 'students', 'payments'], { targetUserId: targetUser.id })
+  const { data: targetUser } = await supabase
+    .from('app_users')
+    .select('id, name, username, telegram_id, role, status')
+    .eq('id', parsed.userId)
+    .maybeSingle()
+
+  publishRealtimeTopics(event, ['approvals', 'students', 'payments', 'classes'], { targetUserId: parsed.userId })
 
   const decisionLabel
     = parsed.action === 'approve_student'
@@ -163,12 +207,22 @@ export default defineEventHandler(async (event) => {
         ? 'Approved as Admin'
         : 'Rejected'
 
+  if (nextStatus === 'approved') {
+    const dmText = nextRole === 'admin'
+      ? '👑 Your Class Manager account has been approved as Admin.'
+      : '✅ Your Class Manager account is approved! Open the portal to apply for your class.'
+    void notifyStudentDecision(botToken, supabase, parsed.userId, dmText)
+  }
+  else {
+    void notifyStudentDecision(botToken, supabase, parsed.userId, '❌ Your Class Manager access request was rejected by the teacher.')
+  }
+
   await telegramBotCall(botToken, 'answerCallbackQuery', {
     callback_query_id: cq.id,
     text: decisionLabel,
   })
 
-  if (cq.message?.chat?.id && cq.message?.message_id) {
+  if (cq.message?.chat?.id && cq.message?.message_id && targetUser) {
     const targetName = targetUser.name || targetUser.username || `ID ${targetUser.telegram_id}`
     const byName = adminUser.name || adminUser.username || 'Admin'
     await telegramBotCall(botToken, 'editMessageText', {

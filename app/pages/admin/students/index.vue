@@ -7,17 +7,40 @@ definePageMeta({
   middleware: 'auth',
 })
 
+const route = useRoute()
+const router = useRouter()
 const { t } = useLocale()
 const { formatMoney, formatClassLabel } = useFormatters()
 
 const search = ref('')
-const classFilter = ref<string>('all')
-const statusFilter = ref<'all' | 'active' | 'inactive'>('all')
+const classFilter = ref<string>(typeof route.query.classId === 'string' && route.query.classId ? route.query.classId : 'all')
+const rawStatus = typeof route.query.status === 'string' ? route.query.status : 'all'
+const statusFilter = ref<'all' | 'active' | 'inactive'>(
+  rawStatus === 'active' || rawStatus === 'inactive' ? rawStatus : 'all',
+)
 const statusOptions = computed(() => [
   { value: 'all', label: t('common.all') },
   { value: 'active', label: t('common.active') },
   { value: 'inactive', label: t('common.inactive') },
 ])
+
+watch(() => [route.query.classId, route.query.status], ([cid, st]) => {
+  classFilter.value = typeof cid === 'string' && cid ? cid : 'all'
+  statusFilter.value = st === 'active' || st === 'inactive' ? st : 'all'
+})
+
+watch([classFilter, statusFilter], ([cid, st]) => {
+  const nextQuery: Record<string, any> = { ...route.query }
+  if (cid && cid !== 'all')
+    nextQuery.classId = cid
+  else
+    delete nextQuery.classId
+  if (st && st !== 'all')
+    nextQuery.status = st
+  else
+    delete nextQuery.status
+  router.replace({ query: nextQuery })
+})
 
 const showAddDialog = ref(false)
 const editingStudent = ref<StudentDTO | null>(null)
@@ -38,6 +61,11 @@ useLiveTopics(['students', 'approvals', 'classes'], () => {
   void refresh()
   void refreshClasses()
 })
+
+const totalRosterCount = computed(() => (students.value ?? []).length)
+const activeRosterCount = computed(() => (students.value ?? []).filter(s => s.active).length)
+const enrolledRosterCount = computed(() => (students.value ?? []).filter(s => s.active && Boolean(s.class_id)).length)
+const unassignedRosterCount = computed(() => (students.value ?? []).filter(s => s.active && !s.class_id).length)
 
 const filteredStudents = computed(() => {
   const list = students.value ?? []
@@ -218,6 +246,60 @@ async function confirmDeleteStudent() {
         </Button>
       </template>
     </MotionPageHeader>
+
+    <MotionReveal :delay="40" class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <button
+        type="button"
+        class="rounded-xl border p-3 text-left transition-colors hover:border-primary/40"
+        :class="statusFilter === 'all' && classFilter === 'all' ? 'border-primary bg-primary/5' : 'bg-card'"
+        @click="statusFilter = 'all'; classFilter = 'all'"
+      >
+        <p class="text-xs text-muted-foreground">
+          Total Students
+        </p>
+        <p class="mt-0.5 text-xl font-bold tabular-nums">
+          {{ totalRosterCount }}
+        </p>
+      </button>
+      <button
+        type="button"
+        class="rounded-xl border p-3 text-left transition-colors hover:border-primary/40"
+        :class="statusFilter === 'active' && classFilter === 'all' ? 'border-primary bg-primary/5' : 'bg-card'"
+        @click="statusFilter = 'active'; classFilter = 'all'"
+      >
+        <p class="text-xs text-muted-foreground">
+          {{ t('common.active') }}
+        </p>
+        <p class="mt-0.5 text-xl font-bold text-emerald-600 tabular-nums">
+          {{ activeRosterCount }}
+        </p>
+      </button>
+      <button
+        type="button"
+        class="rounded-xl border p-3 text-left transition-colors hover:border-primary/40"
+        @click="statusFilter = 'active'; classFilter = 'all'"
+      >
+        <p class="text-xs text-muted-foreground">
+          {{ t('portal.enrolled') }}
+        </p>
+        <p class="mt-0.5 text-xl font-bold text-primary tabular-nums">
+          {{ enrolledRosterCount }}
+        </p>
+      </button>
+      <button
+        type="button"
+        class="rounded-xl border p-3 text-left transition-colors hover:border-primary/40"
+        :class="classFilter === 'none' ? 'border-amber-500 bg-amber-500/5' : 'bg-card'"
+        @click="statusFilter = 'active'; classFilter = 'none'"
+      >
+        <p class="text-xs text-muted-foreground">
+          {{ t('common.noClass') }}
+        </p>
+        <p class="mt-0.5 text-xl font-bold tabular-nums" :class="unassignedRosterCount > 0 ? 'text-amber-600' : 'text-muted-foreground'">
+          {{ unassignedRosterCount }}
+        </p>
+      </button>
+    </MotionReveal>
 
     <MotionReveal :delay="60" class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <div class="flex flex-col gap-2 sm:flex-row sm:items-center">

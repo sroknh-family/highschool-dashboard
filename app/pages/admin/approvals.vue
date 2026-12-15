@@ -1,32 +1,31 @@
 <script setup lang="ts">
-import type { ApprovalsResponseDTO, AppUserDTO, ClassDTO } from '#shared/types/domain'
+import type { ApprovalsResponseDTO, AppUserDTO, ClassEnrollmentRequestDTO } from '#shared/types/domain'
 import { toast } from 'vue-sonner'
 
 definePageMeta({
   middleware: 'auth',
 })
 
+const { t } = useLocale()
 const { formatDateTime, formatClassLabel } = useFormatters()
 const { data, pending, error, refresh } = useInstantFetch<ApprovalsResponseDTO>('/api/approvals', {
   key: 'admin-approvals',
 })
-const { data: classes, refresh: refreshClasses } = useInstantFetch<ClassDTO[]>('/api/classes', {
-  key: 'admin-classes',
+const { data: classRequests, pending: loadingClassRequests, refresh: refreshClassRequests } = useInstantFetch<ClassEnrollmentRequestDTO[]>('/api/class-requests', {
+  key: 'admin-class-requests',
 })
 
 useLiveTopics(['approvals', 'students', 'classes'], () => {
   void refresh()
-  void refreshClasses()
+  void refreshClassRequests()
 })
 const busyId = ref<string | null>(null)
+const busyRequestId = ref<string | null>(null)
 
 const mobileCodeDialogOpen = ref(false)
 const mobileCodeLoading = ref(false)
 const mobileCode = ref('')
 const mobileCodeExpiresAt = ref('')
-
-const fillApproveUser = ref<AppUserDTO | null>(null)
-const fillSaving = ref(false)
 
 const deletingUser = ref<AppUserDTO | null>(null)
 const deleteAlsoStudent = ref(true)
@@ -34,6 +33,9 @@ const deleting = ref(false)
 
 const pendingUsers = computed(() => (data.value?.users ?? []).filter(u => u.status === 'pending'))
 const otherUsers = computed(() => (data.value?.users ?? []).filter(u => u.status !== 'pending'))
+const pendingClassRequests = computed(() => (classRequests.value ?? []).filter(r => r.status === 'pending'))
+const reviewedClassRequests = computed(() => (classRequests.value ?? []).filter(r => r.status !== 'pending'))
+const orderedClassRequests = computed(() => [...pendingClassRequests.value, ...reviewedClassRequests.value])
 
 function linkedStudentForUser(userId: string) {
   return (data.value?.students ?? []).find(s => s.app_user_id === userId)
@@ -91,6 +93,7 @@ async function updateUser(
     invalidateFetchCache('admin-summary')
     invalidateFetchCache('admin-students')
     notifyLiveChange(['approvals', 'students'])
+    void refresh()
     toast.success(successMessage)
   }
   catch (err: any) {
@@ -193,48 +196,32 @@ async function copyMobileCode() {
   }
 }
 
-function openFillAndApprove(user: AppUserDTO) {
-  fillApproveUser.value = user
-}
-
 function approveAsStudent(user: AppUserDTO) {
-  if (linkedStudentForUser(user.id)) {
-    void updateUser(user.id, { status: 'approved', role: 'student' }, 'Approved as student')
-    return
-  }
-  openFillAndApprove(user)
+  void updateUser(user.id, { status: 'approved', role: 'student' }, 'Approved as student')
 }
 
-async function submitFillAndApprove(payload: { userId: string, fullName: string, contact: string | null, classId: string | null }) {
+async function reviewClassRequest(req: ClassEnrollmentRequestDTO, status: 'approved' | 'rejected') {
   markLocalMutation()
-  fillSaving.value = true
+  busyRequestId.value = req.id
   try {
-    await $fetch(`/api/approvals/${payload.userId}`, {
+    await $fetch(`/api/class-requests/${req.id}`, {
       method: 'PATCH',
-      body: {
-        status: 'approved',
-        role: 'student',
-        createStudent: {
-          full_name: payload.fullName,
-          contact: payload.contact,
-          class_id: payload.classId,
-        },
-      },
+      body: { status },
     })
-    toast.success(`Created student "${payload.fullName}" & approved account`)
-    fillApproveUser.value = null
+    invalidateFetchCache('admin-class-requests')
     invalidateFetchCache('admin-approvals')
-    invalidateFetchCache('admin-summary')
     invalidateFetchCache('admin-students')
-    invalidateFetchCache('payments-')
-    notifyLiveChange(['approvals', 'students', 'payments'])
-    await refresh()
+    invalidateFetchCache('admin-classes')
+    invalidateFetchCache('admin-summary')
+    notifyLiveChange(['approvals', 'students', 'classes'])
+    await Promise.all([refreshClassRequests(), refresh()])
+    toast.success(status === 'approved' ? 'Student enrolled in class' : 'Class application rejected')
   }
   catch (err: any) {
-    toast.error(err?.data?.message || 'Failed to create student and approve user')
+    toast.error(err?.data?.message || 'Failed to update class application')
   }
   finally {
-    fillSaving.value = false
+    busyRequestId.value = null
   }
 }
 </script>
@@ -295,44 +282,50 @@ async function submitFillAndApprove(payload: { userId: string, fullName: string,
                   </Badge>
                 </div>
 
-                <Select
-                  :model-value="linkedStudentIdFor(u.id)"
-                  @update:model-value="val => handleLinkChange(u.id, val)"
-                >
-                  <SelectTrigger class="w-full">
-                    <SelectValue placeholder="Link Student" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="__none__">
-                      Not linked
-                    </SelectItem>
-                    <SelectItem
-                      v-for="st in (data?.students ?? [])"
-                      :key="st.id"
-                      :value="st.id"
-                    >
-                      {{ st.classInfo ? `${st.full_name} (${formatClassLabel(st.classInfo)})` : st.full_name }}
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
+                <div v-if="u.role === 'admin'" class="text-xs text-muted-foreground">
+                  Admin account (no student link required)
+                </div>
+                <div v-else class="space-y-2">
+                  <Select
+                    :model-value="linkedStudentIdFor(u.id)"
+                    @update:model-value="val => handleLinkChange(u.id, val)"
+                  >
+                    <SelectTrigger class="w-full">
+                      <SelectValue placeholder="Link Student" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__none__">
+                        Not linked
+                      </SelectItem>
+                      <SelectItem
+                        v-for="st in (data?.students ?? [])"
+                        :key="st.id"
+                        :value="st.id"
+                      >
+                        {{ st.classInfo ? `${st.full_name} (${formatClassLabel(st.classInfo)})` : st.full_name }}
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <Button
+                    v-if="u.status === 'approved' && !linkedStudentForUser(u.id)"
+                    size="sm"
+                    variant="secondary"
+                    class="pressable w-full"
+                    :disabled="busyId === u.id"
+                    @click="approveAsStudent(u)"
+                  >
+                    Create Student Profile
+                  </Button>
+                </div>
 
                 <div class="flex flex-wrap gap-2">
                   <Button
                     size="sm"
                     class="pressable flex-1"
                     :disabled="busyId === u.id"
-                    @click="openFillAndApprove(u)"
-                  >
-                    Fill Info & Approve
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    class="pressable"
-                    :disabled="busyId === u.id"
                     @click="approveAsStudent(u)"
                   >
-                    Student
+                    Approve Student
                   </Button>
                   <Button
                     size="sm"
@@ -342,6 +335,15 @@ async function submitFillAndApprove(payload: { userId: string, fullName: string,
                     @click="updateUser(u.id, { status: 'approved', role: 'admin' }, 'Approved as admin')"
                   >
                     Admin
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    class="pressable text-destructive"
+                    :disabled="busyId === u.id"
+                    @click="updateUser(u.id, { status: 'rejected' }, 'User rejected')"
+                  >
+                    Reject
                   </Button>
                   <Button
                     size="sm"
@@ -396,26 +398,41 @@ async function submitFillAndApprove(payload: { userId: string, fullName: string,
                 {{ u.telegram_id }}
               </TableCell>
               <TableCell>
-                <Select
-                  :model-value="linkedStudentIdFor(u.id)"
-                  @update:model-value="val => handleLinkChange(u.id, val)"
-                >
-                  <SelectTrigger class="w-44">
-                    <SelectValue placeholder="Select student" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="__none__">
-                      Not linked
-                    </SelectItem>
-                    <SelectItem
-                      v-for="st in (data?.students ?? [])"
-                      :key="st.id"
-                      :value="st.id"
-                    >
-                      {{ st.classInfo ? `${st.full_name} (${formatClassLabel(st.classInfo)})` : st.full_name }}
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
+                <span v-if="u.role === 'admin'" class="text-xs text-muted-foreground">
+                  Admin account
+                </span>
+                <div v-else class="flex flex-wrap items-center gap-2">
+                  <Select
+                    :model-value="linkedStudentIdFor(u.id)"
+                    @update:model-value="val => handleLinkChange(u.id, val)"
+                  >
+                    <SelectTrigger class="w-44">
+                      <SelectValue placeholder="Select student" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__none__">
+                        Not linked
+                      </SelectItem>
+                      <SelectItem
+                        v-for="st in (data?.students ?? [])"
+                        :key="st.id"
+                        :value="st.id"
+                      >
+                        {{ st.classInfo ? `${st.full_name} (${formatClassLabel(st.classInfo)})` : st.full_name }}
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <Button
+                    v-if="u.status === 'approved' && !linkedStudentForUser(u.id)"
+                    size="sm"
+                    variant="secondary"
+                    class="pressable"
+                    :disabled="busyId === u.id"
+                    @click="approveAsStudent(u)"
+                  >
+                    Create Student
+                  </Button>
+                </div>
               </TableCell>
               <TableCell class="text-muted-foreground">
                 {{ formatDateTime(u.created_at) }}
@@ -424,15 +441,6 @@ async function submitFillAndApprove(payload: { userId: string, fullName: string,
                 <div class="flex flex-wrap justify-end gap-2">
                   <Button
                     size="sm"
-                    class="pressable"
-                    :disabled="busyId === u.id"
-                    @click="openFillAndApprove(u)"
-                  >
-                    Fill Info & Approve
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
                     class="pressable"
                     :disabled="busyId === u.id"
                     @click="approveAsStudent(u)"
@@ -482,6 +490,177 @@ async function submitFillAndApprove(payload: { userId: string, fullName: string,
       </Card>
     </MotionReveal>
 
+    <MotionReveal :delay="90">
+      <Card class="overflow-hidden">
+        <CardHeader>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <CardTitle>
+                {{ t('approvals.classRequests') }} (<MotionAnimatedNumber :value="pendingClassRequests.length" /> pending)
+              </CardTitle>
+              <CardDescription>
+                Approved students can apply to join a class from their portal. Approve a request to enroll them.
+              </CardDescription>
+            </div>
+          </div>
+        </CardHeader>
+
+        <!-- Mobile class request cards -->
+        <div class="space-y-3 p-4 pt-0 md:hidden">
+          <MotionCardSkeleton v-if="loadingClassRequests && !classRequests" :count="2" />
+          <TransitionGroup v-else name="list" tag="div" class="flex flex-col gap-3">
+            <Card v-for="req in orderedClassRequests" :key="req.id" class="motion-card">
+              <CardContent class="space-y-3 p-4">
+                <div class="flex items-start justify-between gap-2">
+                  <div class="min-w-0">
+                    <p class="truncate font-medium">
+                      {{ req.studentName || req.telegramName || 'Student' }}
+                    </p>
+                    <p class="text-xs text-muted-foreground">
+                      <span v-if="req.studentCode" class="font-mono">{{ req.studentCode }} · </span>
+                      {{ req.telegramUsername ? `@${req.telegramUsername}` : (req.telegramName || 'Telegram user') }}
+                    </p>
+                  </div>
+                  <Badge
+                    :variant="req.status === 'approved' ? 'default' : req.status === 'pending' ? 'secondary' : req.status === 'rejected' ? 'destructive' : 'outline'"
+                    class="shrink-0 capitalize"
+                  >
+                    {{ req.status }}
+                  </Badge>
+                </div>
+
+                <div class="rounded-md bg-muted/40 p-2.5 text-xs">
+                  <p class="font-medium text-foreground">
+                    {{ req.classInfo ? formatClassLabel(req.classInfo) : 'Unknown Class' }}
+                  </p>
+                  <p class="mt-0.5 text-[11px] text-muted-foreground">
+                    Current: {{ req.currentClassInfo ? formatClassLabel(req.currentClassInfo) : 'Unassigned' }}
+                  </p>
+                  <p v-if="req.note" class="mt-1 text-muted-foreground">
+                    "{{ req.note }}"
+                  </p>
+                  <p class="mt-1 text-[11px] text-muted-foreground">
+                    Applied {{ formatDateTime(req.created_at) }}
+                  </p>
+                </div>
+
+                <div v-if="req.status === 'pending'" class="flex flex-wrap gap-2">
+                  <Button
+                    size="sm"
+                    class="pressable flex-1"
+                    :disabled="busyRequestId === req.id"
+                    @click="reviewClassRequest(req, 'approved')"
+                  >
+                    {{ t('approvals.approveEnroll') }}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    class="pressable text-destructive"
+                    :disabled="busyRequestId === req.id"
+                    @click="reviewClassRequest(req, 'rejected')"
+                  >
+                    Reject
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+            <p v-if="(!loadingClassRequests || Boolean(classRequests)) && orderedClassRequests.length === 0" key="empty-class-req-mobile" class="py-4 text-center text-sm text-muted-foreground">
+              No class enrollment applications yet.
+            </p>
+          </TransitionGroup>
+        </div>
+
+        <!-- Desktop class requests table -->
+        <Table class="hidden md:table">
+          <TableHeader>
+            <TableRow>
+              <TableHead>Student</TableHead>
+              <TableHead>Requested Class</TableHead>
+              <TableHead>Note</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead>Applied</TableHead>
+              <TableHead class="text-right">
+                Decision
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <MotionTableSkeleton v-if="loadingClassRequests && !classRequests" :columns="6" :rows="2" />
+          <TransitionGroup
+            v-else
+            tag="tbody"
+            name="list"
+            data-slot="table-body"
+            class="[&_tr:last-child]:border-0"
+          >
+            <TableRow v-for="req in orderedClassRequests" :key="req.id">
+              <TableCell class="font-medium">
+                <div>{{ req.studentName || req.telegramName || 'Student' }}</div>
+                <div class="text-xs text-muted-foreground">
+                  <span v-if="req.studentCode" class="font-mono">{{ req.studentCode }} · </span>
+                  {{ req.telegramUsername ? `@${req.telegramUsername}` : (req.telegramName || 'Telegram user') }}
+                </div>
+              </TableCell>
+              <TableCell>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <Badge v-if="req.classInfo" variant="outline">
+                    {{ formatClassLabel(req.classInfo) }}
+                  </Badge>
+                  <span v-else class="text-xs text-muted-foreground">Unknown Class</span>
+                </div>
+                <div class="mt-0.5 text-[11px] text-muted-foreground">
+                  Current: {{ req.currentClassInfo ? formatClassLabel(req.currentClassInfo) : 'Unassigned' }}
+                </div>
+              </TableCell>
+              <TableCell class="max-w-xs truncate text-xs text-muted-foreground">
+                {{ req.note || '—' }}
+              </TableCell>
+              <TableCell>
+                <Badge
+                  :variant="req.status === 'approved' ? 'default' : req.status === 'pending' ? 'secondary' : req.status === 'rejected' ? 'destructive' : 'outline'"
+                  class="capitalize"
+                >
+                  {{ req.status }}
+                </Badge>
+              </TableCell>
+              <TableCell class="text-muted-foreground">
+                {{ formatDateTime(req.created_at) }}
+              </TableCell>
+              <TableCell class="text-right">
+                <div v-if="req.status === 'pending'" class="flex flex-wrap justify-end gap-2">
+                  <Button
+                    size="sm"
+                    class="pressable"
+                    :disabled="busyRequestId === req.id"
+                    @click="reviewClassRequest(req, 'approved')"
+                  >
+                    {{ t('approvals.approveEnroll') }}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    class="pressable text-destructive"
+                    :disabled="busyRequestId === req.id"
+                    @click="reviewClassRequest(req, 'rejected')"
+                  >
+                    Reject
+                  </Button>
+                </div>
+                <span v-else class="text-xs text-muted-foreground">
+                  {{ req.reviewed_at ? formatDateTime(req.reviewed_at) : 'Reviewed' }}
+                </span>
+              </TableCell>
+            </TableRow>
+            <TableRow v-if="(!loadingClassRequests || Boolean(classRequests)) && orderedClassRequests.length === 0" key="empty-class-req-desktop">
+              <TableCell colspan="6" class="py-8 text-center text-muted-foreground">
+                No class enrollment applications yet.
+              </TableCell>
+            </TableRow>
+          </TransitionGroup>
+        </Table>
+      </Card>
+    </MotionReveal>
+
     <MotionReveal :delay="120">
       <Card class="overflow-hidden">
         <CardHeader>
@@ -521,26 +700,41 @@ async function submitFillAndApprove(payload: { userId: string, fullName: string,
                   </div>
                 </div>
 
-                <Select
-                  :model-value="linkedStudentIdFor(u.id)"
-                  @update:model-value="val => handleLinkChange(u.id, val)"
-                >
-                  <SelectTrigger class="w-full">
-                    <SelectValue placeholder="Link Student" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="__none__">
-                      Not linked
-                    </SelectItem>
-                    <SelectItem
-                      v-for="st in (data?.students ?? [])"
-                      :key="st.id"
-                      :value="st.id"
-                    >
-                      {{ st.classInfo ? `${st.full_name} (${formatClassLabel(st.classInfo)})` : st.full_name }}
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
+                <div v-if="u.role === 'admin'" class="text-xs text-muted-foreground">
+                  Admin account (no student link required)
+                </div>
+                <div v-else class="space-y-2">
+                  <Select
+                    :model-value="linkedStudentIdFor(u.id)"
+                    @update:model-value="val => handleLinkChange(u.id, val)"
+                  >
+                    <SelectTrigger class="w-full">
+                      <SelectValue placeholder="Link Student" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__none__">
+                        Not linked
+                      </SelectItem>
+                      <SelectItem
+                        v-for="st in (data?.students ?? [])"
+                        :key="st.id"
+                        :value="st.id"
+                      >
+                        {{ st.classInfo ? `${st.full_name} (${formatClassLabel(st.classInfo)})` : st.full_name }}
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <Button
+                    v-if="u.status === 'approved' && !linkedStudentForUser(u.id)"
+                    size="sm"
+                    variant="secondary"
+                    class="pressable w-full"
+                    :disabled="busyId === u.id"
+                    @click="approveAsStudent(u)"
+                  >
+                    Create Student Profile
+                  </Button>
+                </div>
 
                 <div v-if="u.id !== data?.currentUserId" class="flex flex-wrap gap-2">
                   <Button
@@ -639,26 +833,41 @@ async function submitFillAndApprove(payload: { userId: string, fullName: string,
                 </Badge>
               </TableCell>
               <TableCell>
-                <Select
-                  :model-value="linkedStudentIdFor(u.id)"
-                  @update:model-value="val => handleLinkChange(u.id, val)"
-                >
-                  <SelectTrigger class="w-44">
-                    <SelectValue placeholder="Select student" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="__none__">
-                      Not linked
-                    </SelectItem>
-                    <SelectItem
-                      v-for="st in (data?.students ?? [])"
-                      :key="st.id"
-                      :value="st.id"
-                    >
-                      {{ st.classInfo ? `${st.full_name} (${formatClassLabel(st.classInfo)})` : st.full_name }}
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
+                <span v-if="u.role === 'admin'" class="text-xs text-muted-foreground">
+                  Admin account
+                </span>
+                <div v-else class="flex flex-wrap items-center gap-2">
+                  <Select
+                    :model-value="linkedStudentIdFor(u.id)"
+                    @update:model-value="val => handleLinkChange(u.id, val)"
+                  >
+                    <SelectTrigger class="w-44">
+                      <SelectValue placeholder="Select student" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__none__">
+                        Not linked
+                      </SelectItem>
+                      <SelectItem
+                        v-for="st in (data?.students ?? [])"
+                        :key="st.id"
+                        :value="st.id"
+                      >
+                        {{ st.classInfo ? `${st.full_name} (${formatClassLabel(st.classInfo)})` : st.full_name }}
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <Button
+                    v-if="u.status === 'approved' && !linkedStudentForUser(u.id)"
+                    size="sm"
+                    variant="secondary"
+                    class="pressable"
+                    :disabled="busyId === u.id"
+                    @click="approveAsStudent(u)"
+                  >
+                    Create Student
+                  </Button>
+                </div>
               </TableCell>
               <TableCell class="text-muted-foreground">
                 {{ formatDateTime(u.last_login_at) }}
@@ -724,14 +933,6 @@ async function submitFillAndApprove(payload: { userId: string, fullName: string,
       :code="mobileCode"
       :expires-at="mobileCodeExpiresAt"
       @copy="copyMobileCode"
-    />
-
-    <ApprovalsFillApproveDialog
-      :user="fillApproveUser"
-      :classes="classes ?? []"
-      :saving="fillSaving"
-      @close="fillApproveUser = null"
-      @submit="submitFillAndApprove"
     />
 
     <Dialog :open="Boolean(deletingUser)" @update:open="val => { if (!val) deletingUser = null }">

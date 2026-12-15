@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { resolvePaymentState } from '#shared/schemas/payments'
 import { calculateEffectiveTuition } from '#shared/utils/tuition'
 import { createError } from 'h3'
+import { ensureStudentRecordForUser } from './approvals.service'
 import { getSchoolSettings } from './settings.service'
 import { getStudentDetail } from './students.service'
 
@@ -30,7 +31,27 @@ export async function getStudentPortalMe(
     throw createError({ statusCode: 500, message: studentLookup.error.message })
   }
 
-  if (!studentLookup.data) {
+  let resolvedStudentId = studentLookup.data?.id ?? null
+
+  if (!resolvedStudentId) {
+    try {
+      const { data: appUser } = await supabase
+        .from('app_users')
+        .select('id, role, status')
+        .eq('id', appUserId)
+        .maybeSingle()
+
+      if (appUser?.role === 'student' && appUser?.status === 'approved') {
+        const created = await ensureStudentRecordForUser(supabase, appUserId)
+        resolvedStudentId = created?.id ? String(created.id) : null
+      }
+    }
+    catch {
+      // Best-effort self-healing; fall back cleanly to null student if creation fails
+    }
+  }
+
+  if (!resolvedStudentId) {
     return {
       student: null,
       currentMonth,
@@ -42,7 +63,7 @@ export async function getStudentPortalMe(
     }
   }
 
-  const detail = await getStudentDetail(supabase, studentLookup.data.id)
+  const detail = await getStudentDetail(supabase, resolvedStudentId)
   const existingCurrent = detail.payments.find(p => p.period.slice(0, 7) === currentMonth)
 
   let currentPayment: StudentPortalMeDTO['currentPayment']

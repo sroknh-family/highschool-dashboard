@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import type { AnnouncementDTO, ClassDTO, DocumentDTO, DocumentFolderDTO, ReceiptDTO, ScheduleSlotDTO, StudentPortalMeDTO } from '#shared/types/domain'
+import type { AnnouncementDTO, ClassDTO, ClassEnrollmentRequestDTO, DocumentDTO, DocumentFolderDTO, ReceiptDTO, ScheduleSlotDTO, StudentClassCatalogDTO, StudentPortalMeDTO } from '#shared/types/domain'
 import { CLASS_GRADES, CLASS_SUBJECTS, DOCUMENT_CATEGORIES, normalizeAcademicYear, normalizeClassSubject, WEEKDAYS_SHORT } from '#shared/constants/content'
+import { toast } from 'vue-sonner'
 import { buildFolderPathMap, getFolderBreadcrumb } from '~/utils/documentFolders'
 
 definePageMeta({
@@ -39,6 +40,9 @@ const { data: schedule, refresh: refreshSchedule } = useInstantFetch<ScheduleSlo
 const { data: classes, refresh: refreshClasses } = useInstantFetch<ClassDTO[]>('/api/classes', {
   key: 'student-classes',
 })
+const { data: classCatalog, pending: loadingCatalog, refresh: refreshClassCatalog } = useInstantFetch<StudentClassCatalogDTO>('/api/student/class-catalog', {
+  key: 'student-class-catalog',
+})
 
 useLiveTopics(['announcements', 'documents', 'schedule', 'classes', 'settings'], () => {
   void refreshPortalMe()
@@ -47,6 +51,55 @@ useLiveTopics(['announcements', 'documents', 'schedule', 'classes', 'settings'],
   void refreshDocFolders()
   void refreshSchedule()
   void refreshClasses()
+  void refreshClassCatalog()
+})
+
+const catalogGradeFilter = ref('all')
+const applyingClass = ref<ClassDTO | null>(null)
+const applyNote = ref('')
+const submittingApply = ref(false)
+const cancellingRequestId = ref<string | null>(null)
+const showEditProfile = ref(false)
+const savingProfile = ref(false)
+const profileForm = reactive({
+  full_name: '',
+  contact: '',
+  parent_phone: '',
+  gender: '__none__' as 'male' | 'female' | 'other' | '__none__',
+  address: '',
+})
+
+const isEnrolledStudent = computed(() => (classes.value?.length ?? 0) > 0)
+const enrolledClassIdSet = computed(() => new Set((classes.value ?? []).map(c => c.id)))
+const pendingRequestByClassId = computed(() => {
+  const map = new Map<string, ClassEnrollmentRequestDTO>()
+  for (const req of classCatalog.value?.requests ?? []) {
+    if (req.status === 'pending')
+      map.set(req.class_id, req)
+  }
+  return map
+})
+const latestRejectedByClassId = computed(() => {
+  const map = new Map<string, ClassEnrollmentRequestDTO>()
+  for (const req of classCatalog.value?.requests ?? []) {
+    if (req.status === 'rejected' && !map.has(req.class_id))
+      map.set(req.class_id, req)
+  }
+  return map
+})
+
+const catalogGradeOptions = computed(() => {
+  const existing = new Set((classCatalog.value?.availableClasses ?? []).map(c => c.grade).filter((g): g is string => Boolean(g)))
+  return [
+    { value: 'all', label: t('common.allGrades') },
+    ...CLASS_GRADES.filter(g => existing.has(g.value)),
+  ]
+})
+
+const filteredCatalogClasses = computed(() => {
+  return (classCatalog.value?.availableClasses ?? []).filter(cls =>
+    catalogGradeFilter.value === 'all' || cls.grade === catalogGradeFilter.value,
+  )
 })
 
 const latestAnnouncement = computed(() => announcements.value?.[0] ?? null)
@@ -263,12 +316,183 @@ function openReceipt(receipt: ReceiptDTO) {
   preloadedReceipt.value = receipt
   viewingReceiptId.value = receipt.id
 }
+
+function openApplyDialog(cls: ClassDTO) {
+  applyingClass.value = cls
+  applyNote.value = ''
+}
+
+async function submitApplyClass() {
+  const target = applyingClass.value
+  if (!target)
+    return
+
+  markLocalMutation()
+  submittingApply.value = true
+  try {
+    await $fetch('/api/class-requests', {
+      method: 'POST',
+      body: {
+        class_id: target.id,
+        note: applyNote.value.trim() || null,
+      },
+    })
+    applyingClass.value = null
+    applyNote.value = ''
+    invalidateFetchCache('student-class-catalog')
+    invalidateFetchCache('admin-class-requests')
+    invalidateFetchCache('admin-summary')
+    notifyLiveChange(['approvals', 'classes'])
+    await refreshClassCatalog()
+    toast.success('Application sent! Waiting for teacher approval.')
+  }
+  catch (err: any) {
+    toast.error(err?.data?.message || 'Failed to submit class application')
+  }
+  finally {
+    submittingApply.value = false
+  }
+}
+
+async function cancelClassRequest(req: ClassEnrollmentRequestDTO) {
+  markLocalMutation()
+  cancellingRequestId.value = req.id
+  try {
+    await $fetch(`/api/class-requests/${req.id}`, {
+      method: 'DELETE',
+    })
+    invalidateFetchCache('student-class-catalog')
+    invalidateFetchCache('admin-class-requests')
+    invalidateFetchCache('admin-summary')
+    notifyLiveChange(['approvals', 'classes'])
+    await refreshClassCatalog()
+    toast.success('Application cancelled')
+  }
+  catch (err: any) {
+    toast.error(err?.data?.message || 'Failed to cancel application')
+  }
+  finally {
+    cancellingRequestId.value = null
+  }
+}
+
+function openEditProfile() {
+  const s = portalMe.value?.student
+  if (!s)
+    return
+  profileForm.full_name = s.full_name || ''
+  profileForm.contact = s.contact || ''
+  profileForm.parent_phone = s.parent_phone || ''
+  profileForm.gender = s.gender || '__none__'
+  profileForm.address = s.address || ''
+  showEditProfile.value = true
+}
+
+async function saveProfile() {
+  if (!profileForm.full_name.trim()) {
+    toast.error('Please enter your full name')
+    return
+  }
+
+  markLocalMutation()
+  savingProfile.value = true
+  try {
+    await $fetch('/api/student/profile', {
+      method: 'PATCH',
+      body: {
+        full_name: profileForm.full_name.trim(),
+        contact: profileForm.contact.trim() || null,
+        parent_phone: profileForm.parent_phone.trim() || null,
+        gender: profileForm.gender === '__none__' ? null : profileForm.gender,
+        address: profileForm.address.trim() || null,
+      },
+    })
+    showEditProfile.value = false
+    invalidateFetchCache('student-me')
+    invalidateFetchCache('student-class-catalog')
+    invalidateFetchCache('admin-students')
+    invalidateFetchCache('admin-approvals')
+    notifyLiveChange(['students', 'approvals'])
+    await Promise.all([refreshPortalMe(), refreshClassCatalog()])
+    toast.success('Profile updated')
+  }
+  catch (err: any) {
+    toast.error(err?.data?.message || 'Failed to update profile')
+  }
+  finally {
+    savingProfile.value = false
+  }
+}
 </script>
 
 <template>
   <div class="flex flex-col gap-6">
-    <!-- My Tuition Status -->
+    <!-- My Profile -->
     <MotionReveal v-if="portalMe?.student" as="section">
+      <Card class="motion-card">
+        <CardContent class="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div class="min-w-0 space-y-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <p class="text-base font-semibold leading-tight">
+                {{ portalMe.student.full_name }}
+              </p>
+              <Badge v-if="portalMe.student.student_code" variant="secondary" class="font-mono text-[11px]">
+                {{ portalMe.student.student_code }}
+              </Badge>
+              <Badge v-if="portalMe.student.classInfo" variant="default" class="text-[11px]">
+                {{ formatClassLabel(portalMe.student.classInfo) }}
+              </Badge>
+              <Badge v-else variant="outline" class="text-[11px]">
+                Not enrolled yet
+              </Badge>
+            </div>
+            <p class="text-xs text-muted-foreground">
+              {{ portalMe.student.contact || 'No phone/Telegram saved' }}
+              <template v-if="portalMe.student.parent_phone">
+                · Parent: {{ portalMe.student.parent_phone }}
+              </template>
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            class="pressable shrink-0"
+            @click="openEditProfile"
+          >
+            <Icon name="i-lucide-user-pen" class="mr-1.5 size-3.5" />
+            {{ t('portal.editProfile') }}
+          </Button>
+        </CardContent>
+      </Card>
+    </MotionReveal>
+
+    <!-- Getting Started (for approved students not enrolled in a class yet) -->
+    <MotionReveal v-if="portalMe?.student && classes && !isEnrolledStudent" as="section">
+      <Card class="motion-card border-primary/30 bg-primary/5">
+        <CardHeader class="space-y-1 pb-2">
+          <CardTitle class="text-base">
+            {{ t('portal.welcomeTitle') }}
+          </CardTitle>
+          <CardDescription>
+            {{ t('portal.welcomeDesc') }}
+          </CardDescription>
+        </CardHeader>
+        <CardContent class="grid gap-2 text-xs sm:grid-cols-2">
+          <div class="flex items-center gap-2 rounded-md border bg-background/80 p-2.5">
+            <Icon name="i-lucide-user-check" class="size-4 shrink-0 text-primary" />
+            <span>1. Tap <strong>{{ t('portal.editProfile') }}</strong> above so your teacher has your real name & phone.</span>
+          </div>
+          <div class="flex items-center gap-2 rounded-md border bg-background/80 p-2.5">
+            <Icon name="i-lucide-send" class="size-4 shrink-0 text-primary" />
+            <span>2. Choose a class below and tap <strong>{{ t('portal.applyToStudy') }}</strong>.</span>
+          </div>
+        </CardContent>
+      </Card>
+    </MotionReveal>
+
+    <!-- My Tuition Status (shown once enrolled in a class) -->
+    <MotionReveal v-if="portalMe?.student && isEnrolledStudent" as="section">
       <Card class="motion-card">
         <CardHeader class="space-y-1 pb-2">
           <div class="flex items-center justify-between gap-2">
@@ -539,9 +763,104 @@ function openReceipt(receipt: ReceiptDTO) {
       <Card class="motion-card border-dashed">
         <CardContent class="flex items-center gap-3 p-4 text-sm text-muted-foreground">
           <Icon name="i-lucide-book-open" class="size-4 shrink-0 text-primary" />
-          <span>General announcements and shared handouts appear below. Your class-specific materials will show here once your teacher assigns you to a class.</span>
+          <span>General announcements and shared handouts appear below. Apply to study a class below, and your class-specific materials will unlock once your teacher approves.</span>
         </CardContent>
       </Card>
+    </MotionReveal>
+
+    <!-- Apply to Join a Class (top position when not yet enrolled) -->
+    <MotionReveal
+      v-if="!isEnrolledStudent && ((classCatalog?.availableClasses.length ?? 0) > 0 || loadingCatalog)"
+      as="section"
+      :delay="115"
+      class="space-y-3"
+    >
+      <div class="space-y-0.5">
+        <h2 class="text-sm font-semibold tracking-wide text-muted-foreground uppercase">
+          {{ t('portal.applyClassTitle') }}
+        </h2>
+        <p class="text-xs text-muted-foreground">
+          {{ t('portal.applyClassDesc') }}
+        </p>
+      </div>
+
+      <MotionFilterPills
+        v-if="catalogGradeOptions.length > 2"
+        v-model="catalogGradeFilter"
+        :options="catalogGradeOptions"
+        button-class="min-h-9"
+      />
+
+      <MotionCardSkeleton v-if="loadingCatalog && !classCatalog" :count="2" />
+
+      <div v-else class="grid gap-3 sm:grid-cols-2">
+        <Card
+          v-for="cls in filteredCatalogClasses"
+          :key="`catalog-top-${cls.id}`"
+          class="motion-card"
+        >
+          <CardContent class="flex h-full flex-col justify-between gap-3 p-4">
+            <div class="space-y-2">
+              <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0 space-y-1">
+                  <p class="font-semibold leading-snug">
+                    {{ cls.subject }}
+                  </p>
+                  <p v-if="cls.group_name" class="text-xs font-medium text-primary">
+                    {{ cls.group_name }}
+                  </p>
+                  <Badge v-if="cls.grade" variant="outline" class="text-[11px]">
+                    {{ cls.grade }}
+                  </Badge>
+                </div>
+                <Badge variant="secondary" class="shrink-0 tabular-nums">
+                  {{ formatMoney(cls.price, cls.currency) }}
+                </Badge>
+              </div>
+              <div class="space-y-1 text-xs text-muted-foreground">
+                <p class="flex items-center gap-1.5">
+                  <Icon name="i-lucide-user" class="size-3.5 shrink-0" />
+                  <span>{{ cls.teacher_name }}</span>
+                </p>
+                <p class="flex items-center gap-1.5">
+                  <Icon name="i-lucide-clock" class="size-3.5 shrink-0" />
+                  <span>{{ cls.schedule_time }}</span>
+                </p>
+              </div>
+              <p v-if="latestRejectedByClassId.has(cls.id) && !pendingRequestByClassId.has(cls.id)" class="text-[11px] text-amber-600">
+                Previous application declined — you can re-apply anytime.
+              </p>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2 border-t pt-2.5">
+              <template v-if="pendingRequestByClassId.get(cls.id)">
+                <Badge variant="secondary">
+                  {{ t('portal.pendingApproval') }}
+                </Badge>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  class="pressable h-8 text-xs text-destructive"
+                  :disabled="cancellingRequestId === pendingRequestByClassId.get(cls.id)?.id"
+                  @click="cancelClassRequest(pendingRequestByClassId.get(cls.id)!)"
+                >
+                  {{ cancellingRequestId === pendingRequestByClassId.get(cls.id)?.id ? 'Cancelling...' : t('common.cancel') }}
+                </Button>
+              </template>
+              <template v-else>
+                <Button
+                  size="sm"
+                  class="pressable w-full sm:w-auto"
+                  @click="openApplyDialog(cls)"
+                >
+                  <Icon name="i-lucide-send" class="mr-1.5 size-3.5" />
+                  {{ t('portal.applyToStudy') }}
+                </Button>
+              </template>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
     </MotionReveal>
 
     <MotionReveal as="section" :delay="130" class="space-y-3">
@@ -770,6 +1089,106 @@ function openReceipt(receipt: ReceiptDTO) {
       />
     </MotionReveal>
 
+    <!-- Browse / Switch Classes (placed below documents when already enrolled) -->
+    <MotionReveal
+      v-if="isEnrolledStudent && ((classCatalog?.availableClasses.length ?? 0) > 0 || loadingCatalog)"
+      as="section"
+      :delay="150"
+      class="space-y-3"
+    >
+      <div class="space-y-0.5">
+        <h2 class="text-sm font-semibold tracking-wide text-muted-foreground uppercase">
+          {{ t('portal.applyClassTitle') }}
+        </h2>
+        <p class="text-xs text-muted-foreground">
+          {{ t('portal.applyClassDesc') }}
+        </p>
+      </div>
+
+      <MotionFilterPills
+        v-if="catalogGradeOptions.length > 2"
+        v-model="catalogGradeFilter"
+        :options="catalogGradeOptions"
+        button-class="min-h-9"
+      />
+
+      <div class="grid gap-3 sm:grid-cols-2">
+        <Card
+          v-for="cls in filteredCatalogClasses"
+          :key="`catalog-bottom-${cls.id}`"
+          class="motion-card"
+        >
+          <CardContent class="flex h-full flex-col justify-between gap-3 p-4">
+            <div class="space-y-2">
+              <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0 space-y-1">
+                  <p class="font-semibold leading-snug">
+                    {{ cls.subject }}
+                  </p>
+                  <p v-if="cls.group_name" class="text-xs font-medium text-primary">
+                    {{ cls.group_name }}
+                  </p>
+                  <Badge v-if="cls.grade" variant="outline" class="text-[11px]">
+                    {{ cls.grade }}
+                  </Badge>
+                </div>
+                <Badge variant="secondary" class="shrink-0 tabular-nums">
+                  {{ formatMoney(cls.price, cls.currency) }}
+                </Badge>
+              </div>
+              <div class="space-y-1 text-xs text-muted-foreground">
+                <p class="flex items-center gap-1.5">
+                  <Icon name="i-lucide-user" class="size-3.5 shrink-0" />
+                  <span>{{ cls.teacher_name }}</span>
+                </p>
+                <p class="flex items-center gap-1.5">
+                  <Icon name="i-lucide-clock" class="size-3.5 shrink-0" />
+                  <span>{{ cls.schedule_time }}</span>
+                </p>
+              </div>
+              <p v-if="latestRejectedByClassId.has(cls.id) && !pendingRequestByClassId.has(cls.id)" class="text-[11px] text-amber-600">
+                Previous application declined — you can re-apply anytime.
+              </p>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2 border-t pt-2.5">
+              <template v-if="enrolledClassIdSet.has(cls.id)">
+                <Badge variant="default">
+                  <Icon name="i-lucide-check-circle-2" class="mr-1 size-3.5" />
+                  {{ t('portal.enrolled') }}
+                </Badge>
+              </template>
+              <template v-else-if="pendingRequestByClassId.get(cls.id)">
+                <Badge variant="secondary">
+                  {{ t('portal.pendingApproval') }}
+                </Badge>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  class="pressable h-8 text-xs text-destructive"
+                  :disabled="cancellingRequestId === pendingRequestByClassId.get(cls.id)?.id"
+                  @click="cancelClassRequest(pendingRequestByClassId.get(cls.id)!)"
+                >
+                  {{ cancellingRequestId === pendingRequestByClassId.get(cls.id)?.id ? 'Cancelling...' : t('common.cancel') }}
+                </Button>
+              </template>
+              <template v-else>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  class="pressable w-full sm:w-auto"
+                  @click="openApplyDialog(cls)"
+                >
+                  <Icon name="i-lucide-send" class="mr-1.5 size-3.5" />
+                  {{ t('portal.applyToStudy') }}
+                </Button>
+              </template>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    </MotionReveal>
+
     <!-- KHQR Payment Dialog -->
     <Dialog v-model:open="showKhqrDialog">
       <DialogContent class="sm:max-w-sm">
@@ -795,6 +1214,106 @@ function openReceipt(receipt: ReceiptDTO) {
             {{ t('common.close') }}
           </Button>
         </DialogFooter>
+      </DialogContent>
+    </Dialog>
+
+    <!-- Apply to Study Dialog -->
+    <Dialog :open="Boolean(applyingClass)" @update:open="val => { if (!val) applyingClass = null }">
+      <DialogContent class="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{{ t('portal.applyToStudy') }}</DialogTitle>
+          <DialogDescription v-if="applyingClass">
+            {{ applyingClass.subject }}
+            <template v-if="applyingClass.group_name">
+              · {{ applyingClass.group_name }}
+            </template>
+            <template v-if="applyingClass.grade">
+              ({{ applyingClass.grade }})
+            </template>
+          </DialogDescription>
+        </DialogHeader>
+        <form class="space-y-4" @submit.prevent="submitApplyClass">
+          <div class="space-y-1.5">
+            <label class="text-sm font-medium">Note for Teacher (Optional)</label>
+            <Input
+              v-model="applyNote"
+              maxlength="300"
+              placeholder="e.g. Grade 9B, afternoon session"
+            />
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" :disabled="submittingApply" @click="applyingClass = null">
+              {{ t('common.cancel') }}
+            </Button>
+            <Button type="submit" class="pressable" :disabled="submittingApply">
+              {{ submittingApply ? 'Sending...' : t('portal.applyToStudy') }}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+
+    <!-- Edit My Student Profile Dialog -->
+    <Dialog v-model:open="showEditProfile">
+      <DialogContent class="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{{ t('portal.profileTitle') }}</DialogTitle>
+          <DialogDescription>
+            Keep your real name and phone updated so your teacher can recognize you.
+          </DialogDescription>
+        </DialogHeader>
+        <form class="space-y-3" @submit.prevent="saveProfile">
+          <div class="space-y-1">
+            <label class="text-xs font-medium">{{ t('students.fullName') }}</label>
+            <Input v-model="profileForm.full_name" required maxlength="120" placeholder="Your full name" />
+          </div>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <div class="space-y-1">
+              <label class="text-xs font-medium">{{ t('students.contact') }}</label>
+              <Input v-model="profileForm.contact" maxlength="120" placeholder="012 345 678 / @user" />
+            </div>
+            <div class="space-y-1">
+              <label class="text-xs font-medium">{{ t('students.parentPhone') }}</label>
+              <Input v-model="profileForm.parent_phone" maxlength="60" placeholder="Parent phone" />
+            </div>
+          </div>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <div class="space-y-1">
+              <label class="text-xs font-medium">{{ t('students.gender') }}</label>
+              <Select v-model="profileForm.gender">
+                <SelectTrigger>
+                  <SelectValue placeholder="Select gender" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none__">
+                    Not set
+                  </SelectItem>
+                  <SelectItem value="male">
+                    {{ t('students.genderMale') }}
+                  </SelectItem>
+                  <SelectItem value="female">
+                    {{ t('students.genderFemale') }}
+                  </SelectItem>
+                  <SelectItem value="other">
+                    {{ t('students.genderOther') }}
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div class="space-y-1">
+              <label class="text-xs font-medium">{{ t('students.address') }}</label>
+              <Input v-model="profileForm.address" maxlength="240" placeholder="Optional address" />
+            </div>
+          </div>
+          <DialogFooter class="pt-2">
+            <Button type="button" variant="outline" :disabled="savingProfile" @click="showEditProfile = false">
+              {{ t('common.cancel') }}
+            </Button>
+            <Button type="submit" class="pressable" :disabled="savingProfile">
+              {{ savingProfile ? 'Saving...' : t('common.save') }}
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
 

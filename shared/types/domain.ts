@@ -316,6 +316,9 @@ export interface AdminSummaryDTO {
   alertCount: number
   unpaidAlerts: PaymentAlertItemDTO[]
   pendingApprovals: number
+  pendingUserApprovals: number
+  pendingClassRequests: number
+  unassignedStudentsCount: number
   revenueByMonth: MonthlyRevenuePointDTO[]
   recentPayments: RecentPaymentActivityDTO[]
   latestAnnouncement: {
@@ -407,4 +410,30 @@ export interface PublicSchoolBrandingDTO {
   school_name: string
   default_language: AppLocale
   logo_url: string | null
+}
+
+export type ClassEnrollmentRequestStatus = 'pending' | 'approved' | 'rejected' | 'cancelled'
+
+export interface ClassEnrollmentRequestDTO {
+  id: string
+  app_user_id: string
+  student_id: string | null
+  class_id: string
+  status: ClassEnrollmentRequestStatus
+  note: string | null
+  reviewed_by: string | null
+  reviewed_at: string | null
+  created_at: string
+  updated_at: string
+  classInfo: ClassSummaryDTO | null
+  currentClassInfo: ClassSummaryDTO | null
+  studentName: string | null
+  studentCode: string | null
+  telegramUsername: string | null
+  telegramName: string | null
+}
+
+export interface StudentClassCatalogDTO {
+  availableClasses: ClassDTO[]
+  requests: ClassEnrollmentRequestDTO[]
 }

@@ -69,6 +69,28 @@ async function fetchDocumentsRevision(supabase: SupabaseClient): Promise<string>
   return computeRevisionHash(primary.data ?? [])
 }
 
+async function fetchClassRequestsRevisionRows(
+  supabase: SupabaseClient,
+  selectCols: string,
+): Promise<Array<Record<string, any>>> {
+  try {
+    const { data, error } = await supabase
+      .from('class_enrollment_requests')
+      .select(selectCols)
+      .order('updated_at', { ascending: false })
+
+    if (error) {
+      if (isMissingSchemaError(error))
+        return []
+      return []
+    }
+    return (data ?? []) as unknown as Array<Record<string, any>>
+  }
+  catch {
+    return []
+  }
+}
+
 async function fetchClassesRevision(supabase: SupabaseClient, includeInactive: boolean): Promise<string> {
   let query = supabase
     .from('classes')
@@ -78,7 +100,11 @@ async function fetchClassesRevision(supabase: SupabaseClient, includeInactive: b
   if (!includeInactive)
     query = query.eq('active', true)
 
-  const { data, error } = await query
+  const [{ data, error }, classReqRows] = await Promise.all([
+    query,
+    fetchClassRequestsRevisionRows(supabase, 'id, status, updated_at'),
+  ])
+
   if (error) {
     if (isMissingSchemaError(error)) {
       let fallbackQuery = supabase
@@ -95,12 +121,12 @@ async function fetchClassesRevision(supabase: SupabaseClient, includeInactive: b
           return 'unmigrated'
         throw createError({ statusCode: 500, message: fallback.error.message })
       }
-      return computeRevisionHash(fallback.data ?? [])
+      return computeRevisionHash([...(fallback.data ?? []), ...classReqRows])
     }
     throw createError({ statusCode: 500, message: error.message })
   }
 
-  return computeRevisionHash(data ?? [])
+  return computeRevisionHash([...(data ?? []), ...classReqRows])
 }
 
 async function fetchScheduleRevision(supabase: SupabaseClient): Promise<string> {
@@ -116,15 +142,18 @@ async function fetchScheduleRevision(supabase: SupabaseClient): Promise<string> 
 }
 
 async function fetchApprovalsRevision(supabase: SupabaseClient): Promise<string> {
-  const { data, error } = await supabase
-    .from('app_users')
-    .select('id, name, username, role, status, approved_at, created_at')
-    .order('created_at', { ascending: false })
+  const [{ data, error }, classReqRows] = await Promise.all([
+    supabase
+      .from('app_users')
+      .select('id, name, username, role, status, approved_at, created_at')
+      .order('created_at', { ascending: false }),
+    fetchClassRequestsRevisionRows(supabase, 'id, status, class_id, updated_at'),
+  ])
 
   if (error)
     throw createError({ statusCode: 500, message: error.message })
 
-  return computeRevisionHash(data ?? [])
+  return computeRevisionHash([...(data ?? []), ...classReqRows])
 }
 
 async function fetchStudentsRevision(supabase: SupabaseClient): Promise<string> {

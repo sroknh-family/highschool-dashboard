@@ -14,8 +14,12 @@ const { formatMoney, formatClassLabel, formatPaymentMethod } = useFormatters()
 const selectedMonth = ref(new Date().toISOString().slice(0, 7))
 const activeTab = ref<'all' | 'alerts'>(route.query.tab === 'alerts' ? 'alerts' : 'all')
 const search = ref('')
-const statusFilter = ref<'all' | PaymentStatus>('all')
-const classFilter = ref<string>('all')
+const VALID_PAYMENT_STATUSES = new Set<string>(['all', 'paid', 'partial', 'unpaid', 'overdue', 'waived'])
+const rawStatusQuery = typeof route.query.status === 'string' ? route.query.status : 'all'
+const statusFilter = ref<'all' | PaymentStatus>(
+  (VALID_PAYMENT_STATUSES.has(rawStatusQuery) ? rawStatusQuery : 'all') as 'all' | PaymentStatus,
+)
+const classFilter = ref<string>(typeof route.query.classId === 'string' && route.query.classId ? route.query.classId : 'all')
 const statusOptions = computed<ReadonlyArray<{ value: 'all' | PaymentStatus, label: string }>>(() => [
   { value: 'all', label: t('common.all') },
   { value: 'paid', label: t('status.paid') },
@@ -25,16 +29,26 @@ const statusOptions = computed<ReadonlyArray<{ value: 'all' | PaymentStatus, lab
   { value: 'waived', label: t('status.waived') },
 ])
 
-watch(() => route.query.tab, (val) => {
-  activeTab.value = val === 'alerts' ? 'alerts' : 'all'
+watch(() => [route.query.tab, route.query.classId, route.query.status], ([tab, cid, st]) => {
+  activeTab.value = tab === 'alerts' ? 'alerts' : 'all'
+  classFilter.value = typeof cid === 'string' && cid ? cid : 'all'
+  statusFilter.value = (typeof st === 'string' && VALID_PAYMENT_STATUSES.has(st) ? st : 'all') as 'all' | PaymentStatus
 })
 
-watch(activeTab, (tab) => {
-  const nextQuery = { ...route.query }
+watch([activeTab, classFilter, statusFilter], ([tab, cid, st]) => {
+  const nextQuery: Record<string, any> = { ...route.query }
   if (tab === 'alerts')
     nextQuery.tab = 'alerts'
   else
     delete nextQuery.tab
+  if (cid && cid !== 'all')
+    nextQuery.classId = cid
+  else
+    delete nextQuery.classId
+  if (st && st !== 'all')
+    nextQuery.status = st
+  else
+    delete nextQuery.status
   router.replace({ query: nextQuery })
 })
 

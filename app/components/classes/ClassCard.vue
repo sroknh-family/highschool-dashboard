@@ -4,8 +4,10 @@ import type { ClassDTO } from '#shared/types/domain'
 withDefaults(defineProps<{
   item: ClassDTO
   busy?: boolean
+  pendingRequestCount?: number
 }>(), {
   busy: false,
+  pendingRequestCount: 0,
 })
 
 defineEmits<{
@@ -37,6 +39,11 @@ const { formatMoney } = useFormatters()
             <Badge :variant="item.active ? 'default' : 'secondary'">
               {{ item.active ? t('common.active') : t('common.archived') }}
             </Badge>
+            <NuxtLink v-if="pendingRequestCount > 0" to="/admin/approvals">
+              <Badge variant="outline" class="border-amber-500/50 text-amber-600 hover:bg-amber-500/10">
+                {{ pendingRequestCount }} pending
+              </Badge>
+            </NuxtLink>
           </div>
         </div>
         <div class="flex shrink-0 items-center gap-1.5">
@@ -100,10 +107,16 @@ const { formatMoney } = useFormatters()
       </p>
     </CardContent>
 
-    <CardFooter class="flex gap-2 pt-2">
+    <CardFooter class="flex flex-wrap gap-2 pt-2">
       <Button variant="outline" size="sm" class="pressable flex-1" :disabled="busy" @click="$emit('manageStudents', item)">
         <Icon name="i-lucide-users" class="mr-1.5 size-3.5" />
         {{ t('classes.manageStudents') }}
+      </Button>
+      <Button variant="outline" size="sm" class="pressable" as-child>
+        <NuxtLink :to="`/admin/payments?classId=${item.id}`">
+          <Icon name="i-lucide-credit-card" class="mr-1.5 size-3.5" />
+          {{ t('classes.payments') }}
+        </NuxtLink>
       </Button>
       <Button variant="outline" size="sm" class="pressable" as-child>
         <NuxtLink :to="item.grade ? `/admin/documents?grade=${encodeURIComponent(item.grade)}` : `/admin/documents?classId=${item.id}`">

@@ -102,6 +102,52 @@ function openReceipt(id: string | null) {
       </AlertDescription>
     </Alert>
 
+    <Alert
+      v-if="summary && (summary.pendingUserApprovals > 0 || summary.pendingClassRequests > 0 || summary.unassignedStudentsCount > 0)"
+      class="border-amber-500/40 bg-amber-500/5"
+    >
+      <Icon name="i-lucide-bell" class="size-4 text-amber-600" />
+      <AlertTitle>{{ t('dashboard.actionNeeded') }}</AlertTitle>
+      <AlertDescription class="mt-2 flex flex-wrap items-center gap-2">
+        <Button
+          v-if="summary.pendingUserApprovals > 0"
+          size="sm"
+          variant="outline"
+          class="pressable border-amber-500/40 bg-background"
+          as-child
+        >
+          <NuxtLink to="/admin/approvals">
+            <Icon name="i-lucide-user-check" class="mr-1.5 size-3.5 text-amber-600" />
+            {{ summary.pendingUserApprovals }} new Telegram account(s)
+          </NuxtLink>
+        </Button>
+        <Button
+          v-if="summary.pendingClassRequests > 0"
+          size="sm"
+          variant="outline"
+          class="pressable border-amber-500/40 bg-background"
+          as-child
+        >
+          <NuxtLink to="/admin/approvals">
+            <Icon name="i-lucide-book-open-check" class="mr-1.5 size-3.5 text-amber-600" />
+            {{ summary.pendingClassRequests }} class application(s)
+          </NuxtLink>
+        </Button>
+        <Button
+          v-if="summary.unassignedStudentsCount > 0"
+          size="sm"
+          variant="outline"
+          class="pressable border-amber-500/40 bg-background"
+          as-child
+        >
+          <NuxtLink to="/admin/students?classId=none&status=active">
+            <Icon name="i-lucide-users" class="mr-1.5 size-3.5 text-amber-600" />
+            {{ summary.unassignedStudentsCount }} {{ t('dashboard.unassignedStudents') }}
+          </NuxtLink>
+        </Button>
+      </AlertDescription>
+    </Alert>
+
     <div v-if="pending && !summary" class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
       <Card v-for="i in 6" :key="i">
         <CardHeader class="pb-2">

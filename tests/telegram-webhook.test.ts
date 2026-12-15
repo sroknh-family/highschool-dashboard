@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
+  buildClassRequestKeyboard,
   buildPendingApprovalKeyboard,
   constantTimeEqual,
   parseApprovalCallbackData,
+  parseClassRequestCallbackData,
 } from '../server/utils/telegramBot'
 
 describe('telegram bot webhook helpers', () => {
@@ -39,6 +41,27 @@ describe('telegram bot webhook helpers', () => {
     const markup = buildPendingApprovalKeyboard(id)
     const buttons = markup.inline_keyboard.flat()
     expect(buttons).toHaveLength(3)
+    for (const btn of buttons) {
+      expect(new TextEncoder().encode(btn.callback_data).byteLength).toBeLessThanOrEqual(64)
+    }
+  })
+
+  it('parses class enrollment callback_data and builds inline keyboard within 64-byte limit', () => {
+    const reqId = '11111111-2222-3333-4444-555555555555'
+    expect(parseClassRequestCallbackData(`approve_class_req:${reqId}`)).toEqual({
+      action: 'approve_class_req',
+      requestId: reqId,
+    })
+    expect(parseClassRequestCallbackData(`reject_class_req:${reqId}`)).toEqual({
+      action: 'reject_class_req',
+      requestId: reqId,
+    })
+    expect(parseClassRequestCallbackData(`other:${reqId}`)).toBeNull()
+    expect(parseClassRequestCallbackData('approve_class_req:bad-id')).toBeNull()
+
+    const markup = buildClassRequestKeyboard(reqId)
+    const buttons = markup.inline_keyboard.flat()
+    expect(buttons).toHaveLength(2)
     for (const btn of buttons) {
       expect(new TextEncoder().encode(btn.callback_data).byteLength).toBeLessThanOrEqual(64)
     }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ClassDTO, StudentDTO } from '#shared/types/domain'
+import type { ClassDTO, ClassEnrollmentRequestDTO, StudentDTO } from '#shared/types/domain'
 import { CLASS_GRADES, CLASS_SUBJECTS, normalizeClassSubject } from '#shared/constants/content'
 import { toast } from 'vue-sonner'
 
@@ -14,10 +14,23 @@ const { data: classes, pending, error, refresh } = useInstantFetch<ClassDTO[]>('
 const { data: students, refresh: refreshStudents } = useInstantFetch<StudentDTO[]>('/api/students', {
   key: 'admin-students',
 })
+const { data: pendingRequests, refresh: refreshPendingRequests } = useInstantFetch<ClassEnrollmentRequestDTO[]>('/api/class-requests?status=pending', {
+  key: 'admin-pending-class-requests',
+})
 
-useLiveTopics(['classes', 'documents', 'students'], () => {
+useLiveTopics(['classes', 'documents', 'students', 'approvals'], () => {
   void refresh()
   void refreshStudents()
+  void refreshPendingRequests()
+})
+
+const pendingCountByClassId = computed(() => {
+  const counts = new Map<string, number>()
+  for (const req of pendingRequests.value ?? []) {
+    if (req.status === 'pending')
+      counts.set(req.class_id, (counts.get(req.class_id) ?? 0) + 1)
+  }
+  return counts
 })
 
 const search = ref('')
@@ -320,6 +333,7 @@ async function deleteClassItem(item: ClassDTO) {
           :key="item.id"
           :item="item"
           :busy="busyId === item.id"
+          :pending-request-count="pendingCountByClassId.get(item.id) ?? 0"
           @edit="openEdit"
           @manage-students="cls => managingStudentsClassId = cls.id"
           @toggle-active="toggleActive"

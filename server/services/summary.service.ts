@@ -55,15 +55,31 @@ async function fetchStudentsForSummary(
   return []
 }
 
+async function countPendingClassRequests(supabase: SupabaseClient): Promise<number> {
+  try {
+    const { count, error } = await supabase
+      .from('class_enrollment_requests')
+      .select('id', { count: 'exact', head: true })
+      .eq('status', 'pending')
+    if (error)
+      return 0
+    return count ?? 0
+  }
+  catch {
+    return 0
+  }
+}
+
 export async function getAdminSummary(supabase: SupabaseClient): Promise<AdminSummaryDTO> {
   const currentMonth = new Date().toISOString().slice(0, 7)
   const monthStartIso = `${currentMonth}-01T00:00:00.000Z`
   const last6Months = getLastNMonths(currentMonth, 6)
   const last6Periods = last6Months.map(m => `${m}-01`)
 
-  const [monthPayments, pendingRes, announcementRes, allStudentsRes, classMap, historyPayRes, recentPayRes] = await Promise.all([
+  const [monthPayments, pendingRes, pendingClassReqCount, announcementRes, allStudentsRes, classMap, historyPayRes, recentPayRes] = await Promise.all([
     getPaymentsByMonth(supabase, currentMonth),
     supabase.from('app_users').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
+    countPendingClassRequests(supabase),
     supabase
       .from('announcements')
       .select('id, title, body, category, pinned, created_at')
@@ -233,6 +249,10 @@ export async function getAdminSummary(supabase: SupabaseClient): Promise<AdminSu
       note: item.note,
     }))
 
+  const pendingUserApprovals = pendingRes.count ?? 0
+  const pendingClassRequests = pendingClassReqCount
+  const unassignedStudentsCount = monthPayments.items.filter(item => item.classId === null).length
+
   return {
     currentMonth,
     totalStudents,
@@ -248,7 +268,10 @@ export async function getAdminSummary(supabase: SupabaseClient): Promise<AdminSu
     waivedCount: monthPayments.waivedCount,
     alertCount: unpaidAlerts.length,
     unpaidAlerts,
-    pendingApprovals: pendingRes.count ?? 0,
+    pendingApprovals: pendingUserApprovals + pendingClassRequests,
+    pendingUserApprovals,
+    pendingClassRequests,
+    unassignedStudentsCount,
     revenueByMonth,
     recentPayments,
     latestAnnouncement: announcementRes.data ?? null,
