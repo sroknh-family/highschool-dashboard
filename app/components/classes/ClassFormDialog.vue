@@ -22,7 +22,8 @@ const emit = defineEmits<{
   'update:open': [value: boolean]
   'submit': [payload: {
     subject: string
-    grade: string | null
+    grade: string
+    group_name: string | null
     teacher_name: string
     schedule_time: string
     price: number
@@ -35,7 +36,8 @@ const emit = defineEmits<{
 const { t } = useLocale()
 
 const subject = ref<string>('Chemistry')
-const grade = ref<string>('Grade 12')
+const grade = ref<string>('Grade 9')
+const groupName = ref('')
 const teacherName = ref('')
 const selectedDays = ref<ClassDayKey[]>(['Mon', 'Wed', 'Fri'])
 const startTime = ref('16:00')
@@ -59,7 +61,7 @@ watch([() => props.open, () => props.classItem], ([isOpen, item]) => {
     const normalized = normalizeClassSubject(item.subject)
     const isKnown = CLASS_SUBJECTS.some(s => s.value === normalized)
     subject.value = isKnown ? normalized : 'Chemistry'
-    grade.value = item.grade ?? '__none__'
+    grade.value = CLASS_GRADES.some(g => g.value === item.grade) ? (item.grade as string) : 'Grade 9'
     const parsedSchedule = parseClassSchedule(item.schedule_time)
     selectedDays.value = parsedSchedule.days
     startTime.value = parsedSchedule.startTime
@@ -67,11 +69,12 @@ watch([() => props.open, () => props.classItem], ([isOpen, item]) => {
   }
   else {
     subject.value = 'Chemistry'
-    grade.value = 'Grade 12'
+    grade.value = 'Grade 9'
     selectedDays.value = ['Mon', 'Wed', 'Fri']
     startTime.value = '16:00'
     endTime.value = '17:00'
   }
+  groupName.value = item?.group_name ?? ''
   teacherName.value = item?.teacher_name ?? ''
   price.value = item ? String(item.price) : '80'
   currency.value = item?.currency ?? 'USD'
@@ -80,6 +83,7 @@ watch([() => props.open, () => props.classItem], ([isOpen, item]) => {
 }, { immediate: true })
 
 const isEditing = computed(() => Boolean(props.classItem))
+const isGradeValid = computed(() => CLASS_GRADES.some(g => g.value === grade.value))
 const isTimeRangeValid = computed(() => Boolean(startTime.value && endTime.value && endTime.value > startTime.value))
 const formattedSchedule = computed(() => formatClassSchedule(selectedDays.value, startTime.value, endTime.value))
 
@@ -99,6 +103,7 @@ function applyDayPreset(days: ClassDayKey[]) {
 function handleSubmit() {
   if (
     !subject.value.trim()
+    || !isGradeValid.value
     || !teacherName.value.trim()
     || selectedDays.value.length === 0
     || !isTimeRangeValid.value
@@ -110,7 +115,8 @@ function handleSubmit() {
   const numericPrice = Number(price.value)
   emit('submit', {
     subject: subject.value,
-    grade: grade.value === '__none__' ? null : grade.value,
+    grade: grade.value,
+    group_name: groupName.value.trim() || null,
     teacher_name: teacherName.value.trim(),
     schedule_time: formattedSchedule.value,
     price: Number.isFinite(numericPrice) && numericPrice >= 0 ? numericPrice : 0,
@@ -152,15 +158,12 @@ function handleSubmit() {
           </div>
 
           <div class="space-y-2">
-            <Label for="class-grade">Grade</Label>
+            <Label for="class-grade">Grade Category</Label>
             <Select v-model="grade">
               <SelectTrigger id="class-grade" class="w-full">
-                <SelectValue placeholder="Select grade" />
+                <SelectValue placeholder="Select grade (7–12)" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="__none__">
-                  No grade
-                </SelectItem>
                 <SelectItem
                   v-for="g in CLASS_GRADES"
                   :key="g.value"
@@ -170,6 +173,16 @@ function handleSubmit() {
                 </SelectItem>
               </SelectContent>
             </Select>
+          </div>
+
+          <div class="space-y-2 sm:col-span-2">
+            <Label for="class-group-name">{{ t('classes.groupName') }}</Label>
+            <Input
+              id="class-group-name"
+              v-model="groupName"
+              placeholder="e.g. Group A, Morning Class, BacII Prep"
+              maxlength="120"
+            />
           </div>
 
           <div class="space-y-2 sm:col-span-2">
@@ -303,7 +316,7 @@ function handleSubmit() {
           <Button
             type="submit"
             class="pressable"
-            :disabled="saving || selectedDays.length === 0 || !isTimeRangeValid"
+            :disabled="saving || !isGradeValid || selectedDays.length === 0 || !isTimeRangeValid"
           >
             {{ saving ? 'Saving...' : (isEditing ? 'Save Changes' : 'Create Class') }}
           </Button>

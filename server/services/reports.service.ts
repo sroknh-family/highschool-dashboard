@@ -6,6 +6,7 @@ import type {
   PaymentStatus,
 } from '#shared/types/domain'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { formatClassDisplayName } from '#shared/constants/content'
 import { resolvePaymentState } from '#shared/schemas/payments'
 import { roundCurrency } from '#shared/utils/tuition'
 import { createError } from 'h3'
@@ -209,7 +210,7 @@ export async function getFinancialReport(
     )
 
     const cls = classId ? classMap.get(classId) : null
-    const className = cls ? (cls.grade ? `${cls.subject} · ${cls.grade}` : cls.subject) : 'Unassigned'
+    const className = cls ? formatClassDisplayName(cls) : 'Unassigned'
 
     filteredRevenue += resolved.paidAmount
     if (resolved.remaining > 0) {

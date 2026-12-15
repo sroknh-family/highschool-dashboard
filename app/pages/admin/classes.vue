@@ -71,6 +71,7 @@ const filteredClasses = computed(() => {
     if (q) {
       const matches = c.subject.toLowerCase().includes(q)
         || (c.grade || '').toLowerCase().includes(q)
+        || (c.group_name || '').toLowerCase().includes(q)
         || c.teacher_name.toLowerCase().includes(q)
         || c.schedule_time.toLowerCase().includes(q)
         || (c.description || '').toLowerCase().includes(q)
@@ -113,7 +114,8 @@ async function handleClassStudentsUpdated() {
 
 async function handleSaveClass(payload: {
   subject: string
-  grade: string | null
+  grade: string
+  group_name: string | null
   teacher_name: string
   schedule_time: string
   price: number
@@ -269,7 +271,7 @@ async function deleteClassItem(item: ClassDTO) {
         <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
           <Input
             v-model="search"
-            placeholder="Search subject, grade, teacher, or time..."
+            placeholder="Search subject, grade, group, or teacher..."
             class="sm:w-64"
           />
           <Select v-model="gradeFilter">

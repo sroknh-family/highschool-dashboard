@@ -8,6 +8,7 @@ import type {
   ReceiptDTO,
 } from '#shared/types/domain'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { formatClassDisplayName } from '#shared/constants/content'
 import { resolvePaymentState } from '#shared/schemas/payments'
 import { calculateEffectiveTuition, computeDueDate, isPaymentOverdue, roundCurrency } from '#shared/utils/tuition'
 import { createError } from 'h3'
@@ -570,7 +571,7 @@ export async function upsertPayment(
       ? roundCurrency(resolved.paidAmount - prevPaidAmount)
       : resolved.paidAmount
     const cls: ClassSummaryDTO | null = studentRow?.class_id ? (classMap.get(studentRow.class_id) ?? null) : null
-    const className = cls ? (cls.grade ? `${cls.subject} · ${cls.grade}` : cls.subject) : null
+    const className = cls ? formatClassDisplayName(cls) : null
 
     receipt = await createReceiptForPayment(supabase, {
       paymentId: savedRow.id,

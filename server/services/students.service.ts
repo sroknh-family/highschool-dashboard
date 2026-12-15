@@ -135,6 +135,34 @@ export async function getStudentClassIdsForUser(
   return [...ids]
 }
 
+/**
+ * Resolve active assigned class IDs AND unique grade levels (e.g. Grade 9)
+ * for an authenticated Telegram account (`app_users.id`).
+ * Students see all documents for their enrolled grade across every academic year,
+ * while class-specific documents remain scoped to their enrolled class IDs.
+ */
+export async function getStudentAccessScopeForUser(
+  supabase: SupabaseClient,
+  appUserId: string,
+): Promise<{ classIds: string[], grades: string[] }> {
+  const classIds = await getStudentClassIdsForUser(supabase, appUserId)
+  if (classIds.length === 0)
+    return { classIds: [], grades: [] }
+
+  const classMap = await listClassSummariesMap(supabase)
+  const gradeSet = new Set<string>()
+  for (const cid of classIds) {
+    const grade = classMap.get(cid)?.grade
+    if (grade)
+      gradeSet.add(grade)
+  }
+
+  return {
+    classIds,
+    grades: [...gradeSet],
+  }
+}
+
 export async function listStudents(
   supabase: SupabaseClient,
   search?: string,

@@ -25,6 +25,50 @@ export function normalizeClassSubject(raw: string | null | undefined): string {
   return trimmed
 }
 
+export function normalizeAcademicYear(raw: string | null | undefined): string {
+  return String(raw || '')
+    .trim()
+    .replace(/[/–—]/g, '-')
+    .replace(/\s*-\s*/g, '-')
+}
+
+export function getAcademicYearOptions(
+  activeYear?: string | null,
+  extraYears: Array<string | null | undefined> = [],
+): string[] {
+  const normalizedActive = normalizeAcademicYear(activeYear)
+  const yearMatch = normalizedActive.match(/^(\d{4})/)
+  const baseStart = yearMatch ? Number(yearMatch[1]) : new Date().getUTCFullYear()
+
+  const set = new Set<string>()
+  for (let start = baseStart + 1; start >= baseStart - 5; start--) {
+    set.add(`${start}-${start + 1}`)
+  }
+
+  if (normalizedActive)
+    set.add(normalizedActive)
+
+  for (const extra of extraYears) {
+    const clean = normalizeAcademicYear(extra)
+    if (clean)
+      set.add(clean)
+  }
+
+  return [...set].sort((a, b) => b.localeCompare(a))
+}
+
+export function formatClassDisplayName(
+  cls: {
+    subject: string
+    grade?: string | null
+    group_name?: string | null
+  } | null | undefined,
+): string {
+  if (!cls)
+    return ''
+  return [cls.subject, cls.grade, cls.group_name].filter(Boolean).join(' · ')
+}
+
 export const DOCUMENT_CATEGORIES = [
   { value: 'general', label: 'General', icon: 'i-lucide-folder' },
   { value: 'notes', label: 'Lesson Notes', icon: 'i-lucide-book-open' },

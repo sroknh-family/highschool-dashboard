@@ -34,6 +34,7 @@ export async function getStudentPortalMe(
     return {
       student: null,
       currentMonth,
+      academicYear: settings.academic_year,
       currentPayment: null,
       receipts: [],
       paymentQrUrl: settings.payment_qr_url,
@@ -88,6 +89,7 @@ export async function getStudentPortalMe(
   return {
     student: detail.student,
     currentMonth,
+    academicYear: settings.academic_year,
     currentPayment,
     receipts: detail.receipts,
     paymentQrUrl: settings.payment_qr_url,

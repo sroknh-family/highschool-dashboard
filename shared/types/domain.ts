@@ -40,6 +40,7 @@ export interface ClassSummaryDTO {
   id: string
   subject: string
   grade: string | null
+  group_name: string | null
   teacher_name: string
   schedule_time: string
   price: number
@@ -163,6 +164,21 @@ export interface PaymentsMonthDTO {
   items: PaymentItemDTO[]
 }
 
+export interface DocumentFolderDTO {
+  id: string
+  name: string
+  parent_id: string | null
+  grade: string | null
+  academic_year: string | null
+  class_id: string | null
+  classInfo: ClassSummaryDTO | null
+  is_public: boolean
+  documentCount: number
+  subfolderCount: number
+  created_at: string
+  updated_at: string
+}
+
 export interface DocumentDTO {
   id: string
   title: string
@@ -170,9 +186,21 @@ export interface DocumentDTO {
   category: DocumentCategory
   class_id: string | null
   classInfo: ClassSummaryDTO | null
+  grade: string | null
+  academic_year: string | null
+  folder_id: string | null
+  is_public: boolean
   mime_type: string | null
   size_bytes: number | null
   created_at: string
+}
+
+export interface PublicLibraryDTO {
+  schoolName: string
+  logoUrl: string | null
+  academicYear: string
+  folders: DocumentFolderDTO[]
+  documents: DocumentDTO[]
 }
 
 export interface AnnouncementDTO {
@@ -340,6 +368,7 @@ export interface FinancialReportDTO {
 export interface StudentPortalMeDTO {
   student: StudentDTO | null
   currentMonth: string
+  academicYear: string
   currentPayment: {
     paymentId: string | null
     period: string

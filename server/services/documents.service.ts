@@ -5,10 +5,26 @@ import {
   ALLOWED_DOCUMENT_MIME_TYPES,
   DOCUMENT_EXTENSION_TO_MIME,
   MAX_DOCUMENT_BYTES,
+  normalizeAcademicYear,
 } from '#shared/constants/content'
 import { createError } from 'h3'
 import { resolveDownloadFilename } from '../utils/documentFilename'
 import { listClassSummariesMap } from './classes.service'
+
+interface RawDocRow {
+  id: string
+  title: string
+  description: string | null
+  category?: string | null
+  class_id?: string | null
+  grade?: string | null
+  academic_year?: string | null
+  folder_id?: string | null
+  is_public?: boolean | null
+  mime_type: string | null
+  size_bytes: number | null
+  created_at: string
+}
 
 function isMissingColumnError(err: { code?: string, message?: string } | null): boolean {
   if (!err)
@@ -18,27 +34,38 @@ function isMissingColumnError(err: { code?: string, message?: string } | null): 
     || /does not exist|schema cache/i.test(err.message || '')
 }
 
+export function canStudentAccessDocument(
+  doc: { class_id: string | null, grade: string | null, is_public?: boolean },
+  allowedClassIds: Set<string>,
+  allowedGrades: Set<string>,
+): boolean {
+  if (doc.is_public)
+    return true
+  if (doc.class_id !== null)
+    return allowedClassIds.has(doc.class_id)
+  if (doc.grade !== null)
+    return allowedGrades.has(doc.grade)
+  return true
+}
+
 function normalizeDocRow(
-  row: {
-    id: string
-    title: string
-    description: string | null
-    category?: string | null
-    class_id?: string | null
-    mime_type: string | null
-    size_bytes: number | null
-    created_at: string
-  },
+  row: RawDocRow,
   classMap?: Map<string, ClassSummaryDTO>,
+  stripPrivateClass = false,
 ): DocumentDTO {
-  const classId = row.class_id ?? null
+  const classId = stripPrivateClass ? null : (row.class_id ?? null)
+  const classInfo = classId && classMap ? (classMap.get(classId) ?? null) : null
   return {
     id: row.id,
     title: row.title,
     description: row.description,
     category: (row.category || 'general') as DocumentCategory,
     class_id: classId,
-    classInfo: classId && classMap ? (classMap.get(classId) ?? null) : null,
+    classInfo,
+    grade: row.grade ?? classInfo?.grade ?? null,
+    academic_year: row.academic_year ?? null,
+    folder_id: row.folder_id ?? null,
+    is_public: Boolean(row.is_public),
     mime_type: row.mime_type,
     size_bytes: row.size_bytes,
     created_at: row.created_at,
@@ -47,50 +74,58 @@ function normalizeDocRow(
 
 export async function listDocuments(
   supabase: SupabaseClient,
-  opts: { q?: string, category?: string, classId?: string, allowedClassIds?: string[] | null } = {},
+  opts: {
+    q?: string
+    category?: string
+    classId?: string
+    grade?: string
+    academicYear?: string
+    folderId?: string
+    visibility?: 'all' | 'public' | 'private'
+    publicOnly?: boolean
+    allowedClassIds?: string[] | null
+    allowedGrades?: string[] | null
+  } = {},
 ): Promise<DocumentDTO[]> {
   const [primaryRes, classMap] = await Promise.all([
     supabase
       .from('documents')
-      .select('id, title, description, category, class_id, mime_type, size_bytes, created_at')
+      .select('id, title, description, category, class_id, grade, academic_year, folder_id, is_public, mime_type, size_bytes, created_at')
       .order('created_at', { ascending: false }),
-    listClassSummariesMap(supabase),
+    opts.publicOnly
+      ? Promise.resolve(new Map<string, ClassSummaryDTO>())
+      : listClassSummariesMap(supabase),
   ])
 
-  let rawRows: Array<{
-    id: string
-    title: string
-    description: string | null
-    category?: string | null
-    class_id?: string | null
-    mime_type: string | null
-    size_bytes: number | null
-    created_at: string
-  }>
+  let rawRows: RawDocRow[]
 
   if (isMissingColumnError(primaryRes.error)) {
-    const withCatRes = await supabase
-      .from('documents')
-      .select('id, title, description, category, mime_type, size_bytes, created_at')
-      .order('created_at', { ascending: false })
-
-    if (!withCatRes.error) {
-      rawRows = withCatRes.data ?? []
-    }
-    else if (isMissingColumnError(withCatRes.error)) {
-      const fallbackRes = await supabase
+    const selects = [
+      'id, title, description, category, class_id, grade, academic_year, mime_type, size_bytes, created_at',
+      'id, title, description, category, class_id, mime_type, size_bytes, created_at',
+      'id, title, description, category, mime_type, size_bytes, created_at',
+      'id, title, description, mime_type, size_bytes, created_at',
+    ]
+    let resolved: RawDocRow[] | null = null
+    let lastError = primaryRes.error
+    for (const cols of selects) {
+      const res = await supabase
         .from('documents')
-        .select('id, title, description, mime_type, size_bytes, created_at')
+        .select(cols)
         .order('created_at', { ascending: false })
-
-      if (fallbackRes.error) {
-        throw createError({ statusCode: 500, message: fallbackRes.error.message })
+      if (!res.error) {
+        resolved = (res.data ?? []) as unknown as RawDocRow[]
+        break
       }
-      rawRows = fallbackRes.data ?? []
+      lastError = res.error
+      if (!isMissingColumnError(res.error)) {
+        throw createError({ statusCode: 500, message: res.error.message })
+      }
     }
-    else {
-      throw createError({ statusCode: 500, message: withCatRes.error.message })
+    if (!resolved) {
+      throw createError({ statusCode: 500, message: lastError?.message || 'Failed to load documents' })
     }
+    rawRows = resolved
   }
   else {
     if (primaryRes.error) {
@@ -99,11 +134,49 @@ export async function listDocuments(
     rawRows = primaryRes.data ?? []
   }
 
-  let items = rawRows.map(row => normalizeDocRow(row, classMap))
+  let items = rawRows.map(row => normalizeDocRow(row, classMap, Boolean(opts.publicOnly)))
 
-  if (opts.allowedClassIds !== undefined && opts.allowedClassIds !== null) {
-    const allowed = new Set(opts.allowedClassIds)
-    items = items.filter(d => d.class_id === null || allowed.has(d.class_id))
+  if (opts.publicOnly) {
+    items = items.filter(d => d.is_public)
+  }
+  else if (opts.allowedClassIds !== undefined && opts.allowedClassIds !== null) {
+    const allowedClassSet = new Set(opts.allowedClassIds)
+    const allowedGradeSet = new Set(
+      opts.allowedGrades !== undefined && opts.allowedGrades !== null
+        ? opts.allowedGrades
+        : opts.allowedClassIds
+            .map(id => classMap.get(id)?.grade)
+            .filter((g): g is string => Boolean(g)),
+    )
+    items = items.filter(d => canStudentAccessDocument(d, allowedClassSet, allowedGradeSet))
+  }
+
+  if (opts.visibility === 'public') {
+    items = items.filter(d => d.is_public)
+  }
+  else if (opts.visibility === 'private') {
+    items = items.filter(d => !d.is_public)
+  }
+
+  const folderId = String(opts.folderId || '').trim()
+  if (folderId === 'root') {
+    items = items.filter(d => !d.folder_id)
+  }
+  else if (folderId && folderId !== 'all') {
+    items = items.filter(d => d.folder_id === folderId)
+  }
+
+  const grade = String(opts.grade || '').trim()
+  if (grade === 'general') {
+    items = items.filter(d => !d.grade && !d.class_id)
+  }
+  else if (grade && grade !== 'all') {
+    items = items.filter(d => d.grade === grade)
+  }
+
+  const academicYear = normalizeAcademicYear(opts.academicYear)
+  if (academicYear && academicYear !== 'all') {
+    items = items.filter(d => d.academic_year === academicYear)
   }
 
   const category = String(opts.category || '').trim()
@@ -124,10 +197,26 @@ export async function listDocuments(
     items = items.filter(d =>
       d.title.toLowerCase().includes(q)
       || (d.description || '').toLowerCase().includes(q)
+      || (d.grade || '').toLowerCase().includes(q)
+      || (d.academic_year || '').toLowerCase().includes(q)
       || (d.classInfo?.subject || '').toLowerCase().includes(q)
+      || (d.classInfo?.group_name || '').toLowerCase().includes(q)
       || (d.classInfo?.teacher_name || '').toLowerCase().includes(q),
     )
   }
+
+  items.sort((a, b) => {
+    const yearA = a.academic_year || ''
+    const yearB = b.academic_year || ''
+    if (yearA !== yearB) {
+      if (!yearA)
+        return 1
+      if (!yearB)
+        return -1
+      return yearB.localeCompare(yearA)
+    }
+    return b.created_at.localeCompare(a.created_at)
+  })
 
   return items
 }
@@ -142,6 +231,10 @@ export async function uploadDocument(
     description: string | null
     category: DocumentCategory
     classId?: string | null
+    grade?: string | null
+    academicYear?: string | null
+    folderId?: string | null
+    isPublic?: boolean
     uploadedBy: string
   },
 ): Promise<DocumentDTO> {
@@ -180,25 +273,62 @@ export async function uploadDocument(
     throw createError({ statusCode: 500, message: `Storage upload failed: ${uploadError.message}` })
   }
 
-  const primaryRes = await supabase
-    .from('documents')
-    .insert({
-      title: params.title,
-      description: params.description,
-      category: params.category,
-      class_id: params.classId ?? null,
-      storage_path: storagePath,
-      mime_type: resolvedMime,
-      size_bytes: sizeBytes,
-      uploaded_by: params.uploadedBy,
-    })
-    .select('id, title, description, category, class_id, mime_type, size_bytes, created_at')
-    .single()
+  const normalizedYear = params.academicYear ? normalizeAcademicYear(params.academicYear) : null
+  const cleanupStorage = async () => {
+    await supabase.storage.from('documents').remove([storagePath]).catch(() => {})
+  }
 
-  if (isMissingColumnError(primaryRes.error)) {
-    const withCatRes = await supabase
-      .from('documents')
-      .insert({
+  const attempts: Array<{
+    payload: Record<string, unknown>
+    select: string
+  }> = [
+    {
+      payload: {
+        title: params.title,
+        description: params.description,
+        category: params.category,
+        class_id: params.classId ?? null,
+        grade: params.grade ?? null,
+        academic_year: normalizedYear,
+        folder_id: params.folderId ?? null,
+        is_public: Boolean(params.isPublic),
+        storage_path: storagePath,
+        mime_type: resolvedMime,
+        size_bytes: sizeBytes,
+        uploaded_by: params.uploadedBy,
+      },
+      select: 'id, title, description, category, class_id, grade, academic_year, folder_id, is_public, mime_type, size_bytes, created_at',
+    },
+    {
+      payload: {
+        title: params.title,
+        description: params.description,
+        category: params.category,
+        class_id: params.classId ?? null,
+        grade: params.grade ?? null,
+        academic_year: normalizedYear,
+        storage_path: storagePath,
+        mime_type: resolvedMime,
+        size_bytes: sizeBytes,
+        uploaded_by: params.uploadedBy,
+      },
+      select: 'id, title, description, category, class_id, grade, academic_year, mime_type, size_bytes, created_at',
+    },
+    {
+      payload: {
+        title: params.title,
+        description: params.description,
+        category: params.category,
+        class_id: params.classId ?? null,
+        storage_path: storagePath,
+        mime_type: resolvedMime,
+        size_bytes: sizeBytes,
+        uploaded_by: params.uploadedBy,
+      },
+      select: 'id, title, description, category, class_id, mime_type, size_bytes, created_at',
+    },
+    {
+      payload: {
         title: params.title,
         description: params.description,
         category: params.category,
@@ -206,41 +336,45 @@ export async function uploadDocument(
         mime_type: resolvedMime,
         size_bytes: sizeBytes,
         uploaded_by: params.uploadedBy,
-      })
-      .select('id, title, description, category, mime_type, size_bytes, created_at')
-      .single()
-
-    if (!withCatRes.error && withCatRes.data) {
-      return normalizeDocRow(withCatRes.data)
-    }
-
-    const fallbackRes = await supabase
-      .from('documents')
-      .insert({
+      },
+      select: 'id, title, description, category, mime_type, size_bytes, created_at',
+    },
+    {
+      payload: {
         title: params.title,
         description: params.description,
         storage_path: storagePath,
         mime_type: resolvedMime,
         size_bytes: sizeBytes,
         uploaded_by: params.uploadedBy,
-      })
-      .select('id, title, description, mime_type, size_bytes, created_at')
+      },
+      select: 'id, title, description, mime_type, size_bytes, created_at',
+    },
+  ]
+
+  let lastError: { code?: string, message?: string } | null = null
+  for (const attempt of attempts) {
+    const res = await supabase
+      .from('documents')
+      .insert(attempt.payload)
+      .select(attempt.select)
       .single()
 
-    if (fallbackRes.error || !fallbackRes.data) {
-      await supabase.storage.from('documents').remove([storagePath]).catch(() => {})
-      throw createError({ statusCode: 500, message: fallbackRes.error?.message || 'Failed to save document metadata' })
+    if (!res.error && res.data) {
+      const row = res.data as unknown as RawDocRow
+      const classMap = row.class_id ? await listClassSummariesMap(supabase) : undefined
+      return normalizeDocRow(row, classMap)
     }
-    return normalizeDocRow(fallbackRes.data)
+
+    lastError = res.error
+    if (!isMissingColumnError(res.error)) {
+      await cleanupStorage()
+      throw createError({ statusCode: 500, message: res.error?.message || 'Failed to save document metadata' })
+    }
   }
 
-  if (primaryRes.error || !primaryRes.data) {
-    await supabase.storage.from('documents').remove([storagePath]).catch(() => {})
-    throw createError({ statusCode: 500, message: primaryRes.error?.message || 'Failed to save document metadata' })
-  }
-
-  const classMap = primaryRes.data.class_id ? await listClassSummariesMap(supabase) : undefined
-  return normalizeDocRow(primaryRes.data, classMap)
+  await cleanupStorage()
+  throw createError({ statusCode: 500, message: lastError?.message || 'Failed to save document metadata' })
 }
 
 export async function updateDocument(
@@ -257,6 +391,14 @@ export async function updateDocument(
     updateFields.category = input.category
   if (input.class_id !== undefined)
     updateFields.class_id = input.class_id
+  if (input.grade !== undefined)
+    updateFields.grade = input.grade || null
+  if (input.academic_year !== undefined)
+    updateFields.academic_year = input.academic_year ? normalizeAcademicYear(input.academic_year) : null
+  if (input.folder_id !== undefined)
+    updateFields.folder_id = input.folder_id
+  if (input.is_public !== undefined)
+    updateFields.is_public = input.is_public
 
   if (Object.keys(updateFields).length === 0) {
     throw createError({ statusCode: 400, message: 'No fields to update' })
@@ -266,10 +408,56 @@ export async function updateDocument(
     .from('documents')
     .update(updateFields)
     .eq('id', id)
-    .select('id, title, description, category, class_id, mime_type, size_bytes, created_at')
+    .select('id, title, description, category, class_id, grade, academic_year, folder_id, is_public, mime_type, size_bytes, created_at')
     .maybeSingle()
 
   if (isMissingColumnError(primaryRes.error)) {
+    const without0011 = { ...updateFields }
+    delete without0011.folder_id
+    delete without0011.is_public
+
+    if (Object.keys(without0011).length > 0) {
+      const with0010 = await supabase
+        .from('documents')
+        .update(without0011)
+        .eq('id', id)
+        .select('id, title, description, category, class_id, grade, academic_year, mime_type, size_bytes, created_at')
+        .maybeSingle()
+
+      if (!with0010.error) {
+        if (!with0010.data)
+          throw createError({ statusCode: 404, message: 'Document not found' })
+        const classMap = with0010.data.class_id ? await listClassSummariesMap(supabase) : undefined
+        return normalizeDocRow(with0010.data, classMap)
+      }
+      if (!isMissingColumnError(with0010.error)) {
+        throw createError({ statusCode: 500, message: with0010.error.message })
+      }
+    }
+
+    const withoutGradeYearFields = { ...without0011 }
+    delete withoutGradeYearFields.grade
+    delete withoutGradeYearFields.academic_year
+
+    if (Object.keys(withoutGradeYearFields).length > 0) {
+      const withClassRes = await supabase
+        .from('documents')
+        .update(withoutGradeYearFields)
+        .eq('id', id)
+        .select('id, title, description, category, class_id, mime_type, size_bytes, created_at')
+        .maybeSingle()
+
+      if (!withClassRes.error) {
+        if (!withClassRes.data)
+          throw createError({ statusCode: 404, message: 'Document not found' })
+        const classMap = withClassRes.data.class_id ? await listClassSummariesMap(supabase) : undefined
+        return normalizeDocRow(withClassRes.data, classMap)
+      }
+      if (!isMissingColumnError(withClassRes.error)) {
+        throw createError({ statusCode: 500, message: withClassRes.error.message })
+      }
+    }
+
     const fallbackFields: Record<string, unknown> = {}
     if (input.title !== undefined)
       fallbackFields.title = input.title
@@ -350,25 +538,56 @@ export async function deleteDocument(supabase: SupabaseClient, id: string) {
 export async function createDocumentDownloadUrl(
   supabase: SupabaseClient,
   id: string,
-  opts: { inline?: boolean, allowedClassIds?: string[] | null } = {},
+  opts: {
+    inline?: boolean
+    publicOnly?: boolean
+    allowedClassIds?: string[] | null
+    allowedGrades?: string[] | null
+  } = {},
 ) {
   const primary = await supabase
     .from('documents')
-    .select('id, title, storage_path, mime_type, class_id')
+    .select('id, title, storage_path, mime_type, class_id, grade, is_public')
     .eq('id', id)
     .maybeSingle()
 
-  let doc: { id: string, title: string, storage_path: string, mime_type: string | null, class_id?: string | null } | null
-  if (isMissingColumnError(primary.error)) {
-    const fallback = await supabase
-      .from('documents')
-      .select('id, title, storage_path, mime_type')
-      .eq('id', id)
-      .maybeSingle()
+  let doc: {
+    id: string
+    title: string
+    storage_path: string
+    mime_type: string | null
+    class_id?: string | null
+    grade?: string | null
+    is_public?: boolean | null
+  } | null
 
-    if (fallback.error)
-      throw createError({ statusCode: 500, message: fallback.error.message })
-    doc = fallback.data
+  if (isMissingColumnError(primary.error)) {
+    const selects = [
+      'id, title, storage_path, mime_type, class_id, grade',
+      'id, title, storage_path, mime_type, class_id',
+      'id, title, storage_path, mime_type',
+    ]
+    let resolved: typeof doc = null
+    let lastErr = primary.error
+    for (const cols of selects) {
+      const res = await supabase
+        .from('documents')
+        .select(cols)
+        .eq('id', id)
+        .maybeSingle()
+      if (!res.error) {
+        resolved = res.data as typeof doc
+        lastErr = null
+        break
+      }
+      lastErr = res.error
+      if (!isMissingColumnError(res.error)) {
+        throw createError({ statusCode: 500, message: res.error.message })
+      }
+    }
+    if (lastErr)
+      throw createError({ statusCode: 500, message: lastErr.message })
+    doc = resolved
   }
   else {
     if (primary.error)
@@ -379,9 +598,27 @@ export async function createDocumentDownloadUrl(
   if (!doc)
     throw createError({ statusCode: 404, message: 'Document not found' })
 
-  if (opts.allowedClassIds !== undefined && opts.allowedClassIds !== null && doc.class_id) {
-    if (!opts.allowedClassIds.includes(doc.class_id)) {
-      throw createError({ statusCode: 403, message: 'This document belongs to another class.' })
+  if (opts.publicOnly) {
+    if (!doc.is_public) {
+      throw createError({ statusCode: 404, message: 'Document not found' })
+    }
+  }
+  else if (opts.allowedClassIds !== undefined && opts.allowedClassIds !== null) {
+    const allowedClassSet = new Set(opts.allowedClassIds)
+    let allowedGradesList = opts.allowedGrades
+    if (allowedGradesList === undefined || allowedGradesList === null) {
+      const classMap = await listClassSummariesMap(supabase)
+      allowedGradesList = opts.allowedClassIds
+        .map(cid => classMap.get(cid)?.grade)
+        .filter((g): g is string => Boolean(g))
+    }
+    const allowedGradeSet = new Set(allowedGradesList)
+    if (!canStudentAccessDocument({
+      class_id: doc.class_id ?? null,
+      grade: doc.grade ?? null,
+      is_public: Boolean(doc.is_public),
+    }, allowedClassSet, allowedGradeSet)) {
+      throw createError({ statusCode: 403, message: 'This document belongs to another grade or class.' })
     }
   }
 

@@ -6,6 +6,7 @@ import type {
   RecentPaymentActivityDTO,
 } from '#shared/types/domain'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { formatClassDisplayName } from '#shared/constants/content'
 import { getLastNMonths, roundCurrency } from '#shared/utils/tuition'
 import { listClassSummariesMap } from './classes.service'
 import { getPaymentsByMonth } from './payments.service'
@@ -186,7 +187,7 @@ export async function getAdminSummary(supabase: SupabaseClient): Promise<AdminSu
       studentId: r.student_id,
       studentCode: stu?.student_code ?? null,
       fullName: stu?.full_name || 'Student',
-      className: cls ? (cls.grade ? `${cls.subject} · ${cls.grade}` : cls.subject) : null,
+      className: cls ? formatClassDisplayName(cls) : null,
       period: String(r.period || '').slice(0, 7),
       amountPaid: roundCurrency(paidAmount),
       totalFee: roundCurrency(totalFee),

@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import type { AnnouncementDTO, ClassDTO, DocumentDTO, ReceiptDTO, ScheduleSlotDTO, StudentPortalMeDTO } from '#shared/types/domain'
-import { CLASS_GRADES, CLASS_SUBJECTS, DOCUMENT_CATEGORIES, normalizeClassSubject, WEEKDAYS_SHORT } from '#shared/constants/content'
+import type { AnnouncementDTO, ClassDTO, DocumentDTO, DocumentFolderDTO, ReceiptDTO, ScheduleSlotDTO, StudentPortalMeDTO } from '#shared/types/domain'
+import { CLASS_GRADES, CLASS_SUBJECTS, DOCUMENT_CATEGORIES, normalizeAcademicYear, normalizeClassSubject, WEEKDAYS_SHORT } from '#shared/constants/content'
+import { buildFolderPathMap, getFolderBreadcrumb } from '~/utils/documentFolders'
 
 definePageMeta({
   layout: 'student',
@@ -29,6 +30,9 @@ const { data: announcements, pending: loadingAnn, refresh: refreshAnnouncements 
 const { data: documents, pending: loadingDocs, refresh: refreshDocuments } = useInstantFetch<DocumentDTO[]>('/api/documents', {
   key: 'student-documents',
 })
+const { data: docFolders, pending: loadingFolders, refresh: refreshDocFolders } = useInstantFetch<DocumentFolderDTO[]>('/api/document-folders', {
+  key: 'student-document-folders',
+})
 const { data: schedule, refresh: refreshSchedule } = useInstantFetch<ScheduleSlotDTO[]>('/api/schedule', {
   key: 'student-schedule',
 })
@@ -40,6 +44,7 @@ useLiveTopics(['announcements', 'documents', 'schedule', 'classes', 'settings'],
   void refreshPortalMe()
   void refreshAnnouncements()
   void refreshDocuments()
+  void refreshDocFolders()
   void refreshSchedule()
   void refreshClasses()
 })
@@ -53,9 +58,31 @@ const preloadedReceipt = ref<ReceiptDTO | null>(null)
 
 const docSearch = ref('')
 const docCategory = ref('all')
+const selectedDocYear = ref('all')
+const currentFolderId = ref<string | null>(null)
 const selectedSubject = ref<'all' | 'Chemistry' | 'Mathematic'>('all')
 const selectedGrade = ref<string>('all')
 const selectedClass = ref('all')
+
+watch(docFolders, (list) => {
+  if (currentFolderId.value && list && !list.some(f => f.id === currentFolderId.value)) {
+    currentFolderId.value = null
+  }
+})
+
+const folderPathMap = computed(() => buildFolderPathMap(docFolders.value ?? []))
+const folderBreadcrumb = computed(() => getFolderBreadcrumb(docFolders.value ?? [], currentFolderId.value))
+const currentFolder = computed(() => folderBreadcrumb.value[folderBreadcrumb.value.length - 1] ?? null)
+const isSearchingDocs = computed(() => Boolean(docSearch.value.trim()))
+
+const currentAcademicYear = computed(() =>
+  normalizeAcademicYear(portalMe.value?.academicYear) || '',
+)
+
+const studentGradeSummary = computed(() => {
+  const grades = [...new Set((classes.value ?? []).map(c => c.grade).filter((g): g is string => Boolean(g)))]
+  return grades.join(', ')
+})
 
 const subjectOptions: ReadonlyArray<{ value: 'all' | 'Chemistry' | 'Mathematic', label: string }> = [
   { value: 'all', label: 'All Subjects' },
@@ -82,23 +109,151 @@ const docCategoryOptions = computed(() => [
   ...DOCUMENT_CATEGORIES.map(c => ({ value: c.value, label: c.label })),
 ])
 
+const docYearOptions = computed(() => {
+  const yearSet = new Set<string>()
+  for (const doc of documents.value ?? []) {
+    const yr = normalizeAcademicYear(doc.academic_year)
+    if (yr)
+      yearSet.add(yr)
+  }
+  for (const folder of docFolders.value ?? []) {
+    const yr = normalizeAcademicYear(folder.academic_year)
+    if (yr)
+      yearSet.add(yr)
+  }
+  const sorted = [...yearSet].sort((a, b) => b.localeCompare(a))
+  return [
+    { value: 'all', label: t('documents.allYears') },
+    ...sorted.map(yr => ({
+      value: yr,
+      label: yr === currentAcademicYear.value ? `${yr} · ${t('documents.currentYear')}` : yr,
+    })),
+  ]
+})
+
+const filteredFolders = computed(() => {
+  const list = docFolders.value ?? []
+  const q = docSearch.value.trim().toLowerCase()
+  const activeClassObj = selectedClass.value !== 'all'
+    ? (classes.value ?? []).find(c => c.id === selectedClass.value) ?? null
+    : null
+
+  return list.filter((folder) => {
+    const folderGrade = folder.grade || folder.classInfo?.grade || null
+    const folderYear = normalizeAcademicYear(folder.academic_year)
+
+    const matchesYear = selectedDocYear.value === 'all' || folderYear === selectedDocYear.value
+    const matchesClass = selectedClass.value === 'all'
+      || folder.is_public
+      || folder.class_id === selectedClass.value
+      || (!folder.class_id && activeClassObj?.grade && folderGrade === activeClassObj.grade)
+    const matchesSubject = selectedSubject.value === 'all'
+      || folder.is_public
+      || !folder.classInfo
+      || normalizeClassSubject(folder.classInfo.subject) === selectedSubject.value
+    const matchesGrade = selectedGrade.value === 'all' || folder.is_public || folderGrade === selectedGrade.value
+    const pathLabel = (folderPathMap.value.get(folder.id) || folder.name).toLowerCase()
+    const matchesQuery = !q
+      || folder.name.toLowerCase().includes(q)
+      || pathLabel.includes(q)
+      || (folderGrade || '').toLowerCase().includes(q)
+      || folderYear.toLowerCase().includes(q)
+
+    return matchesYear && matchesClass && matchesSubject && matchesGrade && matchesQuery
+  })
+})
+
 const filteredDocuments = computed(() => {
   const list = documents.value ?? []
   const q = docSearch.value.trim().toLowerCase()
+  const activeClassObj = selectedClass.value !== 'all'
+    ? (classes.value ?? []).find(c => c.id === selectedClass.value) ?? null
+    : null
+
   return list.filter((doc) => {
+    const docGrade = doc.grade || doc.classInfo?.grade || null
+    const docYear = normalizeAcademicYear(doc.academic_year)
+
     const matchesCat = docCategory.value === 'all' || doc.category === docCategory.value
-    const matchesClass = selectedClass.value === 'all' || doc.class_id === selectedClass.value
+    const matchesYear = selectedDocYear.value === 'all' || docYear === selectedDocYear.value
+    const matchesClass = selectedClass.value === 'all'
+      || doc.is_public
+      || doc.class_id === selectedClass.value
+      || (!doc.class_id && activeClassObj?.grade && docGrade === activeClassObj.grade)
     const matchesSubject = selectedSubject.value === 'all'
-      || normalizeClassSubject(doc.classInfo?.subject) === selectedSubject.value
-    const matchesGrade = selectedGrade.value === 'all' || doc.classInfo?.grade === selectedGrade.value
+      || doc.is_public
+      || !doc.classInfo
+      || normalizeClassSubject(doc.classInfo.subject) === selectedSubject.value
+    const matchesGrade = selectedGrade.value === 'all' || doc.is_public || docGrade === selectedGrade.value
+    const folderLabel = doc.folder_id ? (folderPathMap.value.get(doc.folder_id) || '').toLowerCase() : ''
     const matchesQuery = !q
       || doc.title.toLowerCase().includes(q)
       || (doc.description || '').toLowerCase().includes(q)
+      || folderLabel.includes(q)
+      || (docGrade || '').toLowerCase().includes(q)
+      || docYear.toLowerCase().includes(q)
       || (doc.classInfo?.subject || '').toLowerCase().includes(q)
+      || (doc.classInfo?.group_name || '').toLowerCase().includes(q)
       || (doc.classInfo?.grade || '').toLowerCase().includes(q)
-    return matchesCat && matchesClass && matchesSubject && matchesGrade && matchesQuery
+    return matchesCat && matchesYear && matchesClass && matchesSubject && matchesGrade && matchesQuery
   })
 })
+
+const visibleFolderIdSet = computed(() => new Set(filteredFolders.value.map(f => f.id)))
+
+const displayedFolders = computed(() => {
+  if (isSearchingDocs.value)
+    return filteredFolders.value
+  if (!currentFolderId.value)
+    return filteredFolders.value.filter(f => !f.parent_id || !visibleFolderIdSet.value.has(f.parent_id))
+  return filteredFolders.value.filter(f => f.parent_id === currentFolderId.value)
+})
+
+const displayedDocuments = computed(() => {
+  if (isSearchingDocs.value)
+    return filteredDocuments.value
+  if (!currentFolderId.value)
+    return filteredDocuments.value.filter(d => !d.folder_id || !visibleFolderIdSet.value.has(d.folder_id))
+  return filteredDocuments.value.filter(d => d.folder_id === currentFolderId.value)
+})
+
+const groupedDocumentsByYear = computed(() => {
+  const groups = new Map<string, DocumentDTO[]>()
+  for (const doc of displayedDocuments.value) {
+    const key = normalizeAcademicYear(doc.academic_year) || 'Other'
+    const existing = groups.get(key)
+    if (existing)
+      existing.push(doc)
+    else
+      groups.set(key, [doc])
+  }
+
+  return [...groups.entries()]
+    .sort(([a], [b]) => {
+      if (a === 'Other')
+        return 1
+      if (b === 'Other')
+        return -1
+      return b.localeCompare(a)
+    })
+    .map(([year, docs]) => ({
+      year,
+      isCurrent: Boolean(currentAcademicYear.value) && year === currentAcademicYear.value,
+      docs,
+    }))
+})
+
+function openFolder(folderId: string | null) {
+  currentFolderId.value = folderId
+}
+
+function goBackFolder() {
+  if (!currentFolder.value) {
+    currentFolderId.value = null
+    return
+  }
+  currentFolderId.value = currentFolder.value.parent_id ?? null
+}
 
 function toggleClassFilter(classId: string) {
   selectedClass.value = selectedClass.value === classId ? 'all' : classId
@@ -350,6 +505,9 @@ function openReceipt(receipt: ReceiptDTO) {
                   <p class="font-semibold leading-snug">
                     {{ cls.subject }}
                   </p>
+                  <p v-if="cls.group_name" class="text-xs font-medium text-primary">
+                    {{ cls.group_name }}
+                  </p>
                   <Badge v-if="cls.grade" variant="outline" class="text-[11px]">
                     {{ cls.grade }}
                   </Badge>
@@ -387,14 +545,25 @@ function openReceipt(receipt: ReceiptDTO) {
     </MotionReveal>
 
     <MotionReveal as="section" :delay="130" class="space-y-3">
-      <h2 class="text-lg font-semibold tracking-tight">
-        {{ t('nav.documents') }}
-      </h2>
+      <div class="space-y-0.5">
+        <h2 class="text-lg font-semibold tracking-tight">
+          {{ t('nav.documents') }}
+        </h2>
+        <p class="text-xs text-muted-foreground">
+          {{ studentGradeSummary ? `${studentGradeSummary} · ` : '' }}Browse current and past academic year materials.
+        </p>
+      </div>
 
       <div class="space-y-2.5">
+        <MotionFilterPills
+          v-if="docYearOptions.length > 2"
+          v-model="selectedDocYear"
+          :options="docYearOptions"
+          button-class="min-h-9"
+        />
         <Input
           v-model="docSearch"
-          placeholder="Search handouts, worksheets..."
+          placeholder="Search folders, handouts, worksheets, year..."
           class="h-11"
         />
         <MotionFilterPills
@@ -404,67 +573,200 @@ function openReceipt(receipt: ReceiptDTO) {
         />
       </div>
 
-      <MotionCardSkeleton v-if="loadingDocs && !documents" :count="2" />
+      <!-- Folder Breadcrumb Bar -->
+      <div
+        v-if="currentFolder && !isSearchingDocs"
+        class="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/30 px-3 py-2"
+      >
+        <div class="flex flex-wrap items-center gap-1.5">
+          <Button variant="ghost" size="sm" class="pressable min-h-10 px-2.5" @click="goBackFolder">
+            <Icon name="i-lucide-arrow-left" class="mr-1.5 size-4" />
+            {{ t('documents.back') }}
+          </Button>
+          <span class="text-muted-foreground">|</span>
+          <button
+            type="button"
+            class="rounded px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+            @click="openFolder(null)"
+          >
+            {{ t('documents.allFolders') }}
+          </button>
+          <template v-for="(crumb, idx) in folderBreadcrumb" :key="crumb.id">
+            <Icon name="i-lucide-chevron-right" class="size-3.5 text-muted-foreground" />
+            <button
+              type="button"
+              class="rounded px-2 py-1 text-xs font-medium transition-colors"
+              :class="idx === folderBreadcrumb.length - 1 ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-muted hover:text-foreground'"
+              @click="openFolder(crumb.id)"
+            >
+              {{ crumb.name }}
+            </button>
+          </template>
+        </div>
+        <div class="flex flex-wrap items-center gap-1">
+          <Badge v-if="currentFolder.is_public" variant="default" class="text-[10px]">
+            {{ t('documents.public') }}
+          </Badge>
+          <Badge v-if="currentFolder.grade" variant="outline" class="text-[10px]">
+            {{ currentFolder.grade }}
+          </Badge>
+        </div>
+      </div>
 
-      <TransitionGroup v-else-if="filteredDocuments.length > 0" name="list" tag="div" class="flex flex-col gap-3">
-        <Card v-for="doc in filteredDocuments" :key="doc.id" class="motion-card">
-          <CardContent class="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
-            <div class="flex items-start gap-3">
-              <Icon :name="documentFileIcon(doc.mime_type, doc.title)" class="mt-1 size-5 shrink-0 text-primary" />
-              <div class="space-y-1">
-                <div class="flex flex-wrap items-center gap-2">
-                  <p class="font-medium leading-snug">
-                    {{ doc.title }}
-                  </p>
-                  <Badge v-if="doc.classInfo" variant="outline" class="text-xs">
-                    {{ formatClassLabel(doc.classInfo) }}
-                  </Badge>
-                  <Badge variant="secondary" class="text-xs">
-                    {{ documentCategoryLabel(doc.category) }}
-                  </Badge>
+      <MotionCardSkeleton v-if="(loadingDocs && !documents) || (loadingFolders && !docFolders)" :count="2" />
+
+      <div v-else-if="displayedFolders.length > 0 || groupedDocumentsByYear.length > 0" class="space-y-5">
+        <!-- Folder Cards -->
+        <div v-if="displayedFolders.length > 0" class="space-y-2.5">
+          <div class="flex items-center gap-2">
+            <Icon name="i-lucide-folder" class="size-4 text-primary" />
+            <h3 class="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+              {{ isSearchingDocs ? 'Matching Folders' : (currentFolder ? 'Subfolders' : 'Folders') }}
+            </h3>
+            <span class="text-xs text-muted-foreground tabular-nums">
+              · {{ displayedFolders.length }}
+            </span>
+          </div>
+
+          <div class="grid gap-3 sm:grid-cols-2">
+            <button
+              v-for="folder in displayedFolders"
+              :key="folder.id"
+              type="button"
+              class="text-left"
+              @click="openFolder(folder.id)"
+            >
+              <Card class="motion-card pressable h-full transition-colors hover:border-primary/40">
+                <CardContent class="flex items-center justify-between gap-3 p-4">
+                  <div class="flex min-w-0 items-center gap-3">
+                    <div class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                      <Icon :name="folder.is_public ? 'i-lucide-folder-heart' : 'i-lucide-folder'" class="size-5" />
+                    </div>
+                    <div class="min-w-0 space-y-1">
+                      <p class="truncate font-semibold leading-snug">
+                        {{ folder.name }}
+                      </p>
+                      <p v-if="isSearchingDocs && folder.parent_id" class="truncate text-[11px] text-muted-foreground">
+                        {{ folderPathMap.get(folder.id) }}
+                      </p>
+                      <div class="flex flex-wrap items-center gap-1">
+                        <Badge v-if="folder.is_public" variant="default" class="text-[10px]">
+                          {{ t('documents.public') }}
+                        </Badge>
+                        <Badge v-if="folder.grade" variant="outline" class="text-[10px]">
+                          {{ folder.grade }}
+                        </Badge>
+                        <Badge v-if="folder.academic_year" variant="outline" class="font-mono text-[10px]">
+                          {{ folder.academic_year }}
+                        </Badge>
+                      </div>
+                      <p class="text-xs text-muted-foreground tabular-nums">
+                        {{ folder.subfolderCount > 0 ? `${folder.subfolderCount} folder(s) · ` : '' }}{{ folder.documentCount }} file(s)
+                      </p>
+                    </div>
+                  </div>
+                  <Icon name="i-lucide-chevron-right" class="size-4 shrink-0 text-muted-foreground" />
+                </CardContent>
+              </Card>
+            </button>
+          </div>
+        </div>
+
+        <!-- Files grouped by Academic Year -->
+        <div
+          v-for="group in groupedDocumentsByYear"
+          :key="group.year"
+          class="space-y-2.5"
+        >
+          <div class="flex items-center gap-2">
+            <Icon name="i-lucide-calendar" class="size-4 text-primary" />
+            <h3 class="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+              {{ group.year }}
+            </h3>
+            <Badge v-if="group.isCurrent" variant="default" class="text-[10px]">
+              {{ t('documents.currentYear') }}
+            </Badge>
+            <Badge v-else-if="group.year !== 'Other'" variant="outline" class="text-[10px]">
+              {{ t('documents.pastYear') }}
+            </Badge>
+            <span class="text-xs text-muted-foreground tabular-nums">
+              · {{ group.docs.length }}
+            </span>
+          </div>
+
+          <TransitionGroup name="list" tag="div" class="flex flex-col gap-3">
+            <Card v-for="doc in group.docs" :key="doc.id" class="motion-card">
+              <CardContent class="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+                <div class="flex items-start gap-3">
+                  <Icon :name="documentFileIcon(doc.mime_type, doc.title)" class="mt-1 size-5 shrink-0 text-primary" />
+                  <div class="space-y-1">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <p class="font-medium leading-snug">
+                        {{ doc.title }}
+                      </p>
+                      <Badge v-if="doc.is_public" variant="default" class="text-xs">
+                        {{ t('documents.public') }}
+                      </Badge>
+                      <Badge v-if="doc.grade" variant="outline" class="text-xs">
+                        {{ doc.grade }}
+                      </Badge>
+                      <Badge v-if="doc.academic_year" variant="outline" class="font-mono text-[11px]">
+                        {{ doc.academic_year }}
+                      </Badge>
+                      <Badge v-if="doc.classInfo" variant="outline" class="text-xs">
+                        {{ formatClassLabel(doc.classInfo) }}
+                      </Badge>
+                      <Badge variant="secondary" class="text-xs">
+                        {{ documentCategoryLabel(doc.category) }}
+                      </Badge>
+                    </div>
+                    <p v-if="isSearchingDocs && doc.folder_id" class="text-xs text-primary">
+                      📁 {{ folderPathMap.get(doc.folder_id) }}
+                    </p>
+                    <p v-if="doc.description" class="text-sm text-muted-foreground">
+                      {{ doc.description }}
+                    </p>
+                    <p class="text-xs text-muted-foreground">
+                      {{ formatDate(doc.created_at) }} · {{ formatBytes(doc.size_bytes) }}
+                    </p>
+                  </div>
                 </div>
-                <p v-if="doc.description" class="text-sm text-muted-foreground">
-                  {{ doc.description }}
-                </p>
-                <p class="text-xs text-muted-foreground">
-                  {{ formatDate(doc.created_at) }} · {{ formatBytes(doc.size_bytes) }}
-                </p>
-              </div>
-            </div>
-            <div class="flex flex-wrap gap-2 sm:shrink-0">
-              <Button
-                variant="outline"
-                class="pressable min-h-11 flex-1 sm:flex-initial sm:px-4"
-                as-child
-              >
-                <a
-                  :href="`/api/documents/${doc.id}/download?redirect=1&inline=1`"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  <Icon name="i-lucide-eye" class="mr-2 size-4" />
-                  {{ t('common.view') }}
-                </a>
-              </Button>
-              <Button
-                class="pressable min-h-11 flex-1 sm:flex-initial sm:px-5"
-                as-child
-              >
-                <a :href="`/api/documents/${doc.id}/download?redirect=1`">
-                  <Icon name="i-lucide-download" class="mr-2 size-4" />
-                  {{ t('common.download') }}
-                </a>
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      </TransitionGroup>
+                <div class="flex flex-wrap gap-2 sm:shrink-0">
+                  <Button
+                    variant="outline"
+                    class="pressable min-h-11 flex-1 sm:flex-initial sm:px-4"
+                    as-child
+                  >
+                    <a
+                      :href="`/api/documents/${doc.id}/download?redirect=1&inline=1`"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      <Icon name="i-lucide-eye" class="mr-2 size-4" />
+                      {{ t('common.view') }}
+                    </a>
+                  </Button>
+                  <Button
+                    class="pressable min-h-11 flex-1 sm:flex-initial sm:px-5"
+                    as-child
+                  >
+                    <a :href="`/api/documents/${doc.id}/download?redirect=1`">
+                      <Icon name="i-lucide-download" class="mr-2 size-4" />
+                      {{ t('common.download') }}
+                    </a>
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          </TransitionGroup>
+        </div>
+      </div>
 
       <MotionEmptyState
         v-else
         illustration="empty-docs"
         card
-        :description="docSearch || docCategory !== 'all' || selectedClass !== 'all' || selectedSubject !== 'all' || selectedGrade !== 'all' ? 'No documents match your filter.' : 'No class documents have been uploaded yet.'"
+        :description="docSearch || docCategory !== 'all' || selectedDocYear !== 'all' || selectedClass !== 'all' || selectedSubject !== 'all' || selectedGrade !== 'all' ? 'No documents match your filter.' : (currentFolder ? 'This folder has no files yet.' : 'No class documents have been uploaded yet.')"
       />
     </MotionReveal>
 

@@ -27,6 +27,9 @@ const { formatMoney } = useFormatters()
           <CardTitle class="truncate text-lg leading-snug">
             {{ item.subject }}
           </CardTitle>
+          <p v-if="item.group_name" class="truncate text-xs font-medium text-primary">
+            {{ item.group_name }}
+          </p>
           <div class="flex flex-wrap items-center gap-1.5">
             <Badge v-if="item.grade" variant="outline">
               {{ item.grade }}
@@ -103,7 +106,7 @@ const { formatMoney } = useFormatters()
         {{ t('classes.manageStudents') }}
       </Button>
       <Button variant="outline" size="sm" class="pressable" as-child>
-        <NuxtLink :to="`/admin/documents?classId=${item.id}`">
+        <NuxtLink :to="item.grade ? `/admin/documents?grade=${encodeURIComponent(item.grade)}` : `/admin/documents?classId=${item.id}`">
           <Icon name="i-lucide-folder-open" class="mr-1.5 size-3.5" />
           Docs
         </NuxtLink>

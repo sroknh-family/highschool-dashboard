@@ -75,32 +75,50 @@ describe('shared Zod validation schemas', () => {
     expect(updateDocumentSchema.safeParse({ category: 'invalid_cat' }).success).toBe(false)
   })
 
-  it('validates class create and update schemas with subject normalization and grade', () => {
+  it('validates class create and update schemas with subject normalization and required grade category', () => {
     const chemParsed = createClassSchema.parse({
       subject: 'chemistry',
       grade: 'Grade 12',
+      group_name: 'BacII Evening',
       teacher_name: 'Teacher Sros',
       schedule_time: 'Mon & Wed 18:00–19:30',
       price: '80',
     })
     expect(chemParsed.subject).toBe('Chemistry')
     expect(chemParsed.grade).toBe('Grade 12')
+    expect(chemParsed.group_name).toBe('BacII Evening')
     expect(chemParsed.price).toBe(80)
     expect(chemParsed.currency).toBe('USD')
     expect(chemParsed.active).toBe(true)
 
     const mathParsed = createClassSchema.parse({
       subject: 'math',
-      grade: null,
+      grade: 'Grade 9',
       teacher_name: 'Teacher Sok',
       schedule_time: 'Tue & Thu 17:00',
       price: 50,
     })
     expect(mathParsed.subject).toBe('Mathematic')
-    expect(mathParsed.grade).toBeNull()
+    expect(mathParsed.grade).toBe('Grade 9')
+
+    expect(createClassSchema.safeParse({
+      subject: 'Mathematic',
+      teacher_name: 'Teacher Sros',
+      schedule_time: 'Mon 18:00',
+      price: 80,
+    }).success).toBe(false)
+
+    expect(createClassSchema.safeParse({
+      subject: 'Mathematic',
+      grade: null,
+      teacher_name: 'Teacher Sros',
+      schedule_time: 'Mon 18:00',
+      price: 80,
+    }).success).toBe(false)
 
     expect(createClassSchema.safeParse({
       subject: 'Physics',
+      grade: 'Grade 12',
       teacher_name: 'Teacher Sros',
       schedule_time: 'Mon 18:00',
       price: 80,
@@ -116,12 +134,13 @@ describe('shared Zod validation schemas', () => {
 
     expect(createClassSchema.safeParse({
       subject: 'Mathematic',
+      grade: 'Grade 8',
       teacher_name: 'Teacher Sros',
       schedule_time: 'Mon 18:00',
       price: -10,
     }).success).toBe(false)
 
-    expect(updateClassSchema.safeParse({ subject: 'mathematics', grade: 'Grade 11', price: 95, active: false }).success).toBe(true)
+    expect(updateClassSchema.safeParse({ subject: 'mathematics', grade: 'Grade 11', group_name: 'Group A', price: 95, active: false }).success).toBe(true)
   })
 
   it('validates announcement create and update schemas', () => {

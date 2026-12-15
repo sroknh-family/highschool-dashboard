@@ -7,6 +7,7 @@ interface ClassRow {
   id: string
   subject: string
   grade?: string | null
+  group_name?: string | null
   teacher_name: string
   schedule_time: string
   price: number | string
@@ -19,6 +20,7 @@ interface ClassRow {
 
 const MIGRATION_HINT = 'Classes table is not set up yet. Please run supabase/migrations/0004_classes.sql in Supabase SQL Editor first.'
 const GRADE_MIGRATION_HINT = 'Class grade requires running supabase/migrations/0005_class_grade_and_student_class.sql in Supabase SQL Editor first.'
+const GROUP_MIGRATION_HINT = 'Class group name requires running supabase/migrations/0010_class_group_and_document_grade_year.sql in Supabase SQL Editor first.'
 
 export function isMissingClassesSchemaError(err: { code?: string, message?: string } | null): boolean {
   if (!err)
@@ -36,6 +38,7 @@ function normalizeClassRow(row: ClassRow, documentCount = 0, studentCount = 0): 
     id: row.id,
     subject: row.subject,
     grade: row.grade ?? null,
+    group_name: row.group_name ?? null,
     teacher_name: row.teacher_name,
     schedule_time: row.schedule_time,
     price: Number.isFinite(numericPrice) ? numericPrice : 0,
@@ -52,20 +55,32 @@ function normalizeClassRow(row: ClassRow, documentCount = 0, studentCount = 0): 
 export async function listClassSummariesMap(supabase: SupabaseClient): Promise<Map<string, ClassSummaryDTO>> {
   const primary = await supabase
     .from('classes')
-    .select('id, subject, grade, teacher_name, schedule_time, price, currency')
+    .select('id, subject, grade, group_name, teacher_name, schedule_time, price, currency')
 
   let rows: Array<Record<string, any>>
   if (isMissingClassesSchemaError(primary.error)) {
-    const fallback = await supabase
+    const withGrade = await supabase
       .from('classes')
-      .select('id, subject, teacher_name, schedule_time, price, currency')
+      .select('id, subject, grade, teacher_name, schedule_time, price, currency')
 
-    if (fallback.error) {
-      if (isMissingClassesSchemaError(fallback.error))
-        return new Map()
-      throw createError({ statusCode: 500, message: fallback.error.message })
+    if (!withGrade.error) {
+      rows = withGrade.data ?? []
     }
-    rows = fallback.data ?? []
+    else if (isMissingClassesSchemaError(withGrade.error)) {
+      const fallback = await supabase
+        .from('classes')
+        .select('id, subject, teacher_name, schedule_time, price, currency')
+
+      if (fallback.error) {
+        if (isMissingClassesSchemaError(fallback.error))
+          return new Map()
+        throw createError({ statusCode: 500, message: fallback.error.message })
+      }
+      rows = fallback.data ?? []
+    }
+    else {
+      throw createError({ statusCode: 500, message: withGrade.error.message })
+    }
   }
   else {
     if (primary.error) {
@@ -81,6 +96,7 @@ export async function listClassSummariesMap(supabase: SupabaseClient): Promise<M
       id: row.id,
       subject: row.subject,
       grade: (row.grade as string | null | undefined) ?? null,
+      group_name: (row.group_name as string | null | undefined) ?? null,
       teacher_name: row.teacher_name,
       schedule_time: row.schedule_time,
       price: Number.isFinite(price) ? price : 0,
@@ -96,37 +112,65 @@ export async function listClasses(
 ): Promise<ClassDTO[]> {
   let classesQuery = supabase
     .from('classes')
-    .select('id, subject, grade, teacher_name, schedule_time, price, currency, description, active, created_at, updated_at')
+    .select('id, subject, grade, group_name, teacher_name, schedule_time, price, currency, description, active, created_at, updated_at')
     .order('active', { ascending: false })
     .order('created_at', { ascending: false })
 
   if (opts.activeOnly)
     classesQuery = classesQuery.eq('active', true)
 
+  const docsPromise = supabase
+    .from('documents')
+    .select('id, class_id, grade')
+    .then(async (res) => {
+      if (isMissingClassesSchemaError(res.error)) {
+        return supabase.from('documents').select('id, class_id')
+      }
+      return res
+    })
+
   const [primaryClassesRes, docsRes, studentsRes] = await Promise.all([
     classesQuery,
-    supabase.from('documents').select('id, class_id'),
+    docsPromise,
     supabase.from('students').select('id, class_id').eq('active', true),
   ])
 
   let rawClasses: ClassRow[]
   if (isMissingClassesSchemaError(primaryClassesRes.error)) {
-    let fallbackQuery = supabase
+    let withGradeQuery = supabase
       .from('classes')
-      .select('id, subject, teacher_name, schedule_time, price, currency, description, active, created_at, updated_at')
+      .select('id, subject, grade, teacher_name, schedule_time, price, currency, description, active, created_at, updated_at')
       .order('active', { ascending: false })
       .order('created_at', { ascending: false })
 
     if (opts.activeOnly)
-      fallbackQuery = fallbackQuery.eq('active', true)
+      withGradeQuery = withGradeQuery.eq('active', true)
 
-    const fallbackClassesRes = await fallbackQuery
-    if (fallbackClassesRes.error) {
-      if (isMissingClassesSchemaError(fallbackClassesRes.error))
-        return []
-      throw createError({ statusCode: 500, message: fallbackClassesRes.error.message })
+    const withGradeRes = await withGradeQuery
+    if (!withGradeRes.error) {
+      rawClasses = (withGradeRes.data ?? []) as ClassRow[]
     }
-    rawClasses = (fallbackClassesRes.data ?? []) as ClassRow[]
+    else if (isMissingClassesSchemaError(withGradeRes.error)) {
+      let fallbackQuery = supabase
+        .from('classes')
+        .select('id, subject, teacher_name, schedule_time, price, currency, description, active, created_at, updated_at')
+        .order('active', { ascending: false })
+        .order('created_at', { ascending: false })
+
+      if (opts.activeOnly)
+        fallbackQuery = fallbackQuery.eq('active', true)
+
+      const fallbackClassesRes = await fallbackQuery
+      if (fallbackClassesRes.error) {
+        if (isMissingClassesSchemaError(fallbackClassesRes.error))
+          return []
+        throw createError({ statusCode: 500, message: fallbackClassesRes.error.message })
+      }
+      rawClasses = (fallbackClassesRes.data ?? []) as ClassRow[]
+    }
+    else {
+      throw createError({ statusCode: 500, message: withGradeRes.error.message })
+    }
   }
   else {
     if (primaryClassesRes.error)
@@ -134,12 +178,16 @@ export async function listClasses(
     rawClasses = (primaryClassesRes.data ?? []) as ClassRow[]
   }
 
-  const docCounts = new Map<string, number>()
+  const classDocCounts = new Map<string, number>()
+  const gradeSharedDocCounts = new Map<string, number>()
   if (!docsRes.error) {
     for (const doc of docsRes.data ?? []) {
-      const cid = (doc as { class_id?: string | null }).class_id
-      if (cid) {
-        docCounts.set(cid, (docCounts.get(cid) ?? 0) + 1)
+      const typed = doc as { class_id?: string | null, grade?: string | null }
+      if (typed.class_id) {
+        classDocCounts.set(typed.class_id, (classDocCounts.get(typed.class_id) ?? 0) + 1)
+      }
+      else if (typed.grade) {
+        gradeSharedDocCounts.set(typed.grade, (gradeSharedDocCounts.get(typed.grade) ?? 0) + 1)
       }
     }
   }
@@ -160,9 +208,11 @@ export async function listClasses(
     throw createError({ statusCode: 500, message: studentsRes.error.message })
   }
 
-  let items = rawClasses.map(row =>
-    normalizeClassRow(row, docCounts.get(row.id) ?? 0, studentCounts.get(row.id) ?? 0),
-  )
+  let items = rawClasses.map((row) => {
+    const classDocs = classDocCounts.get(row.id) ?? 0
+    const gradeSharedDocs = row.grade ? (gradeSharedDocCounts.get(row.grade) ?? 0) : 0
+    return normalizeClassRow(row, classDocs + gradeSharedDocs, studentCounts.get(row.id) ?? 0)
+  })
 
   if (opts.allowedClassIds !== undefined && opts.allowedClassIds !== null) {
     const allowed = new Set(opts.allowedClassIds)
@@ -174,6 +224,7 @@ export async function listClasses(
     items = items.filter(c =>
       c.subject.toLowerCase().includes(q)
       || (c.grade || '').toLowerCase().includes(q)
+      || (c.group_name || '').toLowerCase().includes(q)
       || c.teacher_name.toLowerCase().includes(q)
       || c.schedule_time.toLowerCase().includes(q)
       || (c.description || '').toLowerCase().includes(q),
@@ -188,7 +239,8 @@ export async function createClass(supabase: SupabaseClient, input: CreateClassIn
     .from('classes')
     .insert({
       subject: input.subject,
-      grade: input.grade ?? null,
+      grade: input.grade,
+      group_name: input.group_name || null,
       teacher_name: input.teacher_name,
       schedule_time: input.schedule_time,
       price: input.price,
@@ -196,18 +248,19 @@ export async function createClass(supabase: SupabaseClient, input: CreateClassIn
       description: input.description || null,
       active: input.active ?? true,
     })
-    .select('id, subject, grade, teacher_name, schedule_time, price, currency, description, active, created_at, updated_at')
+    .select('id, subject, grade, group_name, teacher_name, schedule_time, price, currency, description, active, created_at, updated_at')
     .single()
 
   if (isMissingClassesSchemaError(error)) {
-    if (input.grade) {
-      throw createError({ statusCode: 400, message: GRADE_MIGRATION_HINT })
+    if (input.group_name) {
+      throw createError({ statusCode: 400, message: GROUP_MIGRATION_HINT })
     }
 
-    const fallback = await supabase
+    const withGrade = await supabase
       .from('classes')
       .insert({
         subject: input.subject,
+        grade: input.grade,
         teacher_name: input.teacher_name,
         schedule_time: input.schedule_time,
         price: input.price,
@@ -215,17 +268,43 @@ export async function createClass(supabase: SupabaseClient, input: CreateClassIn
         description: input.description || null,
         active: input.active ?? true,
       })
-      .select('id, subject, teacher_name, schedule_time, price, currency, description, active, created_at, updated_at')
+      .select('id, subject, grade, teacher_name, schedule_time, price, currency, description, active, created_at, updated_at')
       .single()
 
-    if (fallback.error) {
-      if (isMissingClassesSchemaError(fallback.error)) {
-        throw createError({ statusCode: 400, message: MIGRATION_HINT })
-      }
-      throw createError({ statusCode: 500, message: fallback.error.message })
+    if (!withGrade.error) {
+      return normalizeClassRow(withGrade.data as ClassRow, 0, 0)
     }
 
-    return normalizeClassRow(fallback.data as ClassRow, 0, 0)
+    if (isMissingClassesSchemaError(withGrade.error)) {
+      if (input.grade) {
+        throw createError({ statusCode: 400, message: GRADE_MIGRATION_HINT })
+      }
+
+      const fallback = await supabase
+        .from('classes')
+        .insert({
+          subject: input.subject,
+          teacher_name: input.teacher_name,
+          schedule_time: input.schedule_time,
+          price: input.price,
+          currency: input.currency || 'USD',
+          description: input.description || null,
+          active: input.active ?? true,
+        })
+        .select('id, subject, teacher_name, schedule_time, price, currency, description, active, created_at, updated_at')
+        .single()
+
+      if (fallback.error) {
+        if (isMissingClassesSchemaError(fallback.error)) {
+          throw createError({ statusCode: 400, message: MIGRATION_HINT })
+        }
+        throw createError({ statusCode: 500, message: fallback.error.message })
+      }
+
+      return normalizeClassRow(fallback.data as ClassRow, 0, 0)
+    }
+
+    throw createError({ statusCode: 500, message: withGrade.error.message })
   }
 
   if (error) {
@@ -245,6 +324,8 @@ export async function updateClass(
     updateFields.subject = input.subject
   if (input.grade !== undefined)
     updateFields.grade = input.grade || null
+  if (input.group_name !== undefined)
+    updateFields.group_name = input.group_name || null
   if (input.teacher_name !== undefined)
     updateFields.teacher_name = input.teacher_name
   if (input.schedule_time !== undefined)
@@ -268,32 +349,54 @@ export async function updateClass(
     .from('classes')
     .update(updateFields)
     .eq('id', id)
-    .select('id, subject, grade, teacher_name, schedule_time, price, currency, description, active, created_at, updated_at')
+    .select('id, subject, grade, group_name, teacher_name, schedule_time, price, currency, description, active, created_at, updated_at')
     .maybeSingle()
 
   let resolvedRow: ClassRow | null = null
   if (isMissingClassesSchemaError(error)) {
-    if (input.grade !== undefined && input.grade !== null) {
-      throw createError({ statusCode: 400, message: GRADE_MIGRATION_HINT })
+    if (input.group_name !== undefined && input.group_name !== null && input.group_name !== '') {
+      throw createError({ statusCode: 400, message: GROUP_MIGRATION_HINT })
     }
 
-    const fallbackFields = { ...updateFields }
-    delete fallbackFields.grade
+    const withoutGroupFields = { ...updateFields }
+    delete withoutGroupFields.group_name
 
-    const fallback = await supabase
+    const withGrade = await supabase
       .from('classes')
-      .update(fallbackFields)
+      .update(withoutGroupFields)
       .eq('id', id)
-      .select('id, subject, teacher_name, schedule_time, price, currency, description, active, created_at, updated_at')
+      .select('id, subject, grade, teacher_name, schedule_time, price, currency, description, active, created_at, updated_at')
       .maybeSingle()
 
-    if (fallback.error) {
-      if (isMissingClassesSchemaError(fallback.error)) {
-        throw createError({ statusCode: 400, message: MIGRATION_HINT })
-      }
-      throw createError({ statusCode: 500, message: fallback.error.message })
+    if (!withGrade.error) {
+      resolvedRow = withGrade.data as ClassRow | null
     }
-    resolvedRow = fallback.data as ClassRow | null
+    else if (isMissingClassesSchemaError(withGrade.error)) {
+      if (input.grade !== undefined && input.grade !== null) {
+        throw createError({ statusCode: 400, message: GRADE_MIGRATION_HINT })
+      }
+
+      const fallbackFields = { ...withoutGroupFields }
+      delete fallbackFields.grade
+
+      const fallback = await supabase
+        .from('classes')
+        .update(fallbackFields)
+        .eq('id', id)
+        .select('id, subject, teacher_name, schedule_time, price, currency, description, active, created_at, updated_at')
+        .maybeSingle()
+
+      if (fallback.error) {
+        if (isMissingClassesSchemaError(fallback.error)) {
+          throw createError({ statusCode: 400, message: MIGRATION_HINT })
+        }
+        throw createError({ statusCode: 500, message: fallback.error.message })
+      }
+      resolvedRow = fallback.data as ClassRow | null
+    }
+    else {
+      throw createError({ statusCode: 500, message: withGrade.error.message })
+    }
   }
   else {
     if (error) {
@@ -306,11 +409,17 @@ export async function updateClass(
     throw createError({ statusCode: 404, message: 'Class not found' })
   }
 
-  const [docsRes, stuRes] = await Promise.all([
+  const [classDocsRes, sharedGradeDocsRes, stuRes] = await Promise.all([
     supabase
       .from('documents')
       .select('id', { count: 'exact', head: true })
       .eq('class_id', id),
+    resolvedRow.grade
+      ? supabase
+          .from('documents')
+          .select('id', { count: 'exact', head: true })
+          .eq('grade', resolvedRow.grade)
+      : Promise.resolve({ count: 0, error: null }),
     supabase
       .from('students')
       .select('id', { count: 'exact', head: true })
@@ -318,7 +427,19 @@ export async function updateClass(
       .eq('active', true),
   ])
 
-  const docCount = !docsRes.error ? (docsRes.count ?? 0) : 0
+  let docCount = !classDocsRes.error ? (classDocsRes.count ?? 0) : 0
+  if (resolvedRow.grade && !sharedGradeDocsRes.error) {
+    // Also check grade-shared docs (where class_id is null) without double-counting class_id docs
+    const { data: gradeDocs, error: gradeDocsErr } = await supabase
+      .from('documents')
+      .select('id, class_id')
+      .eq('grade', resolvedRow.grade)
+    if (!gradeDocsErr) {
+      const sharedOnly = (gradeDocs ?? []).filter(d => !(d as { class_id?: string | null }).class_id).length
+      docCount += sharedOnly
+    }
+  }
+
   const stuCount = !stuRes.error ? (stuRes.count ?? 0) : 0
   return normalizeClassRow(resolvedRow, docCount, stuCount)
 }

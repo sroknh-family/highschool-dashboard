@@ -1,5 +1,5 @@
 import type { AnnouncementCategory, DocumentCategory, PaymentMethod } from '#shared/types/domain'
-import { ANNOUNCEMENT_CATEGORIES, DOCUMENT_CATEGORIES } from '#shared/constants/content'
+import { ANNOUNCEMENT_CATEGORIES, DOCUMENT_CATEGORIES, formatClassDisplayName } from '#shared/constants/content'
 
 export function useFormatters() {
   const { displayCurrency, t } = useLocale()
@@ -105,10 +105,10 @@ export function useFormatters() {
     return t('method.cash')
   }
 
-  function formatClassLabel(cls: { subject: string, grade?: string | null } | null | undefined): string {
-    if (!cls)
-      return ''
-    return cls.grade ? `${cls.subject} · ${cls.grade}` : cls.subject
+  function formatClassLabel(
+    cls: { subject: string, grade?: string | null, group_name?: string | null } | null | undefined,
+  ): string {
+    return formatClassDisplayName(cls)
   }
 
   return {

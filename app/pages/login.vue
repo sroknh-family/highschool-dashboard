@@ -80,6 +80,13 @@ const errorMsg = computed(() => {
               {{ locale === 'km' ? 'ចូលប្រើតាម Telegram' : 'Log in with Telegram' }}
             </Button>
           </a>
+
+          <Button variant="outline" class="pressable h-10 w-full gap-2 text-sm" as-child>
+            <NuxtLink to="/library">
+              <Icon name="i-lucide-folder-open" class="size-4 text-primary" />
+              {{ locale === 'km' ? 'បើកមើលបណ្ណាល័យសិក្សាសាធារណៈ' : 'Browse Public Study Library' }}
+            </NuxtLink>
+          </Button>
         </CardContent>
         <CardFooter class="justify-center">
           <p class="text-center text-xs text-muted-foreground">

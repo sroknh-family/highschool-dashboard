@@ -1,5 +1,5 @@
 import { createDocumentDownloadUrl } from '../../../services/documents.service'
-import { getStudentClassIdsForUser } from '../../../services/students.service'
+import { getStudentAccessScopeForUser } from '../../../services/students.service'
 
 export default defineEventHandler(async (event) => {
   const user = await requireUser(event)
@@ -8,13 +8,14 @@ export default defineEventHandler(async (event) => {
   const redirect = query.redirect === '1' || query.redirect === 'true'
   const inline = query.inline === '1' || query.inline === 'true'
   const supabase = createSupabaseAdmin(event)
-  const allowedClassIds = user.role === 'admin'
+  const scope = user.role === 'admin'
     ? null
-    : await getStudentClassIdsForUser(supabase, user.userId)
+    : await getStudentAccessScopeForUser(supabase, user.userId)
 
   const result = await createDocumentDownloadUrl(supabase, id, {
     inline,
-    allowedClassIds,
+    allowedClassIds: scope ? scope.classIds : null,
+    allowedGrades: scope ? scope.grades : null,
   })
   setHeader(event, 'Cache-Control', 'no-store')
 

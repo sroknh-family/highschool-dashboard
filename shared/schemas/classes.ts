@@ -13,7 +13,8 @@ export const classGradeSchema = z.enum(gradeValues, { message: 'Invalid grade le
 
 export const createClassSchema = z.object({
   subject: classSubjectSchema,
-  grade: classGradeSchema.nullable().optional(),
+  grade: classGradeSchema,
+  group_name: z.string().trim().max(120).nullable().optional(),
   teacher_name: z.string().trim().min(1, 'Teacher name is required').max(120),
   schedule_time: z.string().trim().min(1, 'Class time is required').max(120),
   price: z.coerce.number().min(0, 'Price must be 0 or more').max(100000),
