@@ -439,6 +439,10 @@ export interface PayWayCheckoutDTO {
   status: PayWayTransactionStatus
   isSandbox: boolean
   items: Array<{ name: string, quantity: number, price: number }>
+  receiptId?: string | null
+  receiptNumber?: string | null
+  receipt?: ReceiptDTO | null
+  apv?: string | null
 }
 
 export interface PayWayStatusDTO {

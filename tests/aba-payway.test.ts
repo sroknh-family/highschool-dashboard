@@ -630,4 +630,119 @@ describe('aba payway checkout and atomic settlement service', () => {
     expect(db.payments[0]!.status).toBe('partial')
     expect(db.receipts).toHaveLength(1)
   })
+
+  it('prevents accidental double-payment on reopen, supersedes stale QRs, and preserves invoice fee', async () => {
+    const stuUserId = crypto.randomUUID()
+    const stuId = crypto.randomUUID()
+    const physId = crypto.randomUUID()
+    const currentMonth = new Date().toISOString().slice(0, 7)
+
+    const { client, db } = createPayWayMockSupabase({
+      app_users: [
+        { id: stuUserId, telegram_id: 5001, name: 'Vanna Sok', role: 'student', status: 'approved' },
+      ],
+      classes: [
+        { id: physId, subject: 'Chemistry', grade: 'Grade 11', teacher_name: 'Teacher', schedule_time: 'Thu', price: 20, currency: 'USD', active: true },
+      ],
+      students: [
+        { id: stuId, full_name: 'Vanna Sok', active: true, app_user_id: stuUserId, class_id: physId },
+      ],
+      student_classes: [
+        { student_id: stuId, class_id: physId, enrolled_at: '2026-01-01T00:00:00Z' },
+      ],
+      payments: [
+        {
+          id: crypto.randomUUID(),
+          student_id: stuId,
+          period: `${currentMonth}-01`,
+          amount: 20,
+          paid_amount: 10,
+          currency: 'USD',
+          status: 'partial',
+          payment_method: 'cash',
+          paid_at: `${currentMonth}-02T00:00:00Z`,
+        },
+      ],
+    })
+
+    let purchaseCalls = 0
+    let markQrPaid = false
+
+    const mockFetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      const target = String(url)
+      if (target.includes('/payments/purchase')) {
+        purchaseCalls++
+        const fd = init?.body as FormData
+        const tid = String(fd.get('tran_id'))
+        return new Response(JSON.stringify({
+          qrString: `000201${tid}`,
+          qrImage: 'data:image/png;base64,AQID',
+          status: { code: '00', message: 'Success!' },
+        }), { status: 200 })
+      }
+      if (!markQrPaid) {
+        return new Response(JSON.stringify({ status: { code: 6, message: 'tran_id not found' } }), { status: 200 })
+      }
+      return new Response(JSON.stringify({
+        status: { code: '00', message: 'Success!' },
+        data: {
+          payment_status: 'APPROVED',
+          payment_status_code: 0,
+          total_amount: 20,
+          payment_currency: 'USD',
+          apv: 'DBLCHK1',
+        },
+      }), { status: 200 })
+    }) as unknown as typeof fetch
+
+    // 1. Create a stale full-remaining ($10) QR, then supersede it with a $5 partial QR
+    const firstQr = await createStudentPayWayCheckout(client, TEST_PAYWAY_CFG, stuUserId, { amount: 10 }, mockFetch)
+    const partialQr = await createStudentPayWayCheckout(client, TEST_PAYWAY_CFG, stuUserId, { amount: 5, forceNew: true }, mockFetch)
+    expect(purchaseCalls).toBe(2)
+    expect(db.payway_transactions.find(r => r.tran_id === firstQr.tranId)?.status).toBe('cancelled')
+    expect(db.payway_transactions.find(r => r.tran_id === partialQr.tranId)?.status).toBe('pending')
+
+    // 2. Simulate user paying a $20 QR directly at bank while webhook hasn't arrived yet,
+    //    then reopening checkout (must settle the pending QR instead of creating a new one!)
+    db.payway_transactions[1]!.status = 'cancelled'
+    const twentyTranId = 'PWALREADYPAID20'
+    db.payway_transactions.push({
+      id: crypto.randomUUID(),
+      tran_id: twentyTranId,
+      student_id: stuId,
+      app_user_id: stuUserId,
+      period: `${currentMonth}-01`,
+      invoice_amount: 20,
+      invoice_currency: 'USD',
+      charged_amount: 20,
+      charged_currency: 'USD',
+      payment_option: 'abapay_khqr_deeplink',
+      status: 'pending',
+      qr_string: '000201PAID',
+      qr_image: 'data:image/png;base64,AQID',
+      abapay_deeplink: null,
+      expires_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+      settled_at: null,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    })
+
+    markQrPaid = true
+    let notifiedReceipt: string | null = null
+    const reopened = await createStudentPayWayCheckout(client, TEST_PAYWAY_CFG, stuUserId, { forceNew: true }, mockFetch, {
+      onSettled: (ctx) => {
+        notifiedReceipt = ctx.receiptNumber
+      },
+    })
+
+    expect(purchaseCalls).toBe(2) // Did NOT generate a new QR!
+    expect(reopened.status).toBe('approved')
+    expect(reopened.tranId).toBe(twentyTranId)
+    expect(reopened.receiptNumber).toBeTruthy()
+    expect(notifiedReceipt).toBe(reopened.receiptNumber)
+
+    // 3. Overlapping cash ($10) + QR ($20) keeps official tuition fee at $20 while recording $30 paid
+    expect(db.payments[0]!.amount).toBe(20)
+    expect(db.payments[0]!.paid_amount).toBe(30)
+  })
 })

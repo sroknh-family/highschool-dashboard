@@ -170,6 +170,7 @@ export async function createStudentPayWayCheckout(
   appUserId: string,
   input: CreatePayWayCheckoutInput = {},
   fetchImpl: typeof fetch = fetch,
+  opts: { onSettled?: (ctx: PayWaySettlementNotification) => void } = {},
 ): Promise<PayWayCheckoutDTO> {
   const endpoints = resolvePayWayEndpoints(cfg.apiUrl)
   const [portal, settings] = await Promise.all([
@@ -271,24 +272,74 @@ export async function createStudentPayWayCheckout(
 
   const exchangeRate = Number(settings.exchange_rate_khr) > 0 ? Number(settings.exchange_rate_khr) : 4100
 
+  // Inspect existing pending transactions for this period first so already-paid QRs are settled
+  // instead of issuing a second payable QR that could cause an accidental double-payment.
+  const { data: pendingData, error: pendingErr } = await supabase
+    .from('payway_transactions')
+    .select('*')
+    .eq('student_id', student.id)
+    .eq('period', period)
+    .eq('status', 'pending')
+    .order('created_at', { ascending: false })
+
+  if (pendingErr) {
+    if (isMissingPayWayTableError(pendingErr))
+      throw createError({ statusCode: 400, message: PAYWAY_MIGRATION_HINT })
+    throw createError({ statusCode: 500, message: pendingErr.message })
+  }
+
+  const pendingRows = (pendingData ?? []) as RawPayWayTxRow[]
+  const latestPending = pendingRows[0]
+  if (latestPending) {
+    const createdMs = new Date(latestPending.created_at).getTime()
+    if (Number.isFinite(createdMs) && Date.now() - createdMs < 30 * 60 * 1000) {
+      try {
+        const verified = await verifyAndSettlePayWayTransaction(supabase, cfg, latestPending.tran_id, {
+          appUserId,
+          fetchImpl,
+        })
+        if (verified.dto.status === 'approved') {
+          if (verified.settledNow && verified.notificationContext) {
+            opts.onSettled?.(verified.notificationContext)
+          }
+          const verifiedInvCur = normalizePayWayInvoiceCurrency(verified.dto.invoiceCurrency)
+          const verifiedChgCur = normalizePayWayInvoiceCurrency(verified.dto.chargedCurrency)
+          const settledRate = verifiedChgCur !== verifiedInvCur ? exchangeRate : null
+          return {
+            tranId: verified.dto.tranId,
+            period: latestPending.period,
+            month: targetMonth,
+            invoiceAmount: verified.dto.invoiceAmount,
+            invoiceCurrency: verifiedInvCur,
+            chargedAmount: verified.dto.chargedAmount,
+            chargedCurrency: verifiedChgCur,
+            exchangeRateApplied: settledRate,
+            qrString: latestPending.qr_string || '',
+            qrImage: latestPending.qr_image,
+            abapayDeeplink: latestPending.abapay_deeplink,
+            appStoreUrl: 'https://itunes.apple.com/al/app/aba-mobile-bank/id968860649?mt=8',
+            playStoreUrl: 'https://play.google.com/store/apps/details?id=com.paygo24.ibank',
+            expiresAt: verified.dto.expiresAt,
+            status: 'approved',
+            isSandbox: endpoints.isSandbox,
+            items: buildPayWayItems(student.classes, verified.dto.chargedAmount, verifiedChgCur, targetMonth, settledRate),
+            receiptId: verified.dto.receiptId,
+            receiptNumber: verified.dto.receiptNumber,
+            receipt: verified.dto.receipt,
+            apv: verified.dto.apv,
+          }
+        }
+      }
+      catch {
+        // Transient gateway verification failure during pre-check; continue safely
+      }
+    }
+  }
+
   // Check if we already have a fresh pending QR for this exact invoice & amount
   if (!input.forceNew) {
-    const { data: pendingRows, error: pendingErr } = await supabase
-      .from('payway_transactions')
-      .select('*')
-      .eq('student_id', student.id)
-      .eq('period', period)
-      .eq('status', 'pending')
-      .order('created_at', { ascending: false })
-
-    if (pendingErr) {
-      if (isMissingPayWayTableError(pendingErr))
-        throw createError({ statusCode: 400, message: PAYWAY_MIGRATION_HINT })
-      throw createError({ statusCode: 500, message: pendingErr.message })
-    }
-
     const minReuseTime = Date.now() + 90_000
-    const reusable = ((pendingRows ?? []) as RawPayWayTxRow[]).find(row =>
+    const reusable = pendingRows.find(row =>
       Math.abs(Number(row.invoice_amount) - invoiceAmount) <= 0.01
       && normalizePayWayInvoiceCurrency(row.invoice_currency) === normalizedInvoiceCurrency
       && Boolean(row.qr_string)
@@ -396,6 +447,18 @@ export async function createStudentPayWayCheckout(
       statusCode: 502,
       message: purchaseRes.message || 'Unable to connect to ABA PayWay right now.',
     })
+  }
+
+  const stalePendingIds = pendingRows.map(r => r.id).filter(Boolean)
+  if (stalePendingIds.length > 0) {
+    await supabase
+      .from('payway_transactions')
+      .update({
+        status: 'cancelled',
+        updated_at: new Date().toISOString(),
+      })
+      .in('id', stalePendingIds)
+      .is('settled_at', null)
   }
 
   const expiresAt = new Date(Date.now() + PAYWAY_LIFETIME_MINUTES * 60 * 1000).toISOString()
@@ -636,7 +699,7 @@ export async function verifyAndSettlePayWayTransaction(
         : tuition.netAmount
 
       const newPaidAmount = roundCurrency(prevPaid + Number(claimed.invoice_amount))
-      const finalTotal = roundCurrency(Math.max(expectedTotal, newPaidAmount))
+      const finalTotal = roundCurrency(expectedTotal > 0 ? expectedTotal : newPaidAmount)
       const month = claimed.period.slice(0, 7)
 
       savedPayment = await upsertPayment(

@@ -438,6 +438,9 @@ onMounted(() => {
 async function handlePayWaySettled(payload: { receipt: ReceiptDTO | null, receiptId: string | null }) {
   showPayWayDialog.value = false
   paywayReturnTranId.value = null
+  if (route.query.payway_tran) {
+    void navigateTo({ path: '/student', query: { tab: 'tuition' } }, { replace: true })
+  }
   invalidateFetchCache('student-me')
   invalidateFetchCache('admin-payments')
   invalidateFetchCache('admin-summary')
@@ -448,6 +451,16 @@ async function handlePayWaySettled(payload: { receipt: ReceiptDTO | null, receip
   }
   else if (payload.receiptId) {
     viewingReceiptId.value = payload.receiptId
+  }
+}
+
+function handlePayWayOpenChange(val: boolean) {
+  showPayWayDialog.value = val
+  if (!val) {
+    paywayReturnTranId.value = null
+    if (route.query.payway_tran) {
+      void navigateTo({ path: '/student', query: { tab: 'tuition' } }, { replace: true })
+    }
   }
 }
 </script>
@@ -1244,7 +1257,7 @@ async function handlePayWaySettled(payload: { receipt: ReceiptDTO | null, receip
       :school-name="portalMe?.schoolName || 'Class Manager'"
       :is-sandbox="Boolean(portalMe?.paywaySandbox)"
       :initial-tran-id="paywayReturnTranId"
-      @update:open="val => { showPayWayDialog = val; if (!val) paywayReturnTranId = null }"
+      @update:open="handlePayWayOpenChange"
       @paid="handlePayWaySettled"
     />
 
