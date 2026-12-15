@@ -74,7 +74,9 @@ export interface StudentDTO {
   active: boolean
   app_user_id: string | null
   class_id: string | null
+  classIds: string[]
   classInfo: ClassSummaryDTO | null
+  classes: ClassSummaryDTO[]
   created_at: string
   linkedUser: LinkedUserSummary | null
 }
@@ -129,7 +131,9 @@ export interface PaymentItemDTO {
   fullName: string
   contact: string | null
   classId: string | null
+  classIds: string[]
   classInfo: ClassSummaryDTO | null
+  classes: ClassSummaryDTO[]
   hasLinkedUser: boolean
   baseAmount: number
   discountAmount: number
@@ -243,7 +247,9 @@ export interface StudentLinkOptionDTO {
   active: boolean
   app_user_id: string | null
   class_id: string | null
+  classIds?: string[]
   classInfo: ClassSummaryDTO | null
+  classes?: ClassSummaryDTO[]
 }
 
 export interface ApprovalsResponseDTO {
@@ -259,7 +265,9 @@ export interface PaymentAlertItemDTO {
   fullName: string
   contact: string | null
   classId?: string | null
+  classIds?: string[]
   classInfo: ClassSummaryDTO | null
+  classes?: ClassSummaryDTO[]
   hasLinkedUser?: boolean
   currency: string
   baseAmount?: number
@@ -470,6 +478,7 @@ export interface ClassEnrollmentRequestDTO {
   updated_at: string
   classInfo: ClassSummaryDTO | null
   currentClassInfo: ClassSummaryDTO | null
+  currentClasses: ClassSummaryDTO[]
   studentName: string | null
   studentCode: string | null
   telegramUsername: string | null

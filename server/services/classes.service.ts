@@ -2,6 +2,7 @@ import type { CreateClassInput, UpdateClassInput } from '#shared/schemas/classes
 import type { ClassDTO, ClassSummaryDTO } from '#shared/types/domain'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { createError } from 'h3'
+import { fetchStudentClassIdsMap } from './studentClasses.service'
 
 interface ClassRow {
   id: string
@@ -197,9 +198,10 @@ export async function listClasses(
 
   const studentCounts = new Map<string, number>()
   if (!studentsRes.error) {
-    for (const st of studentsRes.data ?? []) {
-      const cid = (st as { class_id?: string | null }).class_id
-      if (cid) {
+    const activeStudents = (studentsRes.data ?? []) as Array<{ id: string, class_id?: string | null }>
+    const studentClassMap = await fetchStudentClassIdsMap(supabase, activeStudents)
+    for (const [_, cids] of studentClassMap.entries()) {
+      for (const cid of cids) {
         studentCounts.set(cid, (studentCounts.get(cid) ?? 0) + 1)
       }
     }
@@ -422,8 +424,7 @@ export async function updateClass(
       : Promise.resolve({ count: 0, error: null }),
     supabase
       .from('students')
-      .select('id', { count: 'exact', head: true })
-      .eq('class_id', id)
+      .select('id, class_id')
       .eq('active', true),
   ])
 
@@ -440,7 +441,15 @@ export async function updateClass(
     }
   }
 
-  const stuCount = !stuRes.error ? (stuRes.count ?? 0) : 0
+  let stuCount = 0
+  if (!stuRes.error) {
+    const activeStudents = (stuRes.data ?? []) as Array<{ id: string, class_id?: string | null }>
+    const studentClassMap = await fetchStudentClassIdsMap(supabase, activeStudents)
+    for (const cids of studentClassMap.values()) {
+      if (cids.includes(id))
+        stuCount++
+    }
+  }
   return normalizeClassRow(resolvedRow, docCount, stuCount)
 }
 

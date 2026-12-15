@@ -1,9 +1,10 @@
 import type { CreateClassRequestInput, ReviewClassRequestInput } from '#shared/schemas/classRequests'
-import type { ClassEnrollmentRequestDTO, ClassEnrollmentRequestStatus } from '#shared/types/domain'
+import type { ClassEnrollmentRequestDTO, ClassEnrollmentRequestStatus, ClassSummaryDTO } from '#shared/types/domain'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { createError } from 'h3'
 import { ensureStudentRecordForUser } from './approvals.service'
 import { listClassSummariesMap } from './classes.service'
+import { addStudentToClass, fetchStudentClassIdsMap } from './studentClasses.service'
 
 const CLASS_REQUESTS_MIGRATION_HINT = 'Class enrollment requests require running supabase/migrations/0012_class_enrollment_requests.sql in Supabase SQL Editor first.'
 
@@ -100,13 +101,23 @@ async function enrichClassRequestRows(
       studentByUserId.set(s.app_user_id, s)
   }
 
+  const studentClassMap = await fetchStudentClassIdsMap(
+    supabase,
+    studentRows.map(s => ({ id: s.id, class_id: s.class_id ?? null })),
+  )
+
   return rows.map((row) => {
     const u = userMap.get(row.app_user_id)
     const s = (row.student_id ? studentById.get(row.student_id) : undefined) ?? studentByUserId.get(row.app_user_id)
+    const currentClassIds = s ? (studentClassMap.get(s.id) ?? (s.class_id ? [s.class_id] : [])) : []
+    const currentClasses = currentClassIds
+      .map(cid => classMap.get(cid))
+      .filter((c): c is ClassSummaryDTO => Boolean(c))
     return {
       ...row,
       classInfo: classMap.get(row.class_id) ?? null,
-      currentClassInfo: s?.class_id ? (classMap.get(s.class_id) ?? null) : null,
+      currentClassInfo: currentClasses[0] ?? null,
+      currentClasses,
       studentName: s?.full_name ?? u?.name ?? null,
       studentCode: s?.student_code ?? null,
       telegramUsername: u?.username ?? null,
@@ -172,7 +183,12 @@ export async function createClassEnrollmentRequest(
   if (classRes.data.active === false)
     throw createError({ statusCode: 400, message: 'This class is inactive and not accepting applications.' })
 
-  if (student.class_id === input.class_id)
+  const enrolledMap = await fetchStudentClassIdsMap(supabase, [{
+    id: String(student.id),
+    class_id: (student.class_id as string | null | undefined) ?? null,
+  }])
+  const enrolledClassIds = enrolledMap.get(String(student.id)) ?? []
+  if (enrolledClassIds.includes(input.class_id))
     throw createError({ statusCode: 400, message: 'You are already enrolled in this class.' })
 
   if (existingPendingRes.error) {
@@ -288,16 +304,15 @@ export async function reviewClassEnrollmentRequest(
     const student = await ensureStudentRecordForUser(supabase, existing.app_user_id)
     studentId = String(student.id)
 
-    const { error: enrollError } = await supabase
+    await addStudentToClass(supabase, studentId, existing.class_id)
+
+    const { error: activateError } = await supabase
       .from('students')
-      .update({
-        class_id: existing.class_id,
-        active: true,
-      })
+      .update({ active: true })
       .eq('id', studentId)
 
-    if (enrollError)
-      throw createError({ statusCode: 500, message: enrollError.message })
+    if (activateError)
+      throw createError({ statusCode: 500, message: activateError.message })
   }
 
   const { data: updated, error: updateError } = await supabase

@@ -15,6 +15,7 @@ import { createError } from 'h3'
 import { isMissingClassesSchemaError, listClassSummariesMap } from './classes.service'
 import { createReceiptForPayment, listLatestReceiptsByPaymentIds } from './receipts.service'
 import { getSchoolSettings } from './settings.service'
+import { fetchStudentClassIdsMap } from './studentClasses.service'
 
 function isMissingColumnError(err: { code?: string, message?: string } | null): boolean {
   if (!err)
@@ -128,7 +129,10 @@ export async function getPaymentsByMonth(
   }
 
   const paymentIds = rawPayments.map(p => p.id).filter(Boolean) as string[]
-  const receiptsMap = await listLatestReceiptsByPaymentIds(supabase, paymentIds)
+  const [receiptsMap, studentClassMap] = await Promise.all([
+    listLatestReceiptsByPaymentIds(supabase, paymentIds),
+    fetchStudentClassIdsMap(supabase, rawStudents),
+  ])
   const byStudent = new Map(rawPayments.map(p => [p.student_id, p]))
 
   let monthlyTotalExpected = 0
@@ -142,9 +146,13 @@ export async function getPaymentsByMonth(
 
   const items: PaymentItemDTO[] = rawStudents.map((student) => {
     const existing = byStudent.get(student.id)
-    const classId = student.class_id ?? null
-    const classInfo = classId ? (classMap.get(classId) ?? null) : null
-    const classPrice = classInfo ? classInfo.price : 0
+    const classIds = studentClassMap.get(student.id) ?? (student.class_id ? [student.class_id] : [])
+    const classes = classIds
+      .map(cid => classMap.get(cid))
+      .filter((c): c is ClassSummaryDTO => Boolean(c))
+    const classId = classIds[0] ?? null
+    const classInfo = classes[0] ?? null
+    const classPrice = classes.reduce((sum, c) => sum + c.price, 0)
 
     const previewTuition = calculateEffectiveTuition({
       classPrice,
@@ -230,7 +238,9 @@ export async function getPaymentsByMonth(
       fullName: student.full_name,
       contact: student.contact ?? null,
       classId,
+      classIds,
       classInfo,
+      classes,
       hasLinkedUser: Boolean(student.app_user_id),
       baseAmount: roundCurrency(baseAmount),
       discountAmount: roundCurrency(discountAmount),
@@ -287,6 +297,7 @@ export async function generateMonthlyInvoices(
   }
 
   const existingStudentIds = new Set((existingRes.data ?? []).map(r => r.student_id))
+  const studentClassMap = await fetchStudentClassIdsMap(supabase, students)
   const dueDate = computeDueDate(month, settings.default_due_day)
   const isPastDue = todayIso > dueDate
 
@@ -299,9 +310,14 @@ export async function generateMonthlyInvoices(
       continue
     }
 
-    const classInfo = stu.class_id ? (classMap.get(stu.class_id) ?? null) : null
+    const classIds = studentClassMap.get(stu.id) ?? (stu.class_id ? [stu.class_id] : [])
+    const classes = classIds
+      .map(cid => classMap.get(cid))
+      .filter((c): c is ClassSummaryDTO => Boolean(c))
+    const primaryClass = classes[0] ?? null
+    const totalClassPrice = classes.reduce((sum, c) => sum + c.price, 0)
     const tuition = calculateEffectiveTuition({
-      classPrice: classInfo?.price ?? 0,
+      classPrice: totalClassPrice,
       customFeeOverride: stu.custom_fee_override ?? null,
       discountAmount: stu.discount_amount ?? 0,
       isFreeTuition: Boolean(stu.is_free_tuition),
@@ -321,7 +337,7 @@ export async function generateMonthlyInvoices(
       adjustment_amount: 0,
       amount: tuition.netAmount,
       paid_amount: 0,
-      currency: classInfo?.currency || settings.default_currency || 'USD',
+      currency: primaryClass?.currency || settings.default_currency || 'USD',
       status,
       due_date: dueDate,
       payment_method: 'cash',
@@ -570,8 +586,17 @@ export async function upsertPayment(
     const incrementalPaid = resolved.paidAmount > prevPaidAmount
       ? roundCurrency(resolved.paidAmount - prevPaidAmount)
       : resolved.paidAmount
-    const cls: ClassSummaryDTO | null = studentRow?.class_id ? (classMap.get(studentRow.class_id) ?? null) : null
-    const className = cls ? formatClassDisplayName(cls) : null
+    const stuClassMap = await fetchStudentClassIdsMap(
+      supabase,
+      studentRow ? [{ id: studentRow.id, class_id: studentRow.class_id ?? null }] : [],
+    )
+    const stuClassIds = studentRow ? (stuClassMap.get(studentRow.id) ?? (studentRow.class_id ? [studentRow.class_id] : [])) : []
+    const classes = stuClassIds
+      .map(cid => classMap.get(cid))
+      .filter((c): c is ClassSummaryDTO => Boolean(c))
+    const className = classes.length > 0
+      ? classes.map(formatClassDisplayName).join(', ')
+      : null
 
     receipt = await createReceiptForPayment(supabase, {
       paymentId: savedRow.id,

@@ -46,8 +46,9 @@ function openRecordPayment() {
     return
   const stu = data.value.student
   const existing = data.value.payments.find(p => p.period.slice(0, 7) === currentMonth)
+  const totalClassPrice = stu.classes.reduce((sum, c) => sum + c.price, 0)
   const tuition = calculateEffectiveTuition({
-    classPrice: stu.classInfo?.price ?? 0,
+    classPrice: totalClassPrice,
     customFeeOverride: stu.custom_fee_override,
     discountAmount: stu.discount_amount,
     isFreeTuition: stu.is_free_tuition,
@@ -69,7 +70,9 @@ function openRecordPayment() {
     fullName: stu.full_name,
     contact: stu.contact,
     classId: stu.class_id,
+    classIds: stu.classIds,
     classInfo: stu.classInfo,
+    classes: stu.classes,
     hasLinkedUser: Boolean(stu.linkedUser),
     baseAmount: existing ? existing.base_amount : tuition.baseAmount,
     discountAmount: existing ? existing.discount_amount : tuition.discountAmount,
@@ -77,7 +80,7 @@ function openRecordPayment() {
     amount: resolved.amount,
     paidAmount: resolved.paidAmount,
     remaining: resolved.remaining,
-    currency: existing?.currency || stu.classInfo?.currency || 'USD',
+    currency: existing?.currency || stu.classes[0]?.currency || stu.classInfo?.currency || 'USD',
     status: resolved.status,
     dueDate: existing?.due_date ?? null,
     isOverdue: isPaymentOverdue(resolved.status, existing?.due_date ?? null, todayIso),
@@ -125,6 +128,65 @@ function openReceipt(id: string | null) {
   viewingReceiptId.value = id
 }
 
+const addingClassId = ref('__none__')
+const classBusyId = ref<string | null>(null)
+
+const availableToAddClasses = computed(() => {
+  const currentSet = new Set(data.value?.student.classIds ?? [])
+  return (classes.value ?? []).filter(c => c.active && !currentSet.has(c.id))
+})
+
+async function addClassToStudent() {
+  if (!data.value || addingClassId.value === '__none__')
+    return
+  markLocalMutation()
+  classBusyId.value = addingClassId.value
+  try {
+    await $fetch(`/api/students/${studentId.value}`, {
+      method: 'PATCH',
+      body: { add_class_id: addingClassId.value },
+    })
+    addingClassId.value = '__none__'
+    invalidateFetchCache('admin-students')
+    invalidateFetchCache('admin-classes')
+    invalidateFetchCache('admin-summary')
+    invalidateFetchCache('payments-')
+    notifyLiveChange(['students', 'classes', 'payments'])
+    toast.success('Class added')
+    await refresh()
+  }
+  catch (err: any) {
+    toast.error(err?.data?.message || 'Failed to add class')
+  }
+  finally {
+    classBusyId.value = null
+  }
+}
+
+async function removeClassFromStudent(classIdToRemove: string) {
+  markLocalMutation()
+  classBusyId.value = classIdToRemove
+  try {
+    await $fetch(`/api/students/${studentId.value}`, {
+      method: 'PATCH',
+      body: { remove_class_id: classIdToRemove },
+    })
+    invalidateFetchCache('admin-students')
+    invalidateFetchCache('admin-classes')
+    invalidateFetchCache('admin-summary')
+    invalidateFetchCache('payments-')
+    notifyLiveChange(['students', 'classes', 'payments'])
+    toast.success('Removed from class')
+    await refresh()
+  }
+  catch (err: any) {
+    toast.error(err?.data?.message || 'Failed to remove class')
+  }
+  finally {
+    classBusyId.value = null
+  }
+}
+
 async function saveEdit(payload: StudentFormSubmitPayload) {
   markLocalMutation()
   saving.value = true
@@ -141,6 +203,7 @@ async function saveEdit(payload: StudentFormSubmitPayload) {
         enrollment_date: payload.enrollmentDate,
         study_time: payload.studyTime,
         class_id: payload.classId,
+        class_ids: payload.classIds,
         custom_fee_override: payload.customFeeOverride,
         discount_amount: payload.discountAmount,
         is_free_tuition: payload.isFreeTuition,
@@ -261,8 +324,12 @@ function paymentStatusVariant(status: string): 'default' | 'secondary' | 'destru
             <Badge :variant="data.student.active ? 'default' : 'secondary'">
               {{ data.student.active ? t('common.active') : t('common.inactive') }}
             </Badge>
-            <Badge v-if="data.student.classInfo" variant="outline">
-              {{ formatClassLabel(data.student.classInfo) }}
+            <Badge
+              v-for="cls in data.student.classes"
+              :key="cls.id"
+              variant="outline"
+            >
+              {{ formatClassLabel(cls) }}
             </Badge>
           </div>
         </template>
@@ -334,19 +401,21 @@ function paymentStatusVariant(status: string): 'default' | 'secondary' | 'destru
           </CardHeader>
           <CardContent class="space-y-3 text-sm">
             <div class="grid grid-cols-2 gap-y-2">
-              <span class="text-muted-foreground">Class Monthly Price</span>
+              <span class="text-muted-foreground">
+                {{ data.student.classes.length > 1 ? `Classes (${data.student.classes.length})` : 'Class Monthly Price' }}
+              </span>
               <span class="text-right tabular-nums">
-                {{ data.student.classInfo ? formatMoney(data.student.classInfo.price, data.student.classInfo.currency) : formatMoney(0, 'USD') }}
+                {{ formatMoney(data.student.classes.reduce((s, c) => s + c.price, 0), data.student.classes[0]?.currency || 'USD') }}
               </span>
 
               <span class="text-muted-foreground">{{ t('students.customFee') }}</span>
               <span class="text-right tabular-nums">
-                {{ data.student.custom_fee_override !== null ? formatMoney(data.student.custom_fee_override, data.student.classInfo?.currency || 'USD') : '—' }}
+                {{ data.student.custom_fee_override !== null ? formatMoney(data.student.custom_fee_override, data.student.classes[0]?.currency || 'USD') : '—' }}
               </span>
 
               <span class="text-muted-foreground">{{ t('students.discount') }}</span>
               <span class="text-right tabular-nums">
-                -{{ formatMoney(data.student.discount_amount, data.student.classInfo?.currency || 'USD') }}
+                -{{ formatMoney(data.student.discount_amount, data.student.classes[0]?.currency || 'USD') }}
               </span>
 
               <span class="text-muted-foreground">{{ t('students.freeTuition') }}</span>
@@ -360,12 +429,84 @@ function paymentStatusVariant(status: string): 'default' | 'secondary' | 'destru
             <div class="flex items-center justify-between rounded-lg border bg-primary/5 px-4 py-3">
               <span class="font-medium">{{ t('students.effectiveFee') }}</span>
               <span class="text-lg font-bold text-primary tabular-nums">
-                {{ data.student.is_free_tuition ? t('status.waived') : formatMoney(data.student.effectiveMonthlyFee, data.student.classInfo?.currency || 'USD') }}
+                {{ data.student.is_free_tuition ? t('status.waived') : formatMoney(data.student.effectiveMonthlyFee, data.student.classes[0]?.currency || 'USD') }}
               </span>
             </div>
           </CardContent>
         </Card>
       </div>
+
+      <!-- Enrolled Classes Management -->
+      <Card class="motion-card">
+        <CardHeader class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <CardTitle class="text-base">
+              {{ t('nav.classes') }} ({{ data.student.classes.length }})
+            </CardTitle>
+            <CardDescription>
+              A student can attend multiple classes; monthly tuition combines all enrolled classes unless overridden.
+            </CardDescription>
+          </div>
+          <div v-if="availableToAddClasses.length > 0" class="flex items-center gap-2">
+            <Select v-model="addingClassId">
+              <SelectTrigger class="w-56">
+                <SelectValue placeholder="Add class..." />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__none__">
+                  Select a class...
+                </SelectItem>
+                <SelectItem v-for="cls in availableToAddClasses" :key="cls.id" :value="cls.id">
+                  {{ formatClassLabel(cls) }} · {{ formatMoney(cls.price, cls.currency) }}
+                </SelectItem>
+              </SelectContent>
+            </Select>
+            <Button
+              size="sm"
+              class="pressable"
+              :disabled="addingClassId === '__none__' || Boolean(classBusyId)"
+              @click="addClassToStudent"
+            >
+              Add
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <p v-if="data.student.classes.length === 0" class="text-sm text-muted-foreground">
+            Not enrolled in any classes yet.
+          </p>
+          <div v-else class="divide-y">
+            <div
+              v-for="cls in data.student.classes"
+              :key="cls.id"
+              class="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm first:pt-0 last:pb-0"
+            >
+              <div class="min-w-0">
+                <p class="font-medium">
+                  {{ formatClassLabel(cls) }}
+                </p>
+                <p class="text-xs text-muted-foreground">
+                  {{ cls.teacher_name }} · {{ cls.schedule_time }}
+                </p>
+              </div>
+              <div class="flex items-center gap-3">
+                <span class="font-medium tabular-nums">
+                  {{ formatMoney(cls.price, cls.currency) }}/mo
+                </span>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  class="h-7 px-2 text-xs text-destructive"
+                  :disabled="classBusyId === cls.id"
+                  @click="removeClassFromStudent(cls.id)"
+                >
+                  Remove
+                </Button>
+              </div>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
 
       <!-- Payment History -->
       <MotionReveal :delay="80">

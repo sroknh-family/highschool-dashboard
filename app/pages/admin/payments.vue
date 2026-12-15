@@ -76,7 +76,7 @@ const viewingReceiptId = ref<string | null>(null)
 const preloadedReceipt = ref<ReceiptDTO | null>(null)
 
 const assigningClassItem = ref<PaymentItemDTO | null>(null)
-const selectedAssignClassId = ref('__none__')
+const selectedAssignClassIds = ref<string[]>([])
 const assigningClass = ref(false)
 
 const clearingItem = ref<PaymentItemDTO | null>(null)
@@ -108,17 +108,20 @@ const filteredItems = computed(() => {
   return list.filter((item) => {
     if (statusFilter.value !== 'all' && item.status !== statusFilter.value)
       return false
-    if (classFilter.value === 'none' && item.classId !== null)
+    if (classFilter.value === 'none' && item.classIds.length > 0)
       return false
-    if (classFilter.value !== 'all' && classFilter.value !== 'none' && item.classId !== classFilter.value)
+    if (classFilter.value !== 'all' && classFilter.value !== 'none' && !item.classIds.includes(classFilter.value))
       return false
     if (
       q
       && !item.fullName.toLowerCase().includes(q)
       && !(item.studentCode || '').toLowerCase().includes(q)
       && !(item.note || '').toLowerCase().includes(q)
-      && !(item.classInfo?.subject || '').toLowerCase().includes(q)
-      && !(item.classInfo?.grade || '').toLowerCase().includes(q)
+      && !item.classes.some(c =>
+        c.subject.toLowerCase().includes(q)
+        || (c.grade || '').toLowerCase().includes(q)
+        || (c.group_name || '').toLowerCase().includes(q),
+      )
     ) {
       return false
     }
@@ -139,9 +142,18 @@ const alertItems = computed(() => {
 })
 
 const availableAssignClasses = computed(() => {
-  const currentId = assigningClassItem.value?.classId
-  return (classes.value ?? []).filter(c => c.active || c.id === currentId)
+  const enrolledSet = new Set(assigningClassItem.value?.classIds ?? [])
+  return (classes.value ?? []).filter(c => c.active || enrolledSet.has(c.id))
 })
+
+function toggleAssignClassSelection(id: string) {
+  if (selectedAssignClassIds.value.includes(id)) {
+    selectedAssignClassIds.value = selectedAssignClassIds.value.filter(cid => cid !== id)
+  }
+  else {
+    selectedAssignClassIds.value = [...selectedAssignClassIds.value, id]
+  }
+}
 
 function statusBadgeVariant(status: PaymentStatus): 'default' | 'secondary' | 'destructive' | 'outline' {
   if (status === 'paid')
@@ -420,20 +432,19 @@ async function handleDialogSaved(receipt?: ReceiptDTO | null) {
 
 function openAssignClass(item: PaymentItemDTO) {
   assigningClassItem.value = item
-  selectedAssignClassId.value = item.classId ?? '__none__'
+  selectedAssignClassIds.value = [...(item.classIds ?? (item.classId ? [item.classId] : []))]
 }
 
 async function saveAssignClass() {
   const item = assigningClassItem.value
   if (!item)
     return
-  const nextClassId = selectedAssignClassId.value === '__none__' ? null : selectedAssignClassId.value
   markLocalMutation()
   assigningClass.value = true
   try {
     await $fetch(`/api/students/${item.studentId}`, {
       method: 'PATCH',
-      body: { class_id: nextClassId },
+      body: { class_ids: selectedAssignClassIds.value },
     })
     assigningClassItem.value = null
     invalidateFetchCache('admin-students')
@@ -703,11 +714,14 @@ async function confirmRemoveStudent() {
                   <TableCell>
                     <button
                       type="button"
-                      class="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs transition-colors hover:bg-muted"
-                      :class="item.classInfo ? 'border-border text-foreground' : 'border-dashed border-muted-foreground/40 text-muted-foreground'"
+                      class="inline-flex flex-wrap items-center gap-1 rounded-md border px-2 py-0.5 text-left text-xs transition-colors hover:bg-muted"
+                      :class="item.classes.length > 0 ? 'border-border text-foreground' : 'border-dashed border-muted-foreground/40 text-muted-foreground'"
                       @click="openAssignClass(item)"
                     >
-                      <span>{{ item.classInfo ? formatClassLabel(item.classInfo) : 'Set class' }}</span>
+                      <span v-if="item.classes.length > 0">
+                        {{ item.classes.map(c => formatClassLabel(c)).join(' + ') }}
+                      </span>
+                      <span v-else>Set class</span>
                     </button>
                   </TableCell>
                   <TableCell class="min-w-[140px] space-y-1.5 tabular-nums">
@@ -921,9 +935,16 @@ async function confirmRemoveStudent() {
                     >
                       <TableCell class="font-medium">
                         <div>{{ item.fullName }}</div>
-                        <Badge v-if="item.classInfo" variant="outline" class="mt-1 text-[11px] font-normal">
-                          {{ formatClassLabel(item.classInfo) }}
-                        </Badge>
+                        <div v-if="item.classes.length > 0" class="mt-1 flex flex-wrap gap-1">
+                          <Badge
+                            v-for="cls in item.classes"
+                            :key="cls.id"
+                            variant="outline"
+                            class="text-[11px] font-normal"
+                          >
+                            {{ formatClassLabel(cls) }}
+                          </Badge>
+                        </div>
                       </TableCell>
                       <TableCell class="text-muted-foreground">
                         {{ item.contact || '—' }}
@@ -1021,26 +1042,42 @@ async function confirmRemoveStudent() {
     <Dialog :open="Boolean(assigningClassItem)" @update:open="val => { if (!val) assigningClassItem = null }">
       <DialogContent class="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Assign Class — {{ assigningClassItem?.fullName }}</DialogTitle>
+          <DialogTitle>Enroll Classes — {{ assigningClassItem?.fullName }}</DialogTitle>
           <DialogDescription>
-            Change the student's enrolled class and default monthly tuition fee.
+            Select one or more classes for this student. Monthly tuition sums all enrolled classes.
           </DialogDescription>
         </DialogHeader>
         <div class="space-y-2">
-          <Label for="assign-class-select">{{ t('nav.classes') }}</Label>
-          <Select v-model="selectedAssignClassId">
-            <SelectTrigger id="assign-class-select" class="w-full">
-              <SelectValue :placeholder="t('common.noClass')" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="__none__">
-                {{ t('common.noClass') }}
-              </SelectItem>
-              <SelectItem v-for="cls in availableAssignClasses" :key="cls.id" :value="cls.id">
-                {{ formatClassLabel(cls) }} · {{ formatMoney(cls.price, cls.currency) }} ({{ cls.schedule_time }})
-              </SelectItem>
-            </SelectContent>
-          </Select>
+          <div v-if="availableAssignClasses.length === 0" class="rounded-md border border-dashed px-3 py-3 text-xs text-muted-foreground">
+            No classes available.
+          </div>
+          <div v-else class="max-h-60 divide-y overflow-y-auto rounded-lg border">
+            <label
+              v-for="cls in availableAssignClasses"
+              :key="cls.id"
+              class="flex cursor-pointer items-center justify-between gap-3 px-3 py-2 text-sm transition-colors hover:bg-muted/40"
+            >
+              <div class="flex min-w-0 items-center gap-2.5">
+                <input
+                  type="checkbox"
+                  :checked="selectedAssignClassIds.includes(cls.id)"
+                  class="size-4 rounded border-input accent-primary"
+                  @change="toggleAssignClassSelection(cls.id)"
+                >
+                <div class="min-w-0">
+                  <p class="truncate font-medium">
+                    {{ formatClassLabel(cls) }}
+                  </p>
+                  <p class="truncate text-xs text-muted-foreground">
+                    {{ cls.schedule_time }}
+                  </p>
+                </div>
+              </div>
+              <span class="shrink-0 text-xs font-medium tabular-nums">
+                {{ formatMoney(cls.price, cls.currency) }}
+              </span>
+            </label>
+          </div>
         </div>
         <DialogFooter>
           <Button type="button" variant="outline" class="pressable" :disabled="assigningClass" @click="assigningClassItem = null">

@@ -1,9 +1,10 @@
 import type { PatchApprovalInput } from '#shared/schemas/approvals'
-import type { ApprovalsResponseDTO, StudentLinkOptionDTO } from '#shared/types/domain'
+import type { ApprovalsResponseDTO, ClassSummaryDTO, StudentLinkOptionDTO } from '#shared/types/domain'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { formatStudentCode } from '#shared/utils/tuition'
 import { createError } from 'h3'
 import { isMissingClassesSchemaError, listClassSummariesMap } from './classes.service'
+import { fetchStudentClassIdsMap } from './studentClasses.service'
 
 const CLASS_MIGRATION_HINT = 'Assigning a class requires running supabase/migrations/0005_class_grade_and_student_class.sql in Supabase SQL Editor first.'
 
@@ -83,15 +84,23 @@ export async function listApprovals(
     rawStudents = primaryStudentsRes.data ?? []
   }
 
+  const studentClassMap = await fetchStudentClassIdsMap(supabase, rawStudents)
+
   const students: StudentLinkOptionDTO[] = rawStudents.map((s) => {
-    const classId = s.class_id ?? null
+    const classIds = studentClassMap.get(s.id) ?? (s.class_id ? [s.class_id] : [])
+    const classes = classIds
+      .map(cid => classMap.get(cid))
+      .filter((c): c is ClassSummaryDTO => Boolean(c))
+    const classId = classIds[0] ?? null
     return {
       id: s.id,
       full_name: s.full_name,
       active: s.active,
       app_user_id: s.app_user_id,
       class_id: classId,
-      classInfo: classId ? (classMap.get(classId) ?? null) : null,
+      classIds,
+      classInfo: classes[0] ?? null,
+      classes,
     }
   })
 

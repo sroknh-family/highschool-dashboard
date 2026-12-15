@@ -18,6 +18,7 @@ export const createStudentSchema = z.object({
   is_free_tuition: z.boolean().optional(),
   notes: z.string().trim().max(500).nullable().optional(),
   class_id: z.string().uuid('Invalid class ID').nullable().optional(),
+  class_ids: z.array(z.string().uuid('Invalid class ID')).max(20).optional(),
 })
 
 export const updateStudentSchema = z.object({
@@ -36,6 +37,9 @@ export const updateStudentSchema = z.object({
   active: z.boolean().optional(),
   app_user_id: z.string().uuid().nullable().optional(),
   class_id: z.string().uuid('Invalid class ID').nullable().optional(),
+  class_ids: z.array(z.string().uuid('Invalid class ID')).max(20).optional(),
+  add_class_id: z.string().uuid('Invalid class ID').optional(),
+  remove_class_id: z.string().uuid('Invalid class ID').optional(),
 })
 
 export const updateStudentSelfProfileSchema = z.object({

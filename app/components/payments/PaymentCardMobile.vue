@@ -63,14 +63,15 @@ const barTone = computed(() => {
           <div class="mt-1 flex flex-wrap items-center gap-1.5">
             <button
               type="button"
-              class="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] transition-colors hover:bg-muted"
-              :class="item.classInfo ? 'border-border text-foreground' : 'border-dashed border-muted-foreground/40 text-muted-foreground'"
+              class="inline-flex flex-wrap items-center gap-1 rounded-md border px-2 py-0.5 text-left text-[11px] transition-colors hover:bg-muted"
+              :class="item.classes.length > 0 ? 'border-border text-foreground' : 'border-dashed border-muted-foreground/40 text-muted-foreground'"
               @click="$emit('editClass', item)"
             >
               <Icon name="i-lucide-book-open" class="size-3 shrink-0" />
-              <span>
-                {{ item.classInfo ? `${formatClassLabel(item.classInfo)} · ${formatMoney(item.classInfo.price, item.classInfo.currency)}` : 'Set class' }}
+              <span v-if="item.classes.length > 0">
+                {{ item.classes.map(c => formatClassLabel(c)).join(' + ') }}
               </span>
+              <span v-else>Set class</span>
             </button>
             <Badge v-if="item.paidAmount > 0" variant="outline" class="text-[11px] font-normal">
               {{ formatPaymentMethod(item.paymentMethod) }}

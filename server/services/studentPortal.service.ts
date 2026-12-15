@@ -87,8 +87,9 @@ export async function getStudentPortalMe(
     }
   }
   else {
+    const totalClassPrice = detail.student.classes.reduce((sum, c) => sum + c.price, 0)
     const tuition = calculateEffectiveTuition({
-      classPrice: detail.student.classInfo?.price ?? 0,
+      classPrice: totalClassPrice,
       customFeeOverride: detail.student.custom_fee_override,
       discountAmount: detail.student.discount_amount,
       isFreeTuition: detail.student.is_free_tuition,
@@ -100,7 +101,7 @@ export async function getStudentPortalMe(
       amount: tuition.netAmount,
       paidAmount: 0,
       remaining: tuition.netAmount,
-      currency: detail.student.classInfo?.currency || settings.default_currency || 'USD',
+      currency: detail.student.classes[0]?.currency || detail.student.classInfo?.currency || settings.default_currency || 'USD',
       status,
       dueDate: null,
       paidAt: null,

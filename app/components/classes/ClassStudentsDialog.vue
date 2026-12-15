@@ -22,13 +22,15 @@ const overrideDrafts = ref<Record<string, string>>({})
 const enrolledStudents = computed(() => {
   if (!props.classItem)
     return []
-  return props.students.filter(s => s.class_id === props.classItem?.id)
+  const cid = props.classItem.id
+  return props.students.filter(s => s.classIds.includes(cid))
 })
 
 const assignableStudents = computed(() => {
   if (!props.classItem)
     return []
-  return props.students.filter(s => s.active && s.class_id !== props.classItem?.id)
+  const cid = props.classItem.id
+  return props.students.filter(s => s.active && !s.classIds.includes(cid))
 })
 
 watch([() => props.classItem, () => props.students], ([cls, list]) => {
@@ -37,7 +39,7 @@ watch([() => props.classItem, () => props.students], ([cls, list]) => {
   selectedAssignId.value = '__none__'
   const drafts: Record<string, string> = {}
   for (const s of list) {
-    if (s.class_id === cls.id) {
+    if (s.classIds.includes(cls.id)) {
       drafts[s.id] = s.custom_fee_override !== null && s.custom_fee_override !== undefined
         ? String(s.custom_fee_override)
         : ''
@@ -54,14 +56,14 @@ async function assignStudent() {
   try {
     await $fetch(`/api/students/${selectedAssignId.value}`, {
       method: 'PATCH',
-      body: { class_id: props.classItem.id },
+      body: { add_class_id: props.classItem.id },
     })
     selectedAssignId.value = '__none__'
-    toast.success('Student assigned to class')
+    toast.success('Student added to class')
     emit('updated')
   }
   catch (err: any) {
-    toast.error(err?.data?.message || 'Failed to assign student')
+    toast.error(err?.data?.message || 'Failed to add student')
   }
   finally {
     busyId.value = null
@@ -69,12 +71,14 @@ async function assignStudent() {
 }
 
 async function unassignStudent(student: StudentDTO) {
+  if (!props.classItem)
+    return
   markLocalMutation()
   busyId.value = student.id
   try {
     await $fetch(`/api/students/${student.id}`, {
       method: 'PATCH',
-      body: { class_id: null },
+      body: { remove_class_id: props.classItem.id },
     })
     toast.success(`Removed ${student.full_name} from class`)
     emit('updated')
@@ -140,7 +144,7 @@ async function saveCustomOverride(student: StudentDTO) {
                 Select student to assign...
               </SelectItem>
               <SelectItem v-for="stu in assignableStudents" :key="stu.id" :value="stu.id">
-                {{ stu.full_name }}{{ stu.classInfo ? ` (currently ${formatClassLabel(stu.classInfo)})` : ' (Unassigned)' }}
+                {{ stu.full_name }}{{ stu.classes.length > 0 ? ` (also in ${stu.classes.map(c => formatClassLabel(c)).join(', ')})` : '' }}
               </SelectItem>
             </SelectContent>
           </Select>

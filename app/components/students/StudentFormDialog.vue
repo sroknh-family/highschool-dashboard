@@ -12,6 +12,7 @@ export interface StudentFormSubmitPayload {
   enrollmentDate: string | null
   studyTime: string | null
   classId: string | null
+  classIds: string[]
   customFeeOverride: number | null
   discountAmount: number
   isFreeTuition: boolean
@@ -45,7 +46,7 @@ const parentPhone = ref('')
 const address = ref('')
 const enrollmentDate = ref('')
 const studyTime = ref('')
-const classId = ref('__none__')
+const selectedClassIds = ref<string[]>([])
 const customFeeOverride = ref<string>('')
 const discountAmount = ref<number>(0)
 const isFreeTuition = ref(false)
@@ -55,28 +56,40 @@ const showTuitionAdjustments = ref(false)
 const showAdditionalDetails = ref(false)
 
 const availableClasses = computed(() => {
-  const currentId = props.student?.class_id
-  return (props.classes ?? []).filter(c => c.active || c.id === currentId)
+  const enrolledSet = new Set(props.student?.classIds ?? (props.student?.class_id ? [props.student.class_id] : []))
+  return (props.classes ?? []).filter(c => c.active || enrolledSet.has(c.id))
 })
 
-const selectedClass = computed(() => {
-  if (classId.value === '__none__')
-    return null
-  return (props.classes ?? []).find(c => c.id === classId.value) ?? null
+const selectedClasses = computed(() => {
+  const chosen = new Set(selectedClassIds.value)
+  return (props.classes ?? []).filter(c => chosen.has(c.id))
 })
 
-const classCurrency = computed(() => (selectedClass.value?.currency || 'USD').toUpperCase())
+const selectedClassPriceTotal = computed(() =>
+  selectedClasses.value.reduce((sum, c) => sum + c.price, 0),
+)
+
+const classCurrency = computed(() => (selectedClasses.value[0]?.currency || 'USD').toUpperCase())
 const showKhrHint = computed(() => displayCurrency.value === 'KHR' && classCurrency.value === 'USD')
 
 const effectivePreview = computed(() => {
   const overrideVal = customFeeOverride.value.trim() !== '' ? Number(customFeeOverride.value) : null
   return calculateEffectiveTuition({
-    classPrice: selectedClass.value?.price ?? 0,
+    classPrice: selectedClassPriceTotal.value,
     customFeeOverride: overrideVal !== null && Number.isFinite(overrideVal) ? overrideVal : null,
     discountAmount: Number(discountAmount.value) || 0,
     isFreeTuition: isFreeTuition.value,
   })
 })
+
+function toggleClassSelection(id: string) {
+  if (selectedClassIds.value.includes(id)) {
+    selectedClassIds.value = selectedClassIds.value.filter(cid => cid !== id)
+  }
+  else {
+    selectedClassIds.value = [...selectedClassIds.value, id]
+  }
+}
 
 const feeModeLabel = computed(() => {
   if (isFreeTuition.value)
@@ -99,7 +112,9 @@ watch([() => props.open, () => props.student], ([isOpen, st]) => {
   address.value = st?.address ?? ''
   enrollmentDate.value = st?.enrollment_date ?? new Date().toISOString().slice(0, 10)
   studyTime.value = st?.study_time ?? ''
-  classId.value = st?.class_id ?? '__none__'
+  selectedClassIds.value = st?.classIds && st.classIds.length > 0
+    ? [...st.classIds]
+    : (st?.class_id ? [st.class_id] : [])
   customFeeOverride.value = st?.custom_fee_override !== null && st?.custom_fee_override !== undefined
     ? String(st.custom_fee_override)
     : ''
@@ -135,7 +150,8 @@ function handleSubmit() {
     address: address.value.trim() || null,
     enrollmentDate: enrollmentDate.value || null,
     studyTime: studyTime.value.trim() || null,
-    classId: classId.value === '__none__' ? null : classId.value,
+    classId: selectedClassIds.value[0] ?? null,
+    classIds: [...selectedClassIds.value],
     customFeeOverride: parsedOverride !== null && Number.isFinite(parsedOverride) && parsedOverride >= 0 ? parsedOverride : null,
     discountAmount: Math.max(0, Number(discountAmount.value) || 0),
     isFreeTuition: isFreeTuition.value,
@@ -163,24 +179,42 @@ function handleSubmit() {
           </div>
 
           <div class="space-y-1.5 sm:col-span-2">
-            <Label for="student-form-class">{{ t('nav.classes') }}</Label>
-            <Select v-model="classId">
-              <SelectTrigger id="student-form-class" class="w-full">
-                <SelectValue :placeholder="t('common.noClass')" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="__none__">
-                  {{ t('common.noClass') }}
-                </SelectItem>
-                <SelectItem
-                  v-for="cls in availableClasses"
-                  :key="cls.id"
-                  :value="cls.id"
-                >
-                  {{ formatClassLabel(cls) }} · {{ formatMoney(cls.price, cls.currency) }} ({{ cls.schedule_time }}){{ cls.active ? '' : ' [Inactive]' }}
-                </SelectItem>
-              </SelectContent>
-            </Select>
+            <div class="flex items-center justify-between">
+              <Label>{{ t('nav.classes') }}</Label>
+              <span v-if="selectedClassIds.length > 0" class="text-xs text-muted-foreground tabular-nums">
+                {{ selectedClassIds.length }} selected
+              </span>
+            </div>
+            <div v-if="availableClasses.length === 0" class="rounded-md border border-dashed px-3 py-2 text-xs text-muted-foreground">
+              No active classes yet.
+            </div>
+            <div v-else class="max-h-44 divide-y overflow-y-auto rounded-lg border">
+              <label
+                v-for="cls in availableClasses"
+                :key="cls.id"
+                class="flex cursor-pointer items-center justify-between gap-3 px-3 py-2 text-sm transition-colors hover:bg-muted/40"
+              >
+                <div class="flex min-w-0 items-center gap-2.5">
+                  <input
+                    type="checkbox"
+                    :checked="selectedClassIds.includes(cls.id)"
+                    class="size-4 rounded border-input accent-primary"
+                    @change="toggleClassSelection(cls.id)"
+                  >
+                  <div class="min-w-0">
+                    <p class="truncate font-medium">
+                      {{ formatClassLabel(cls) }}{{ cls.active ? '' : ' [Inactive]' }}
+                    </p>
+                    <p class="truncate text-xs text-muted-foreground">
+                      {{ cls.schedule_time }}
+                    </p>
+                  </div>
+                </div>
+                <span class="shrink-0 text-xs font-medium tabular-nums">
+                  {{ formatMoney(cls.price, cls.currency) }}
+                </span>
+              </label>
+            </div>
           </div>
 
           <div class="space-y-1.5">
@@ -199,7 +233,7 @@ function handleSubmit() {
           <div class="flex items-center gap-2">
             <span class="text-xs font-medium text-muted-foreground">{{ t('students.effectiveFee') }}</span>
             <Badge variant="outline" class="text-[11px] font-normal">
-              {{ feeModeLabel }}
+              {{ selectedClasses.length > 1 ? `${selectedClasses.length} classes · ${feeModeLabel}` : feeModeLabel }}
             </Badge>
           </div>
           <span class="text-base font-bold text-primary tabular-nums">

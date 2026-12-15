@@ -91,6 +91,22 @@ async function fetchClassRequestsRevisionRows(
   }
 }
 
+async function fetchStudentClassesRevisionRows(supabase: SupabaseClient): Promise<Array<Record<string, any>>> {
+  try {
+    const { data, error } = await supabase
+      .from('student_classes')
+      .select('student_id, class_id, enrolled_at')
+      .order('enrolled_at', { ascending: false })
+
+    if (error)
+      return []
+    return (data ?? []) as unknown as Array<Record<string, any>>
+  }
+  catch {
+    return []
+  }
+}
+
 async function fetchClassesRevision(supabase: SupabaseClient, includeInactive: boolean): Promise<string> {
   let query = supabase
     .from('classes')
@@ -100,9 +116,10 @@ async function fetchClassesRevision(supabase: SupabaseClient, includeInactive: b
   if (!includeInactive)
     query = query.eq('active', true)
 
-  const [{ data, error }, classReqRows] = await Promise.all([
+  const [{ data, error }, classReqRows, stuClassRows] = await Promise.all([
     query,
     fetchClassRequestsRevisionRows(supabase, 'id, status, updated_at'),
+    fetchStudentClassesRevisionRows(supabase),
   ])
 
   if (error) {
@@ -121,12 +138,12 @@ async function fetchClassesRevision(supabase: SupabaseClient, includeInactive: b
           return 'unmigrated'
         throw createError({ statusCode: 500, message: fallback.error.message })
       }
-      return computeRevisionHash([...(fallback.data ?? []), ...classReqRows])
+      return computeRevisionHash([...(fallback.data ?? []), ...classReqRows, ...stuClassRows])
     }
     throw createError({ statusCode: 500, message: error.message })
   }
 
-  return computeRevisionHash([...(data ?? []), ...classReqRows])
+  return computeRevisionHash([...(data ?? []), ...classReqRows, ...stuClassRows])
 }
 
 async function fetchScheduleRevision(supabase: SupabaseClient): Promise<string> {
@@ -157,10 +174,13 @@ async function fetchApprovalsRevision(supabase: SupabaseClient): Promise<string>
 }
 
 async function fetchStudentsRevision(supabase: SupabaseClient): Promise<string> {
-  const primary = await supabase
-    .from('students')
-    .select('id, full_name, contact, active, app_user_id, class_id')
-    .order('id', { ascending: true })
+  const [primary, stuClassRows] = await Promise.all([
+    supabase
+      .from('students')
+      .select('id, full_name, contact, active, app_user_id, class_id')
+      .order('id', { ascending: true }),
+    fetchStudentClassesRevisionRows(supabase),
+  ])
 
   if (isMissingSchemaError(primary.error)) {
     const fallback = await supabase
@@ -171,13 +191,13 @@ async function fetchStudentsRevision(supabase: SupabaseClient): Promise<string> 
     if (fallback.error)
       throw createError({ statusCode: 500, message: fallback.error.message })
 
-    return computeRevisionHash(fallback.data ?? [])
+    return computeRevisionHash([...(fallback.data ?? []), ...stuClassRows])
   }
 
   if (primary.error)
     throw createError({ statusCode: 500, message: primary.error.message })
 
-  return computeRevisionHash(primary.data ?? [])
+  return computeRevisionHash([...(primary.data ?? []), ...stuClassRows])
 }
 
 async function fetchPaymentsRevision(supabase: SupabaseClient): Promise<string> {

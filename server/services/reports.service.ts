@@ -12,6 +12,7 @@ import { roundCurrency } from '#shared/utils/tuition'
 import { createError } from 'h3'
 import { listClassSummariesMap } from './classes.service'
 import { listLatestReceiptsByPaymentIds } from './receipts.service'
+import { fetchStudentClassIdsMap } from './studentClasses.service'
 
 function isMissingSchemaError(err: { code?: string, message?: string } | null): boolean {
   if (!err)
@@ -114,10 +115,16 @@ export async function getFinancialReport(
 
   const receiptRows: Array<Record<string, any>> = (!receiptsRes.error && receiptsRes.data) ? receiptsRes.data : []
 
+  const studentClassMap = await fetchStudentClassIdsMap(
+    supabase,
+    studentRows as Array<{ id: string, class_id?: string | null }>,
+  )
+
   const studentMap = new Map(studentRows.map(s => [s.id, {
     full_name: s.full_name,
     student_code: s.student_code ?? null,
     class_id: s.class_id ?? null,
+    classIds: studentClassMap.get(s.id) ?? (s.class_id ? [s.class_id] : []),
   }]))
 
   const paymentIds = rawPayments.map(p => p.id).filter(Boolean) as string[]
@@ -133,7 +140,7 @@ export async function getFinancialReport(
     const stu = studentMap.get(r.student_id)
     if (filters.studentId && r.student_id !== filters.studentId)
       continue
-    if (filters.classId && stu?.class_id !== filters.classId)
+    if (filters.classId && !(stu?.classIds ?? []).includes(filters.classId))
       continue
     const dateStr = String(r.payment_date || '').slice(0, 10)
     const amt = Number(r.amount_paid) || 0
@@ -151,7 +158,7 @@ export async function getFinancialReport(
     const stu = studentMap.get(p.student_id)
     if (filters.studentId && p.student_id !== filters.studentId)
       continue
-    if (filters.classId && stu?.class_id !== filters.classId)
+    if (filters.classId && !(stu?.classIds ?? []).includes(filters.classId))
       continue
     const paidAt = p.paid_at ? String(p.paid_at).slice(0, 10) : ''
     if (!paidAt)
@@ -180,10 +187,11 @@ export async function getFinancialReport(
 
   for (const p of rawPayments) {
     const stu = studentMap.get(p.student_id)
-    const classId = stu?.class_id ?? null
+    const stuClassIds = stu?.classIds ?? []
+    const classId = stuClassIds[0] ?? null
     if (filters.studentId && p.student_id !== filters.studentId)
       continue
-    if (filters.classId && classId !== filters.classId)
+    if (filters.classId && !stuClassIds.includes(filters.classId))
       continue
 
     const periodDate = String(p.period || '').slice(0, 10)
@@ -209,8 +217,13 @@ export async function getFinancialReport(
       p.due_date ? { dueDate: p.due_date, today: todayIso } : undefined,
     )
 
-    const cls = classId ? classMap.get(classId) : null
-    const className = cls ? formatClassDisplayName(cls) : 'Unassigned'
+    const stuClasses = stuClassIds
+      .map(cid => classMap.get(cid))
+      .filter((c): c is NonNullable<typeof c> => Boolean(c))
+    const cls = filters.classId ? (classMap.get(filters.classId) ?? stuClasses[0] ?? null) : (stuClasses[0] ?? null)
+    const className = stuClasses.length > 0
+      ? stuClasses.map(formatClassDisplayName).join(', ')
+      : 'Unassigned'
 
     filteredRevenue += resolved.paidAmount
     if (resolved.remaining > 0) {

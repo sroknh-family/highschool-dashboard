@@ -533,8 +533,8 @@ async function reviewClassRequest(req: ClassEnrollmentRequestDTO, status: 'appro
                   <p class="font-medium text-foreground">
                     {{ req.classInfo ? formatClassLabel(req.classInfo) : 'Unknown Class' }}
                   </p>
-                  <p class="mt-0.5 text-[11px] text-muted-foreground">
-                    Current: {{ req.currentClassInfo ? formatClassLabel(req.currentClassInfo) : 'Unassigned' }}
+                  <p v-if="req.currentClasses && req.currentClasses.length > 0" class="mt-0.5 text-[11px] text-muted-foreground">
+                    Studying: {{ req.currentClasses.map(c => formatClassLabel(c)).join(', ') }}
                   </p>
                   <p v-if="req.note" class="mt-1 text-muted-foreground">
                     "{{ req.note }}"
@@ -608,8 +608,8 @@ async function reviewClassRequest(req: ClassEnrollmentRequestDTO, status: 'appro
                   </Badge>
                   <span v-else class="text-xs text-muted-foreground">Unknown Class</span>
                 </div>
-                <div class="mt-0.5 text-[11px] text-muted-foreground">
-                  Current: {{ req.currentClassInfo ? formatClassLabel(req.currentClassInfo) : 'Unassigned' }}
+                <div v-if="req.currentClasses && req.currentClasses.length > 0" class="mt-0.5 text-[11px] text-muted-foreground">
+                  Studying: {{ req.currentClasses.map(c => formatClassLabel(c)).join(', ') }}
                 </div>
               </TableCell>
               <TableCell class="max-w-xs truncate text-xs text-muted-foreground">

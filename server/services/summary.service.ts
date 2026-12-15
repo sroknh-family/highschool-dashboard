@@ -16,6 +16,7 @@ import { getLastNMonths, roundCurrency } from '#shared/utils/tuition'
 import { listClassSummariesMap } from './classes.service'
 import { getPaymentsByMonth } from './payments.service'
 import { listLatestReceiptsByPaymentIds } from './receipts.service'
+import { fetchStudentClassIdsMap } from './studentClasses.service'
 
 function isMissingSchemaError(err: { code?: string, message?: string } | null): boolean {
   if (!err)
@@ -348,11 +349,17 @@ export async function getAdminSummary(supabase: SupabaseClient): Promise<AdminSu
 
   const validRecentRows = recentRows.filter(r => r.paid_at && (Number(r.paid_amount ?? (r.status === 'paid' ? r.amount : 0)) > 0))
   const recentIds = validRecentRows.map(r => r.id).filter(Boolean) as string[]
-  const receiptsMap = await listLatestReceiptsByPaymentIds(supabase, recentIds)
+  const [receiptsMap, summaryStudentClassMap] = await Promise.all([
+    listLatestReceiptsByPaymentIds(supabase, recentIds),
+    fetchStudentClassIdsMap(supabase, studentRows as Array<{ id: string, class_id?: string | null }>),
+  ])
 
   const recentPayments: RecentPaymentActivityDTO[] = validRecentRows.slice(0, 8).map((r) => {
     const stu = studentMap.get(r.student_id)
-    const cls = stu?.class_id ? classMap.get(stu.class_id) : null
+    const stuClassIds = summaryStudentClassMap.get(r.student_id) ?? (stu?.class_id ? [stu.class_id] : [])
+    const stuClasses = stuClassIds
+      .map(cid => classMap.get(cid))
+      .filter((c): c is NonNullable<typeof c> => Boolean(c))
     const totalFee = Number(r.amount) || 0
     const paidAmount = r.paid_amount !== undefined && r.paid_amount !== null
       ? Number(r.paid_amount) || 0
@@ -365,7 +372,7 @@ export async function getAdminSummary(supabase: SupabaseClient): Promise<AdminSu
       studentId: r.student_id,
       studentCode: stu?.student_code ?? null,
       fullName: stu?.full_name || 'Student',
-      className: cls ? formatClassDisplayName(cls) : null,
+      className: stuClasses.length > 0 ? stuClasses.map(formatClassDisplayName).join(', ') : null,
       period: String(r.period || '').slice(0, 7),
       amountPaid: roundCurrency(paidAmount),
       totalFee: roundCurrency(totalFee),
@@ -394,7 +401,9 @@ export async function getAdminSummary(supabase: SupabaseClient): Promise<AdminSu
       fullName: item.fullName,
       contact: item.contact,
       classId: item.classId,
+      classIds: item.classIds,
       classInfo: item.classInfo,
+      classes: item.classes,
       hasLinkedUser: item.hasLinkedUser,
       currency: item.currency,
       baseAmount: item.baseAmount,
@@ -413,7 +422,7 @@ export async function getAdminSummary(supabase: SupabaseClient): Promise<AdminSu
 
   const pendingUserApprovals = pendingRes.count ?? 0
   const pendingClassRequests = pendingClassReqCount
-  const unassignedStudentsCount = monthPayments.items.filter(item => item.classId === null).length
+  const unassignedStudentsCount = monthPayments.items.filter(item => item.classIds.length === 0).length
 
   const collectionRate = monthPayments.monthlyTotalExpected > 0
     ? Math.min(100, Math.round((monthPayments.monthlyTotalPaid / monthPayments.monthlyTotalExpected) * 100))
@@ -479,40 +488,55 @@ export async function getAdminSummary(supabase: SupabaseClient): Promise<AdminSu
 
   const gradeAggMap = new Map<string, { studentCount: number, monthlyExpected: number }>()
   for (const item of monthPayments.items) {
-    const gradeKey = item.classInfo?.grade || 'Unassigned'
-    const gBucket = gradeAggMap.get(gradeKey) ?? { studentCount: 0, monthlyExpected: 0 }
-    gBucket.studentCount += 1
-    gBucket.monthlyExpected += item.amount
-    gradeAggMap.set(gradeKey, gBucket)
-
-    if (!item.classId)
+    const itemClasses = item.classes
+    if (itemClasses.length === 0) {
+      const gBucket = gradeAggMap.get('Unassigned') ?? { studentCount: 0, monthlyExpected: 0 }
+      gBucket.studentCount += 1
+      gBucket.monthlyExpected += item.amount
+      gradeAggMap.set('Unassigned', gBucket)
       continue
-    let agg = classAggMap.get(item.classId)
-    if (!agg) {
-      const info = item.classInfo
-      agg = {
-        classId: item.classId,
-        className: info ? formatClassDisplayName(info) : 'Class',
-        subject: info?.subject || 'Class',
-        grade: info?.grade ?? null,
-        groupName: info?.group_name ?? null,
-        scheduleTime: info?.schedule_time || '',
-        currency: item.currency || info?.currency || 'USD',
-        studentCount: 0,
-        paidCount: 0,
-        unpaidCount: 0,
-        collected: 0,
-        expected: 0,
-      }
-      classAggMap.set(item.classId, agg)
     }
-    agg.studentCount += 1
-    if (item.status === 'paid' || item.status === 'waived')
-      agg.paidCount += 1
-    if (item.remaining > 0)
-      agg.unpaidCount += 1
-    agg.collected += item.paidAmount
-    agg.expected += item.amount
+
+    const totalClassPrice = itemClasses.reduce((sum, c) => sum + Math.max(0, c.price), 0)
+    const uniqueGradesSeen = new Set<string>()
+
+    for (const info of itemClasses) {
+      const weight = totalClassPrice > 0 ? Math.max(0, info.price) / totalClassPrice : (1 / itemClasses.length)
+      const gradeKey = info.grade || 'Unassigned'
+      const gBucket = gradeAggMap.get(gradeKey) ?? { studentCount: 0, monthlyExpected: 0 }
+      if (!uniqueGradesSeen.has(gradeKey)) {
+        gBucket.studentCount += 1
+        uniqueGradesSeen.add(gradeKey)
+      }
+      gBucket.monthlyExpected += item.amount * weight
+      gradeAggMap.set(gradeKey, gBucket)
+
+      let agg = classAggMap.get(info.id)
+      if (!agg) {
+        agg = {
+          classId: info.id,
+          className: formatClassDisplayName(info),
+          subject: info.subject || 'Class',
+          grade: info.grade ?? null,
+          groupName: info.group_name ?? null,
+          scheduleTime: info.schedule_time || '',
+          currency: item.currency || info.currency || 'USD',
+          studentCount: 0,
+          paidCount: 0,
+          unpaidCount: 0,
+          collected: 0,
+          expected: 0,
+        }
+        classAggMap.set(info.id, agg)
+      }
+      agg.studentCount += 1
+      if (item.status === 'paid' || item.status === 'waived')
+        agg.paidCount += 1
+      if (item.remaining > 0)
+        agg.unpaidCount += 1
+      agg.collected += item.paidAmount * weight
+      agg.expected += item.amount * weight
+    }
   }
 
   const classPerformance: ClassPerformanceDTO[] = [...classAggMap.values()]

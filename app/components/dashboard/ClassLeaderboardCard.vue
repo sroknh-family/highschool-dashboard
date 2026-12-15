@@ -10,17 +10,12 @@ const { formatMoney } = useFormatters()
 </script>
 
 <template>
-  <Card class="motion-card flex h-full flex-col">
+  <Card class="flex h-full flex-col">
     <CardHeader class="flex flex-row items-center justify-between gap-2 pb-3">
-      <div>
-        <CardTitle class="text-base">
-          {{ t('dashboard.classLeaderboard') }}
-        </CardTitle>
-        <CardDescription>
-          {{ t('dashboard.classLeaderboardDesc') }}
-        </CardDescription>
-      </div>
-      <Button variant="ghost" size="sm" as-child>
+      <CardTitle class="text-base font-semibold">
+        {{ t('dashboard.classLeaderboard') }}
+      </CardTitle>
+      <Button variant="ghost" size="sm" class="h-8 text-xs text-muted-foreground" as-child>
         <NuxtLink to="/admin/classes">
           {{ t('nav.classes') }}
           <Icon name="i-lucide-arrow-right" class="ml-1 size-3.5" />
@@ -29,16 +24,11 @@ const { formatMoney } = useFormatters()
     </CardHeader>
 
     <CardContent class="flex-1">
-      <div v-if="items.length === 0" class="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed py-8 text-center">
-        <Icon name="i-lucide-book-open" class="size-6 text-muted-foreground" />
-        <p class="text-sm text-muted-foreground">
-          No classes created yet.
-        </p>
-        <Button size="sm" variant="outline" as-child>
-          <NuxtLink to="/admin/classes">
-            {{ t('classes.create') }}
-          </NuxtLink>
-        </Button>
+      <div v-if="items.length === 0" class="py-10 text-center text-sm text-muted-foreground">
+        No classes created yet.
+        <NuxtLink to="/admin/classes" class="ml-1 text-primary underline">
+          {{ t('classes.create') }}
+        </NuxtLink>
       </div>
 
       <div v-else class="divide-y">
@@ -46,44 +36,33 @@ const { formatMoney } = useFormatters()
           v-for="cls in items.slice(0, 6)"
           :key="cls.classId"
           :to="`/admin/payments?classId=${cls.classId}`"
-          class="group block space-y-2 py-3 first:pt-0 last:pb-0"
+          class="group block space-y-1.5 py-2.5 first:pt-0 last:pb-0"
         >
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="flex min-w-0 flex-wrap items-center gap-1.5">
-              <span class="truncate text-sm font-medium group-hover:text-primary group-hover:underline">
+          <div class="flex items-center justify-between gap-3">
+            <div class="flex min-w-0 items-center gap-2">
+              <span class="truncate text-sm font-medium group-hover:text-primary">
                 {{ cls.subject }}
               </span>
-              <Badge v-if="cls.grade" variant="outline" class="text-[10px] font-normal">
-                {{ cls.grade }}
-              </Badge>
-              <Badge v-if="cls.groupName" variant="secondary" class="text-[10px] font-normal">
-                {{ cls.groupName }}
-              </Badge>
-            </div>
-            <div class="flex shrink-0 items-center gap-2 text-xs tabular-nums">
-              <span class="text-muted-foreground">
-                {{ cls.paidCount }}/{{ cls.studentCount }} {{ t('status.paid').toLowerCase() }}
+              <span v-if="cls.grade || cls.groupName" class="truncate text-xs text-muted-foreground">
+                {{ [cls.grade, cls.groupName].filter(Boolean).join(' · ') }}
               </span>
-              <Badge
-                :variant="cls.collectionRate >= 80 ? 'default' : cls.collectionRate >= 40 ? 'secondary' : 'outline'"
-                class="text-[11px]"
-              >
-                {{ cls.collectionRate }}%
-              </Badge>
+            </div>
+            <div class="shrink-0 text-xs tabular-nums">
+              <span class="font-medium text-foreground">{{ formatMoney(cls.collected, cls.currency) }}</span>
+              <span class="text-muted-foreground"> / {{ formatMoney(cls.expected, cls.currency) }}</span>
             </div>
           </div>
 
-          <MotionProgressBar
-            :value="cls.collected"
-            :max="Math.max(cls.expected, 1)"
-            :tone="cls.collectionRate >= 80 ? 'emerald' : cls.collectionRate >= 40 ? 'amber' : 'primary'"
-          />
-
-          <div class="flex items-center justify-between text-[11px] text-muted-foreground tabular-nums">
-            <span>{{ cls.studentCount }} student(s)</span>
-            <span>
-              <strong class="text-foreground">{{ formatMoney(cls.collected, cls.currency) }}</strong>
-              / {{ formatMoney(cls.expected, cls.currency) }}
+          <div class="flex items-center gap-3">
+            <div class="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
+              <div
+                class="h-full rounded-full transition-all duration-500"
+                :class="cls.collectionRate >= 80 ? 'bg-emerald-500' : cls.collectionRate >= 40 ? 'bg-amber-500' : 'bg-primary'"
+                :style="{ width: `${cls.collectionRate}%` }"
+              />
+            </div>
+            <span class="w-16 text-right text-[11px] text-muted-foreground tabular-nums">
+              {{ cls.studentCount }} stu · {{ cls.collectionRate }}%
             </span>
           </div>
         </NuxtLink>

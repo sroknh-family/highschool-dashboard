@@ -64,8 +64,7 @@ useLiveTopics(['students', 'approvals', 'classes'], () => {
 
 const totalRosterCount = computed(() => (students.value ?? []).length)
 const activeRosterCount = computed(() => (students.value ?? []).filter(s => s.active).length)
-const enrolledRosterCount = computed(() => (students.value ?? []).filter(s => s.active && Boolean(s.class_id)).length)
-const unassignedRosterCount = computed(() => (students.value ?? []).filter(s => s.active && !s.class_id).length)
+const unassignedRosterCount = computed(() => (students.value ?? []).filter(s => s.active && s.classIds.length === 0).length)
 
 const filteredStudents = computed(() => {
   const list = students.value ?? []
@@ -75,9 +74,9 @@ const filteredStudents = computed(() => {
       return false
     if (statusFilter.value === 'inactive' && s.active)
       return false
-    if (classFilter.value === 'none' && s.class_id !== null)
+    if (classFilter.value === 'none' && s.classIds.length > 0)
       return false
-    if (classFilter.value !== 'all' && classFilter.value !== 'none' && s.class_id !== classFilter.value)
+    if (classFilter.value !== 'all' && classFilter.value !== 'none' && !s.classIds.includes(classFilter.value))
       return false
     if (!q)
       return true
@@ -86,8 +85,11 @@ const filteredStudents = computed(() => {
       || (s.contact || '').toLowerCase().includes(q)
       || (s.parent_phone || '').toLowerCase().includes(q)
       || (s.linkedUser?.username || '').toLowerCase().includes(q)
-      || (s.classInfo?.subject || '').toLowerCase().includes(q)
-      || (s.classInfo?.grade || '').toLowerCase().includes(q)
+      || s.classes.some(c =>
+        c.subject.toLowerCase().includes(q)
+        || (c.grade || '').toLowerCase().includes(q)
+        || (c.group_name || '').toLowerCase().includes(q),
+      )
   })
 })
 
@@ -102,6 +104,7 @@ function buildStudentBody(payload: StudentFormSubmitPayload) {
     enrollment_date: payload.enrollmentDate,
     study_time: payload.studyTime,
     class_id: payload.classId,
+    class_ids: payload.classIds,
     custom_fee_override: payload.customFeeOverride,
     discount_amount: payload.discountAmount,
     is_free_tuition: payload.isFreeTuition,
@@ -247,59 +250,21 @@ async function confirmDeleteStudent() {
       </template>
     </MotionPageHeader>
 
-    <MotionReveal :delay="40" class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+    <!-- Quiet summary strip -->
+    <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+      <span>
+        <strong class="font-medium text-foreground tabular-nums">{{ activeRosterCount }}</strong> {{ t('common.active').toLowerCase() }}
+        / <span class="tabular-nums">{{ totalRosterCount }}</span> total
+      </span>
       <button
+        v-if="unassignedRosterCount > 0"
         type="button"
-        class="rounded-xl border p-3 text-left transition-colors hover:border-primary/40"
-        :class="statusFilter === 'all' && classFilter === 'all' ? 'border-primary bg-primary/5' : 'bg-card'"
-        @click="statusFilter = 'all'; classFilter = 'all'"
+        class="text-amber-600 hover:underline tabular-nums"
+        @click="statusFilter = 'active'; classFilter = classFilter === 'none' ? 'all' : 'none'"
       >
-        <p class="text-xs text-muted-foreground">
-          Total Students
-        </p>
-        <p class="mt-0.5 text-xl font-bold tabular-nums">
-          {{ totalRosterCount }}
-        </p>
+        {{ unassignedRosterCount }} {{ t('dashboard.unassignedStudents') }}
       </button>
-      <button
-        type="button"
-        class="rounded-xl border p-3 text-left transition-colors hover:border-primary/40"
-        :class="statusFilter === 'active' && classFilter === 'all' ? 'border-primary bg-primary/5' : 'bg-card'"
-        @click="statusFilter = 'active'; classFilter = 'all'"
-      >
-        <p class="text-xs text-muted-foreground">
-          {{ t('common.active') }}
-        </p>
-        <p class="mt-0.5 text-xl font-bold text-emerald-600 tabular-nums">
-          {{ activeRosterCount }}
-        </p>
-      </button>
-      <button
-        type="button"
-        class="rounded-xl border p-3 text-left transition-colors hover:border-primary/40"
-        @click="statusFilter = 'active'; classFilter = 'all'"
-      >
-        <p class="text-xs text-muted-foreground">
-          {{ t('portal.enrolled') }}
-        </p>
-        <p class="mt-0.5 text-xl font-bold text-primary tabular-nums">
-          {{ enrolledRosterCount }}
-        </p>
-      </button>
-      <button
-        type="button"
-        class="rounded-xl border p-3 text-left transition-colors hover:border-primary/40"
-        :class="classFilter === 'none' ? 'border-amber-500 bg-amber-500/5' : 'bg-card'"
-        @click="statusFilter = 'active'; classFilter = 'none'"
-      >
-        <p class="text-xs text-muted-foreground">
-          {{ t('common.noClass') }}
-        </p>
-        <p class="mt-0.5 text-xl font-bold tabular-nums" :class="unassignedRosterCount > 0 ? 'text-amber-600' : 'text-muted-foreground'">
-          {{ unassignedRosterCount }}
-        </p>
-      </button>
-    </MotionReveal>
+    </div>
 
     <MotionReveal :delay="60" class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -363,11 +328,16 @@ async function confirmDeleteStudent() {
                   </template>
                 </p>
                 <div class="mt-1 flex flex-wrap gap-1.5">
-                  <Badge v-if="student.classInfo" variant="outline" class="text-[11px] font-normal">
-                    {{ formatClassLabel(student.classInfo) }}
+                  <Badge
+                    v-for="cls in student.classes"
+                    :key="cls.id"
+                    variant="outline"
+                    class="text-[11px] font-normal"
+                  >
+                    {{ formatClassLabel(cls) }}
                   </Badge>
                   <Badge variant="secondary" class="text-[11px] font-semibold tabular-nums">
-                    {{ student.is_free_tuition ? t('status.waived') : formatMoney(student.effectiveMonthlyFee, student.classInfo?.currency || 'USD') }}
+                    {{ student.is_free_tuition ? t('status.waived') : formatMoney(student.effectiveMonthlyFee, student.classes[0]?.currency || 'USD') }}
                   </Badge>
                 </div>
               </div>
@@ -448,16 +418,23 @@ async function confirmDeleteStudent() {
                 </p>
               </TableCell>
               <TableCell>
-                <Badge v-if="student.classInfo" variant="outline" class="font-normal">
-                  {{ formatClassLabel(student.classInfo) }}
-                </Badge>
+                <div v-if="student.classes.length > 0" class="flex flex-wrap gap-1">
+                  <Badge
+                    v-for="cls in student.classes"
+                    :key="cls.id"
+                    variant="outline"
+                    class="font-normal"
+                  >
+                    {{ formatClassLabel(cls) }}
+                  </Badge>
+                </div>
                 <span v-else class="text-muted-foreground">—</span>
               </TableCell>
               <TableCell class="font-medium tabular-nums">
                 <Badge v-if="student.is_free_tuition" variant="outline">
                   {{ t('status.waived') }}
                 </Badge>
-                <span v-else>{{ formatMoney(student.effectiveMonthlyFee, student.classInfo?.currency || 'USD') }}</span>
+                <span v-else>{{ formatMoney(student.effectiveMonthlyFee, student.classes[0]?.currency || 'USD') }}</span>
               </TableCell>
               <TableCell class="text-muted-foreground">
                 <p class="text-sm text-foreground/90">
