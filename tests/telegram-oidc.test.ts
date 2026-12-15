@@ -43,7 +43,7 @@ async function signToken(
 describe('telegram OIDC ID token validation', () => {
   it('accepts a valid token and extracts numeric telegramId', async () => {
     const token = await signToken({
-      id: 1481815475,
+      id: 1000001,
       name: 'Teacher Admin',
       preferred_username: 'teacher',
       nonce: NONCE,
@@ -54,13 +54,13 @@ describe('telegram OIDC ID token validation', () => {
       expectedNonce: NONCE,
     })
 
-    expect(res.telegramId).toBe(1481815475)
+    expect(res.telegramId).toBe(1000001)
     expect(res.claims.name).toBe('Teacher Admin')
   })
 
   it('handles numeric clientId coerced by Nitro destr()', async () => {
     const token = await signToken({
-      id: 1481815475,
+      id: 1000001,
       nonce: NONCE,
     })
 
@@ -69,12 +69,12 @@ describe('telegram OIDC ID token validation', () => {
       expectedNonce: NONCE,
     })
 
-    expect(res.telegramId).toBe(1481815475)
+    expect(res.telegramId).toBe(1000001)
   })
 
   it('rejects fake or tampered tokens signed by another key', async () => {
     const fakeToken = await signToken(
-      { id: 1481815475, nonce: NONCE },
+      { id: 1000001, nonce: NONCE },
       { key: otherPrivateKey },
     )
 
@@ -82,7 +82,7 @@ describe('telegram OIDC ID token validation', () => {
       verifyTelegramIdToken(fakeToken, jwks, { clientId: CLIENT_ID, expectedNonce: NONCE }),
     ).rejects.toThrow()
 
-    const validToken = await signToken({ id: 1481815475, nonce: NONCE })
+    const validToken = await signToken({ id: 1000001, nonce: NONCE })
     const parts = validToken.split('.')
     const payloadJson = JSON.stringify({
       iss: TELEGRAM_ISSUER,
@@ -104,7 +104,7 @@ describe('telegram OIDC ID token validation', () => {
 
   it('rejects expired tokens', async () => {
     const expiredToken = await signToken(
-      { id: 1481815475, nonce: NONCE },
+      { id: 1000001, nonce: NONCE },
       { exp: Math.floor(Date.now() / 1000) - 60 },
     )
 
@@ -115,7 +115,7 @@ describe('telegram OIDC ID token validation', () => {
 
   it('rejects wrong audience', async () => {
     const wrongAudToken = await signToken(
-      { id: 1481815475, nonce: NONCE },
+      { id: 1000001, nonce: NONCE },
       { aud: '9999999999' },
     )
 
@@ -126,7 +126,7 @@ describe('telegram OIDC ID token validation', () => {
 
   it('rejects wrong issuer', async () => {
     const wrongIssToken = await signToken(
-      { id: 1481815475, nonce: NONCE },
+      { id: 1000001, nonce: NONCE },
       { iss: 'https://evil.example' },
     )
 
@@ -136,8 +136,8 @@ describe('telegram OIDC ID token validation', () => {
   })
 
   it('rejects missing or mismatched nonce', async () => {
-    const wrongNonceToken = await signToken({ id: 1481815475, nonce: 'wrong-nonce' })
-    const noNonceToken = await signToken({ id: 1481815475 })
+    const wrongNonceToken = await signToken({ id: 1000001, nonce: 'wrong-nonce' })
+    const noNonceToken = await signToken({ id: 1000001 })
 
     await expect(
       verifyTelegramIdToken(wrongNonceToken, jwks, { clientId: CLIENT_ID, expectedNonce: NONCE }),
@@ -158,7 +158,7 @@ describe('telegram OIDC ID token validation', () => {
 
   it('accepts Telegram accounts without @username, display name, or photo', async () => {
     const minimalToken = await signToken({
-      id: 5506220846,
+      id: 2000003,
       nonce: NONCE,
     })
 
@@ -167,7 +167,7 @@ describe('telegram OIDC ID token validation', () => {
       expectedNonce: NONCE,
     })
 
-    expect(res.telegramId).toBe(5506220846)
+    expect(res.telegramId).toBe(2000003)
     expect(res.claims.preferred_username).toBeUndefined()
     expect(res.claims.name).toBeUndefined()
     expect(res.claims.picture).toBeUndefined()

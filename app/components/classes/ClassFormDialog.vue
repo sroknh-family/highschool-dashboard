@@ -34,6 +34,7 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useLocale()
+const { settings } = useSchoolSettings()
 
 const subject = ref<string>('Chemistry')
 const grade = ref<string>('Grade 9')
@@ -77,10 +78,15 @@ watch([() => props.open, () => props.classItem], ([isOpen, item]) => {
   groupName.value = item?.group_name ?? ''
   teacherName.value = item?.teacher_name ?? ''
   price.value = item ? String(item.price) : '80'
-  currency.value = item?.currency ?? 'USD'
+  currency.value = (item?.currency || settings.value.default_currency || 'USD').toUpperCase()
   description.value = item?.description ?? ''
   active.value = item?.active ?? true
 }, { immediate: true })
+
+const legacyCurrency = computed(() => {
+  const cur = currency.value.trim().toUpperCase()
+  return cur && cur !== 'USD' && cur !== 'KHR' ? cur : null
+})
 
 const isEditing = computed(() => Boolean(props.classItem))
 const isGradeValid = computed(() => CLASS_GRADES.some(g => g.value === grade.value))
@@ -279,12 +285,22 @@ function handleSubmit() {
 
           <div class="space-y-2">
             <Label for="class-currency">Currency</Label>
-            <Input
-              id="class-currency"
-              v-model="currency"
-              placeholder="USD"
-              maxlength="10"
-            />
+            <Select v-model="currency">
+              <SelectTrigger id="class-currency" class="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="USD">
+                  USD ($)
+                </SelectItem>
+                <SelectItem value="KHR">
+                  KHR (៛)
+                </SelectItem>
+                <SelectItem v-if="legacyCurrency" :value="legacyCurrency">
+                  {{ legacyCurrency }} (Legacy)
+                </SelectItem>
+              </SelectContent>
+            </Select>
           </div>
 
           <div class="space-y-2 sm:col-span-2">

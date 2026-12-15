@@ -1,5 +1,6 @@
 import type { LiveTopic, UserRole, UserStatus, WsServerMessage } from '#shared/types/domain'
 import type { H3Event } from 'h3'
+import { runInBackground } from './background'
 
 export const REALTIME_CHANNEL = 'class-manager-sync'
 export const REALTIME_EVENT = 'topics_changed'
@@ -31,6 +32,7 @@ export interface LocalPeerEntry {
   role: UserRole
   status: UserStatus
   seenIds: Set<string>
+  onRevoke?: () => void
 }
 
 const localPeers = new Map<string, LocalPeerEntry>()
@@ -108,7 +110,7 @@ export function extractBroadcastFromPhoenixFrame(raw: string): RealtimeBroadcast
 
 export function registerLocalPeer(
   peer: WsPeerLike,
-  meta: { userId: string, role: UserRole, status: UserStatus },
+  meta: { userId: string, role: UserRole, status: UserStatus, onRevoke?: () => void },
 ): LocalPeerEntry {
   const entry: LocalPeerEntry = {
     peer,
@@ -116,6 +118,7 @@ export function registerLocalPeer(
     role: meta.role,
     status: meta.status,
     seenIds: new Set<string>(),
+    onRevoke: meta.onRevoke,
   }
   localPeers.set(peer.id, entry)
   return entry
@@ -138,9 +141,10 @@ export function deliverEventToPeer(entry: LocalPeerEntry, payload: RealtimeBroad
   }
 
   const filtered = filterTopicsForUser(payload.topics, entry.role, entry.status)
+  const isTargetedAuthChange = Boolean(payload.targetUserId && payload.targetUserId === entry.userId)
   let msg: WsServerMessage | null = null
 
-  if (payload.targetUserId && payload.targetUserId === entry.userId) {
+  if (isTargetedAuthChange) {
     msg = { type: 'auth_changed', topics: filtered, ts: payload.ts }
   }
   else if (filtered.length > 0) {
@@ -155,6 +159,18 @@ export function deliverEventToPeer(entry: LocalPeerEntry, payload: RealtimeBroad
   }
   catch {
     localPeers.delete(entry.peer.id)
+  }
+
+  if (isTargetedAuthChange) {
+    localPeers.delete(entry.peer.id)
+    try {
+      entry.onRevoke?.()
+    }
+    catch {}
+    try {
+      entry.peer.close?.(1012, 'Auth changed')
+    }
+    catch {}
   }
 }
 
@@ -218,8 +234,5 @@ export function publishRealtimeTopics(
     }),
   }).catch(() => {})
 
-  const maybeWaitUntil = (event as unknown as { waitUntil?: (p: Promise<unknown>) => void }).waitUntil
-  if (typeof maybeWaitUntil === 'function') {
-    maybeWaitUntil.call(event, broadcastPromise)
-  }
+  runInBackground(event, broadcastPromise)
 }

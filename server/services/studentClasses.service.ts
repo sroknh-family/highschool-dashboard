@@ -182,7 +182,12 @@ export async function setStudentClasses(
             throw createError({ statusCode: 400, message: STUDENT_CLASSES_MIGRATION_HINT })
           return classIds
         }
-        throw createError({ statusCode: 500, message: insErr.message })
+        if (insErr.code === '23503') {
+          throw createError({ statusCode: 400, message: 'One or more selected classes no longer exist.' })
+        }
+        if (insErr.code !== '23505') {
+          throw createError({ statusCode: 500, message: insErr.message })
+        }
       }
     }
 

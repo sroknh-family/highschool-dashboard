@@ -19,7 +19,10 @@ export default defineNuxtConfig({
     },
   },
 
-  devtools: { enabled: true },
+  devtools: { enabled: false },
+  $development: {
+    devtools: { enabled: true },
+  },
   sourcemap: false,
 
   app: {

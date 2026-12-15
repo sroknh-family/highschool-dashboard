@@ -53,13 +53,22 @@ function openRecordPayment() {
     discountAmount: stu.discount_amount,
     isFreeTuition: stu.is_free_tuition,
   })
-  const amount = existing ? existing.amount : tuition.netAmount
-  const paidAmount = existing ? existing.paid_amount : 0
+  const isStaleZeroRow = Boolean(
+    existing
+    && existing.status !== 'waived'
+    && !stu.is_free_tuition
+    && existing.amount === 0
+    && existing.paid_amount === 0
+    && tuition.netAmount > 0,
+  )
+  const effectiveExisting = isStaleZeroRow ? null : existing
+  const amount = effectiveExisting ? effectiveExisting.amount : tuition.netAmount
+  const paidAmount = effectiveExisting ? effectiveExisting.paid_amount : 0
   const todayIso = new Date().toISOString().slice(0, 10)
   const resolved = resolvePaymentState(
     amount,
-    existing ? paidAmount : undefined,
-    existing ? existing.status : (tuition.waived ? 'waived' : 'unpaid'),
+    effectiveExisting ? paidAmount : undefined,
+    effectiveExisting ? effectiveExisting.status : (tuition.waived ? 'waived' : 'unpaid'),
     existing?.due_date ? { dueDate: existing.due_date, today: todayIso } : undefined,
   )
 
@@ -74,9 +83,9 @@ function openRecordPayment() {
     classInfo: stu.classInfo,
     classes: stu.classes,
     hasLinkedUser: Boolean(stu.linkedUser),
-    baseAmount: existing ? existing.base_amount : tuition.baseAmount,
-    discountAmount: existing ? existing.discount_amount : tuition.discountAmount,
-    adjustmentAmount: existing ? existing.adjustment_amount : 0,
+    baseAmount: effectiveExisting ? effectiveExisting.base_amount : tuition.baseAmount,
+    discountAmount: effectiveExisting ? effectiveExisting.discount_amount : tuition.discountAmount,
+    adjustmentAmount: effectiveExisting ? effectiveExisting.adjustment_amount : 0,
     amount: resolved.amount,
     paidAmount: resolved.paidAmount,
     remaining: resolved.remaining,

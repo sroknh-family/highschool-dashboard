@@ -65,9 +65,24 @@ export async function getStudentPortalMe(
 
   const detail = await getStudentDetail(supabase, resolvedStudentId)
   const existingCurrent = detail.payments.find(p => p.period.slice(0, 7) === currentMonth)
+  const totalClassPrice = detail.student.classes.reduce((sum, c) => sum + c.price, 0)
+  const tuition = calculateEffectiveTuition({
+    classPrice: totalClassPrice,
+    customFeeOverride: detail.student.custom_fee_override,
+    discountAmount: detail.student.discount_amount,
+    isFreeTuition: detail.student.is_free_tuition,
+  })
+  const isStaleZeroRow = Boolean(
+    existingCurrent
+    && existingCurrent.status !== 'waived'
+    && !detail.student.is_free_tuition
+    && existingCurrent.amount === 0
+    && existingCurrent.paid_amount === 0
+    && tuition.netAmount > 0,
+  )
 
   let currentPayment: StudentPortalMeDTO['currentPayment']
-  if (existingCurrent) {
+  if (existingCurrent && !isStaleZeroRow) {
     const resolved = resolvePaymentState(
       existingCurrent.amount,
       existingCurrent.paid_amount,
@@ -87,29 +102,25 @@ export async function getStudentPortalMe(
     }
   }
   else {
-    const totalClassPrice = detail.student.classes.reduce((sum, c) => sum + c.price, 0)
-    const tuition = calculateEffectiveTuition({
-      classPrice: totalClassPrice,
-      customFeeOverride: detail.student.custom_fee_override,
-      discountAmount: detail.student.discount_amount,
-      isFreeTuition: detail.student.is_free_tuition,
-    })
     const status: PaymentStatus = tuition.waived ? 'waived' : 'unpaid'
     currentPayment = {
-      paymentId: null,
+      paymentId: existingCurrent?.id ?? null,
       period: currentPeriod,
       amount: tuition.netAmount,
       paidAmount: 0,
       remaining: tuition.netAmount,
-      currency: detail.student.classes[0]?.currency || detail.student.classInfo?.currency || settings.default_currency || 'USD',
+      currency: existingCurrent?.currency || detail.student.classes[0]?.currency || detail.student.classInfo?.currency || settings.default_currency || 'USD',
       status,
-      dueDate: null,
+      dueDate: existingCurrent?.due_date ?? null,
       paidAt: null,
     }
   }
 
   return {
-    student: detail.student,
+    student: {
+      ...detail.student,
+      notes: null,
+    },
     currentMonth,
     academicYear: settings.academic_year,
     currentPayment,

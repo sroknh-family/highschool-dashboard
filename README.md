@@ -11,10 +11,9 @@ A class-management web app for a high school teacher's part-time class, built wi
 ## 1. Supabase Setup
 
 1. Create a free project at [supabase.com](https://supabase.com).
-2. Open **SQL Editor** and run the migrations in order:
-   - [`supabase/migrations/0001_init.sql`](supabase/migrations/0001_init.sql) — base tables, RLS (deny by default), and private `documents` Storage bucket.
-   - [`supabase/migrations/0002_content_management.sql`](supabase/migrations/0002_content_management.sql) — categories for documents and announcements.
-   - [`supabase/migrations/0003_partial_payments.sql`](supabase/migrations/0003_partial_payments.sql) — partial payment tracking (`paid_amount` and `'partial'` status).
+2. Open **SQL Editor** and run the migrations in `supabase/migrations/` in order (`0001_init.sql` through `0013_student_classes.sql`):
+   - Core schema, RLS policies, classes, grades, academic years, documents & public library folders, multi-class enrollments (`student_classes`), class enrollment requests, payments, receipts, and school settings.
+   - See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for open-source license attributions.
 3. *(Optional)* Run [`supabase/seed.sql`](supabase/seed.sql) in the SQL Editor if you want sample students, payments, announcements, and schedule rows for testing (all editable/deletable from `/admin`).
 4. In **Project Settings → API**, copy:
    - **Project URL** → `NUXT_SUPABASE_URL`

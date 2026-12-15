@@ -2,14 +2,39 @@ import type { UpdateDocumentInput } from '#shared/schemas/documents'
 import type { ClassSummaryDTO, DocumentCategory, DocumentDTO } from '#shared/types/domain'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
-  ALLOWED_DOCUMENT_MIME_TYPES,
-  DOCUMENT_EXTENSION_TO_MIME,
   MAX_DOCUMENT_BYTES,
   normalizeAcademicYear,
 } from '#shared/constants/content'
 import { createError } from 'h3'
 import { resolveDownloadFilename } from '../utils/documentFilename'
+import { resolveSafeDocumentUpload } from '../utils/uploadSafety'
 import { listClassSummariesMap } from './classes.service'
+import { computeEffectiveFolderScopes, isMissingFoldersSchemaError } from './documentFolders.service'
+
+async function fetchFolderScopesSafe(
+  supabase: SupabaseClient,
+  classMap?: Map<string, ClassSummaryDTO>,
+) {
+  try {
+    const { data, error } = await supabase
+      .from('document_folders')
+      .select('id, parent_id, is_public, class_id, grade')
+
+    if (error || !data) {
+      if (error && !isMissingFoldersSchemaError(error))
+        return new Map()
+      return new Map()
+    }
+
+    return computeEffectiveFolderScopes(
+      data as Array<{ id: string, parent_id: string | null, is_public: boolean, class_id: string | null, grade: string | null }>,
+      classMap,
+    )
+  }
+  catch {
+    return new Map()
+  }
+}
 
 interface RawDocRow {
   id: string
@@ -148,7 +173,19 @@ export async function listDocuments(
             .map(id => classMap.get(id)?.grade)
             .filter((g): g is string => Boolean(g)),
     )
-    items = items.filter(d => canStudentAccessDocument(d, allowedClassSet, allowedGradeSet))
+    const needsFolderScope = items.some(d => !d.is_public && d.folder_id && !d.class_id && !d.grade)
+    const folderScopes = needsFolderScope ? await fetchFolderScopesSafe(supabase, classMap) : new Map()
+    items = items.filter((d) => {
+      if (d.is_public || d.class_id !== null || d.grade !== null) {
+        return canStudentAccessDocument(d, allowedClassSet, allowedGradeSet)
+      }
+      const folderScope = d.folder_id ? folderScopes.get(d.folder_id) : undefined
+      return canStudentAccessDocument({
+        class_id: folderScope?.class_id ?? null,
+        grade: folderScope?.grade ?? null,
+        is_public: false,
+      }, allowedClassSet, allowedGradeSet)
+    })
   }
 
   if (opts.visibility === 'public') {
@@ -246,20 +283,11 @@ export async function uploadDocument(
     throw createError({ statusCode: 413, message: 'File exceeds the 20 MB limit' })
   }
 
-  const ext = params.filename.split('.').pop()?.toLowerCase() || ''
-  const reportedMime = params.reportedMime.toLowerCase()
-  const resolvedMime = ALLOWED_DOCUMENT_MIME_TYPES.has(reportedMime)
-    ? reportedMime
-    : DOCUMENT_EXTENSION_TO_MIME[ext]
-
-  if (!resolvedMime) {
-    throw createError({
-      statusCode: 400,
-      message: 'Unsupported file type. Allowed: PDF, images, Word, Excel, PowerPoint, TXT, CSV.',
-    })
-  }
-
-  const safeFilename = params.filename.replace(/[^\w.-]/g, '_').slice(0, 120)
+  const { mimeType: resolvedMime, safeFilename } = resolveSafeDocumentUpload(
+    params.filename,
+    params.reportedMime,
+    params.data,
+  )
   const storagePath = `${crypto.randomUUID()}-${safeFilename}`
 
   const { error: uploadError } = await supabase.storage
@@ -547,7 +575,7 @@ export async function createDocumentDownloadUrl(
 ) {
   const primary = await supabase
     .from('documents')
-    .select('id, title, storage_path, mime_type, class_id, grade, is_public')
+    .select('id, title, storage_path, mime_type, class_id, grade, folder_id, is_public')
     .eq('id', id)
     .maybeSingle()
 
@@ -558,6 +586,7 @@ export async function createDocumentDownloadUrl(
     mime_type: string | null
     class_id?: string | null
     grade?: string | null
+    folder_id?: string | null
     is_public?: boolean | null
   } | null
 
@@ -605,17 +634,33 @@ export async function createDocumentDownloadUrl(
   }
   else if (opts.allowedClassIds !== undefined && opts.allowedClassIds !== null) {
     const allowedClassSet = new Set(opts.allowedClassIds)
+    let classMap: Map<string, ClassSummaryDTO> | undefined
     let allowedGradesList = opts.allowedGrades
     if (allowedGradesList === undefined || allowedGradesList === null) {
-      const classMap = await listClassSummariesMap(supabase)
+      classMap = await listClassSummariesMap(supabase)
       allowedGradesList = opts.allowedClassIds
-        .map(cid => classMap.get(cid)?.grade)
+        .map(cid => classMap!.get(cid)?.grade)
         .filter((g): g is string => Boolean(g))
     }
     const allowedGradeSet = new Set(allowedGradesList)
+
+    let effectiveClassId = doc.class_id ?? null
+    let effectiveGrade = doc.grade ?? null
+    if (!doc.is_public && !effectiveClassId && !effectiveGrade && doc.folder_id) {
+      classMap ??= await listClassSummariesMap(supabase)
+      const folderScopes = await fetchFolderScopesSafe(supabase, classMap)
+      const folderScope = folderScopes.get(doc.folder_id)
+      effectiveClassId = folderScope?.class_id ?? null
+      effectiveGrade = folderScope?.grade ?? null
+    }
+    else if (!effectiveGrade && effectiveClassId) {
+      classMap ??= await listClassSummariesMap(supabase)
+      effectiveGrade = classMap.get(effectiveClassId)?.grade ?? null
+    }
+
     if (!canStudentAccessDocument({
-      class_id: doc.class_id ?? null,
-      grade: doc.grade ?? null,
+      class_id: effectiveClassId,
+      grade: effectiveGrade,
       is_public: Boolean(doc.is_public),
     }, allowedClassSet, allowedGradeSet)) {
       throw createError({ statusCode: 403, message: 'This document belongs to another grade or class.' })

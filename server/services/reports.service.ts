@@ -130,26 +130,70 @@ export async function getFinancialReport(
   const paymentIds = rawPayments.map(p => p.id).filter(Boolean) as string[]
   const latestReceiptsMap = await listLatestReceiptsByPaymentIds(supabase, paymentIds)
 
-  // Cash-basis KPIs using receipts where available, falling back to payment.paid_at for legacy rows
-  const paymentIdsWithReceipts = new Set(receiptRows.map(r => r.payment_id))
+  // Cash-basis KPIs using receipts where available, capped at each payment's live paid_amount
+  // so downward edits or resets don't double-count superseded receipts.
+  const actualPaidByPaymentId = new Map<string, number>()
+  for (const p of rawPayments) {
+    if (!p.id)
+      continue
+    const rawAmount = Number(p.amount) || 0
+    const rawPaid = p.paid_amount !== undefined && p.paid_amount !== null
+      ? Number(p.paid_amount) || 0
+      : p.status === 'paid'
+        ? rawAmount
+        : 0
+    actualPaidByPaymentId.set(p.id, Math.max(0, roundCurrency(rawPaid)))
+  }
+
+  const receiptsByPayment = new Map<string, Array<Record<string, any>>>()
+  for (const r of receiptRows) {
+    if (!r.payment_id)
+      continue
+    const list = receiptsByPayment.get(r.payment_id) ?? []
+    list.push(r)
+    receiptsByPayment.set(r.payment_id, list)
+  }
+
+  const paymentIdsWithReceipts = new Set(receiptsByPayment.keys())
   let dailyRevenue = 0
   let monthlyRevenue = 0
   let yearlyRevenue = 0
 
-  for (const r of receiptRows) {
-    const stu = studentMap.get(r.student_id)
-    if (filters.studentId && r.student_id !== filters.studentId)
-      continue
-    if (filters.classId && !(stu?.classIds ?? []).includes(filters.classId))
-      continue
-    const dateStr = String(r.payment_date || '').slice(0, 10)
-    const amt = Number(r.amount_paid) || 0
+  const addRevenueForDate = (dateStr: string, amt: number) => {
+    if (!dateStr || amt <= 0)
+      return
     if (dateStr === todayIso)
       dailyRevenue += amt
     if (dateStr.startsWith(currentMonth))
       monthlyRevenue += amt
     if (dateStr.startsWith(currentYear))
       yearlyRevenue += amt
+  }
+
+  for (const [pid, recs] of receiptsByPayment.entries()) {
+    const sample = recs[0]!
+    const stu = studentMap.get(sample.student_id)
+    if (filters.studentId && sample.student_id !== filters.studentId)
+      continue
+    if (filters.classId && !(stu?.classIds ?? []).includes(filters.classId))
+      continue
+
+    const livePaid = actualPaidByPaymentId.get(pid)
+    if (livePaid !== undefined && livePaid <= 0)
+      continue
+
+    const receiptTotal = roundCurrency(recs.reduce((sum, r) => sum + (Number(r.amount_paid) || 0), 0))
+    if (livePaid !== undefined && receiptTotal > livePaid) {
+      const latest = [...recs].sort((a, b) =>
+        String(b.payment_date || '').localeCompare(String(a.payment_date || '')),
+      )[0]!
+      addRevenueForDate(String(latest.payment_date || '').slice(0, 10), livePaid)
+      continue
+    }
+
+    for (const r of recs) {
+      addRevenueForDate(String(r.payment_date || '').slice(0, 10), Number(r.amount_paid) || 0)
+    }
   }
 
   for (const p of rawPayments) {
@@ -168,12 +212,7 @@ export async function getFinancialReport(
       : p.status === 'paid'
         ? Number(p.amount) || 0
         : 0
-    if (paidAt === todayIso)
-      dailyRevenue += amt
-    if (paidAt.startsWith(currentMonth))
-      monthlyRevenue += amt
-    if (paidAt.startsWith(currentYear))
-      yearlyRevenue += amt
+    addRevenueForDate(paidAt, amt)
   }
 
   let filteredRevenue = 0
@@ -242,18 +281,38 @@ export async function getFinancialReport(
       monthAgg.set(monthKey, mBucket)
     }
 
-    const classKey = classId || '__unassigned__'
-    const cBucket = classAgg.get(classKey) ?? {
-      classId,
-      className,
-      collected: 0,
-      outstanding: 0,
-      count: 0,
+    if (stuClasses.length === 0) {
+      const cBucket = classAgg.get('__unassigned__') ?? {
+        classId: null,
+        className: 'Unassigned',
+        collected: 0,
+        outstanding: 0,
+        count: 0,
+      }
+      cBucket.collected += resolved.paidAmount
+      cBucket.outstanding += resolved.remaining
+      cBucket.count++
+      classAgg.set('__unassigned__', cBucket)
     }
-    cBucket.collected += resolved.paidAmount
-    cBucket.outstanding += resolved.remaining
-    cBucket.count++
-    classAgg.set(classKey, cBucket)
+    else {
+      const totalClassPrice = stuClasses.reduce((sum, c) => sum + Math.max(0, c.price), 0)
+      for (const info of stuClasses) {
+        if (filters.classId && info.id !== filters.classId)
+          continue
+        const weight = totalClassPrice > 0 ? Math.max(0, info.price) / totalClassPrice : (1 / stuClasses.length)
+        const cBucket = classAgg.get(info.id) ?? {
+          classId: info.id,
+          className: formatClassDisplayName(info),
+          collected: 0,
+          outstanding: 0,
+          count: 0,
+        }
+        cBucket.collected += resolved.paidAmount * weight
+        cBucket.outstanding += resolved.remaining * weight
+        cBucket.count++
+        classAgg.set(info.id, cBucket)
+      }
+    }
 
     const receipt = latestReceiptsMap.get(p.id)
     filteredPayments.push({

@@ -66,7 +66,7 @@ export function useFormatters() {
     const safe = Number.isFinite(Number(price)) ? Number(price) : 0
     const cur = (currency || 'USD').toUpperCase()
     if (cur === 'KHR') {
-      const rounded = Math.round(safe / 100) * 100
+      const rounded = Math.abs(safe) >= 100 ? Math.round(safe / 100) * 100 : Math.round(safe)
       return `${new Intl.NumberFormat('en-US').format(rounded)} ៛`
     }
     const formatted = Number.isInteger(safe) ? String(safe) : safe.toFixed(2)

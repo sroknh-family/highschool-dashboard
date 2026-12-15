@@ -120,6 +120,12 @@ const filteredDocuments = computed(() => {
 
 const visibleFolderIdSet = computed(() => new Set(filteredFolders.value.map(f => f.id)))
 
+watch([selectedGrade, selectedYear], () => {
+  if (currentFolderId.value && !visibleFolderIdSet.value.has(currentFolderId.value)) {
+    currentFolderId.value = null
+  }
+})
+
 const displayedFolders = computed(() => {
   if (isSearching.value)
     return filteredFolders.value

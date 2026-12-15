@@ -15,7 +15,7 @@ create table if not exists public.document_folders (
   academic_year text,
   class_id      uuid references public.classes(id) on delete set null,
   is_public     boolean not null default false,
-  created_by    uuid references public.app_users(id),
+  created_by    uuid references public.app_users(id) on delete set null,
   created_at    timestamptz not null default now(),
   updated_at    timestamptz not null default now()
 );

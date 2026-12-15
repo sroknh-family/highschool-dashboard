@@ -15,10 +15,22 @@ function triggerBlobDownload(bytes: Uint8Array, mimeType: string, filename: stri
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-function convertValue(amountUsd: number, displayCurrency: AppCurrency, exchangeRateKhr: number): number {
-  if (displayCurrency === 'KHR')
-    return Math.round((amountUsd * exchangeRateKhr) / 100) * 100
-  return Number(amountUsd.toFixed(2))
+function roundKhrValue(val: number): number {
+  return Math.abs(val) >= 100 ? Math.round(val / 100) * 100 : Math.round(val)
+}
+
+function convertValue(amount: number, sourceCurrency: string, displayCurrency: AppCurrency, exchangeRateKhr: number): number {
+  const safe = Number.isFinite(amount) ? amount : 0
+  const src = (sourceCurrency || 'USD').toUpperCase()
+  const rate = exchangeRateKhr > 0 ? exchangeRateKhr : 4100
+
+  if (src === displayCurrency)
+    return displayCurrency === 'KHR' ? roundKhrValue(safe) : Number(safe.toFixed(2))
+  if (src === 'USD' && displayCurrency === 'KHR')
+    return roundKhrValue(safe * rate)
+  if (src === 'KHR' && displayCurrency === 'USD')
+    return Number((safe / rate).toFixed(2))
+  return Number(safe.toFixed(2))
 }
 
 export function downloadFinancialReportXlsx(
@@ -37,12 +49,12 @@ export function downloadFinancialReportXlsx(
     ['Report Period', `${report.from} to ${report.to}`],
     ['Display Currency', cur],
     ['Exchange Rate (USD -> KHR)', rate],
-    ['Daily Revenue (Today)', convertValue(report.dailyRevenue, cur, rate)],
-    ['Monthly Revenue (This Month)', convertValue(report.monthlyRevenue, cur, rate)],
-    ['Yearly Revenue (This Year)', convertValue(report.yearlyRevenue, cur, rate)],
-    ['Filtered Period Collected', convertValue(report.filteredRevenue, cur, rate)],
-    ['Total Unpaid Tuition', convertValue(report.totalUnpaidTuition, cur, rate)],
-    ['Total Outstanding Balance', convertValue(report.totalOutstandingBalance, cur, rate)],
+    ['Daily Revenue (Today)', convertValue(report.dailyRevenue, 'USD', cur, rate)],
+    ['Monthly Revenue (This Month)', convertValue(report.monthlyRevenue, 'USD', cur, rate)],
+    ['Yearly Revenue (This Year)', convertValue(report.yearlyRevenue, 'USD', cur, rate)],
+    ['Filtered Period Collected', convertValue(report.filteredRevenue, 'USD', cur, rate)],
+    ['Total Unpaid Tuition', convertValue(report.totalUnpaidTuition, 'USD', cur, rate)],
+    ['Total Outstanding Balance', convertValue(report.totalOutstandingBalance, 'USD', cur, rate)],
     ['Unpaid / Partial Invoices Count', report.unpaidInvoiceCount],
   ]
 
@@ -52,9 +64,9 @@ export function downloadFinancialReportXlsx(
     p.studentName,
     p.className || 'Unassigned',
     p.period,
-    convertValue(p.amount, cur, rate),
-    convertValue(p.paidAmount, cur, rate),
-    convertValue(p.remaining, cur, rate),
+    convertValue(p.amount, p.currency, cur, rate),
+    convertValue(p.paidAmount, p.currency, cur, rate),
+    convertValue(p.remaining, p.currency, cur, rate),
     p.status.toUpperCase(),
     p.paymentMethod,
     p.paidAt ? p.paidAt.slice(0, 10) : '—',

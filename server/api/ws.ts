@@ -1,7 +1,7 @@
 import type { UserRole, UserStatus, WsServerMessage } from '#shared/types/domain'
 import type { LocalPeerEntry } from '../utils/realtime'
 import { createClient } from '@supabase/supabase-js'
-import { verifySessionToken } from '../utils/authGuard'
+import { isAllowedOrigin, verifySessionToken } from '../utils/authGuard'
 import {
   deliverEventToPeer,
   extractBroadcastFromPhoenixFrame,
@@ -12,6 +12,7 @@ import {
 } from '../utils/realtime'
 
 interface WsRuntimeEnv {
+  appUrl: string
   sessionSecret: string
   supabaseUrl: string
   supabaseServiceRoleKey: string
@@ -29,7 +30,7 @@ function resolveWsConfig(peer: unknown): WsRuntimeEnv {
     ?? (globalThis as { __env__?: Record<string, unknown> }).__env__
     ?? {}) as Record<string, unknown>
 
-  let runtimeCfg: Partial<{ sessionSecret: string, supabaseUrl: string, supabaseServiceRoleKey: string }> = {}
+  let runtimeCfg: Partial<{ appUrl: string, sessionSecret: string, supabaseUrl: string, supabaseServiceRoleKey: string }> = {}
   try {
     runtimeCfg = useRuntimeConfig()
   }
@@ -48,6 +49,7 @@ function resolveWsConfig(peer: unknown): WsRuntimeEnv {
   }
 
   return {
+    appUrl: pick('NUXT_APP_URL', 'appUrl'),
     sessionSecret: pick('NUXT_SESSION_SECRET', 'sessionSecret'),
     supabaseUrl: pick('NUXT_SUPABASE_URL', 'supabaseUrl'),
     supabaseServiceRoleKey: pick('NUXT_SUPABASE_SERVICE_ROLE_KEY', 'supabaseServiceRoleKey'),
@@ -74,6 +76,13 @@ export default defineWebSocketHandler({
     const cfg = resolveWsConfig(peer)
     if (!cfg.sessionSecret || !cfg.supabaseUrl || !cfg.supabaseServiceRoleKey) {
       peer.close(4500, 'Server unavailable')
+      return
+    }
+
+    const origin = peer.request?.headers?.get('origin') || undefined
+    const host = peer.request?.headers?.get('host') || ''
+    if (origin && !isAllowedOrigin('POST', origin, undefined, cfg.appUrl, host)) {
+      peer.close(4403, 'Invalid origin')
       return
     }
 
@@ -115,6 +124,7 @@ export default defineWebSocketHandler({
       userId: user.id,
       role,
       status,
+      onRevoke: () => cleanupPeer(peer.id),
     })
 
     const upstreamState: UpstreamState = { upstream: null, ref: 1 }

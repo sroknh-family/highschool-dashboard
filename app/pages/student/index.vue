@@ -241,6 +241,12 @@ const filteredDocuments = computed(() => {
 
 const visibleFolderIdSet = computed(() => new Set(filteredFolders.value.map(f => f.id)))
 
+watch([selectedDocYear, selectedClass], () => {
+  if (currentFolderId.value && !visibleFolderIdSet.value.has(currentFolderId.value)) {
+    currentFolderId.value = null
+  }
+})
+
 const displayedFolders = computed(() => {
   if (isSearchingDocs.value)
     return filteredFolders.value

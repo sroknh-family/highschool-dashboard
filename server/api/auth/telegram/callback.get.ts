@@ -237,18 +237,19 @@ export default defineEventHandler(async (event) => {
 
     // Best-effort: notify admins with Approve / Reject inline buttons
     if (status === 'pending') {
-      void notifyAdminsPending(telegramBotToken, supabase, {
+      runInBackground(event, notifyAdminsPending(telegramBotToken, supabase, {
         userId,
         name: profileName ?? undefined,
         username: profileUsername ?? undefined,
         telegramId,
-      })
+      }))
     }
   }
 
   // ── 5. Handle rejected accounts ───────────────────────────────────────────
   publishRealtimeTopics(event, ['approvals'])
   if (status === 'rejected') {
+    clearSession(event)
     return sendRedirect(event, '/403', 302)
   }
 

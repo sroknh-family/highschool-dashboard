@@ -124,7 +124,7 @@ export default defineEventHandler(async (event) => {
         status: classParsed.action === 'approve_class_req' ? 'approved' : 'rejected',
       })
 
-      publishRealtimeTopics(event, ['approvals', 'students', 'classes', 'documents', 'announcements'], {
+      publishRealtimeTopics(event, ['approvals', 'students', 'payments', 'classes', 'documents', 'announcements'], {
         targetUserId: reviewed.app_user_id,
       })
 
@@ -132,7 +132,7 @@ export default defineEventHandler(async (event) => {
       const studentMsg = classParsed.action === 'approve_class_req'
         ? `✅ You have been enrolled in ${classLabel}. Open Class Manager to view your class materials & tuition.`
         : `❌ Your application to join ${classLabel} was not approved. You can apply to another class in the portal.`
-      void notifyStudentDecision(botToken, supabase, reviewed.app_user_id, studentMsg)
+      runInBackground(event, notifyStudentDecision(botToken, supabase, reviewed.app_user_id, studentMsg))
 
       const label = classParsed.action === 'approve_class_req' ? 'Approved & Enrolled' : 'Application Rejected'
       await telegramBotCall(botToken, 'answerCallbackQuery', {
@@ -211,10 +211,10 @@ export default defineEventHandler(async (event) => {
     const dmText = nextRole === 'admin'
       ? '👑 Your Class Manager account has been approved as Admin.'
       : '✅ Your Class Manager account is approved! Open the portal to apply for your class.'
-    void notifyStudentDecision(botToken, supabase, parsed.userId, dmText)
+    runInBackground(event, notifyStudentDecision(botToken, supabase, parsed.userId, dmText))
   }
   else {
-    void notifyStudentDecision(botToken, supabase, parsed.userId, '❌ Your Class Manager access request was rejected by the teacher.')
+    runInBackground(event, notifyStudentDecision(botToken, supabase, parsed.userId, '❌ Your Class Manager access request was rejected by the teacher.'))
   }
 
   await telegramBotCall(botToken, 'answerCallbackQuery', {

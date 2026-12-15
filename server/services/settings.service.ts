@@ -8,15 +8,10 @@ import type {
 } from '#shared/types/domain'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { createError } from 'h3'
+import { resolveSafeImageUpload } from '../utils/uploadSafety'
 
 const SETTINGS_MIGRATION_HINT = 'School settings table is not set up yet. Please run supabase/migrations/0009_school_settings.sql in Supabase SQL Editor first.'
 const MAX_ASSET_BYTES = 2 * 1024 * 1024 // 2 MB
-const ALLOWED_IMAGE_MIME = new Map<string, string>([
-  ['image/png', 'png'],
-  ['image/jpeg', 'jpg'],
-  ['image/webp', 'webp'],
-  ['image/gif', 'gif'],
-])
 
 export const DEFAULT_SCHOOL_SETTINGS: SchoolSettingsDTO = {
   id: 'default',
@@ -176,19 +171,11 @@ export async function uploadSchoolAsset(
     throw createError({ statusCode: 413, message: 'Image exceeds the 2 MB limit' })
   }
 
-  const mime = params.reportedMime.toLowerCase()
-  let ext = ALLOWED_IMAGE_MIME.get(mime)
-  if (!ext) {
-    const rawExt = params.filename.split('.').pop()?.toLowerCase() || ''
-    if (['png', 'jpg', 'jpeg', 'webp', 'gif'].includes(rawExt)) {
-      ext = rawExt === 'jpeg' ? 'jpg' : rawExt
-    }
-  }
-  if (!ext) {
-    throw createError({ statusCode: 400, message: 'Unsupported image type. Use PNG, JPG, WEBP, or GIF.' })
-  }
-
-  const contentType = ext === 'jpg' ? 'image/jpeg' : `image/${ext}`
+  const { ext, contentType } = resolveSafeImageUpload(
+    params.filename,
+    params.reportedMime,
+    params.data,
+  )
   const existing = await getSchoolSettings(supabase)
   const previousPath = kind === 'logo' ? existing.logo_storage_path : existing.payment_qr_path
   const storagePath = `branding/${kind}-${crypto.randomUUID()}.${ext}`
@@ -232,13 +219,20 @@ export async function uploadSchoolAsset(
 }
 
 async function safeSelectAll(supabase: SupabaseClient, table: string): Promise<Array<Record<string, any>>> {
-  const { data, error } = await supabase.from(table).select('*')
-  if (error) {
-    if (isMissingSettingsSchemaError(error))
-      return []
-    throw createError({ statusCode: 500, message: `Backup failed on ${table}: ${error.message}` })
+  try {
+    const { data, error } = await supabase.from(table).select('*')
+    if (error) {
+      if (isMissingSettingsSchemaError(error))
+        return []
+      throw createError({ statusCode: 500, message: `Backup failed on ${table}: ${error.message}` })
+    }
+    return data ?? []
   }
-  return data ?? []
+  catch (err: any) {
+    if (err?.statusCode)
+      throw err
+    return []
+  }
 }
 
 export async function exportFullBackup(supabase: SupabaseClient) {
@@ -248,21 +242,27 @@ export async function exportFullBackup(supabase: SupabaseClient) {
     app_users,
     classes,
     students,
+    student_classes,
     payments,
     receipts,
+    document_folders,
     documents,
     announcements,
     class_schedule,
+    class_enrollment_requests,
   ] = await Promise.all([
     safeSelectAll(supabase, 'school_settings'),
     safeSelectAll(supabase, 'app_users'),
     safeSelectAll(supabase, 'classes'),
     safeSelectAll(supabase, 'students'),
+    safeSelectAll(supabase, 'student_classes'),
     safeSelectAll(supabase, 'payments'),
     safeSelectAll(supabase, 'receipts'),
+    safeSelectAll(supabase, 'document_folders'),
     safeSelectAll(supabase, 'documents'),
     safeSelectAll(supabase, 'announcements'),
     safeSelectAll(supabase, 'class_schedule'),
+    safeSelectAll(supabase, 'class_enrollment_requests'),
   ])
 
   await supabase
@@ -278,11 +278,14 @@ export async function exportFullBackup(supabase: SupabaseClient) {
       app_users,
       classes,
       students,
+      student_classes,
       payments,
       receipts,
+      document_folders,
       documents,
       announcements,
       class_schedule,
+      class_enrollment_requests,
     },
   }
 }

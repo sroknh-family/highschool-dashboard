@@ -7,7 +7,7 @@ export default defineEventHandler(async (event): Promise<StudentClassCatalogDTO>
   const supabase = createSupabaseAdmin(event)
 
   const [availableClasses, requests] = await Promise.all([
-    listClasses(supabase, { activeOnly: true }),
+    listClasses(supabase, { activeOnly: true, hideStudentCounts: user.role !== 'admin' }),
     listClassEnrollmentRequests(supabase, { appUserId: user.userId }),
   ])
 

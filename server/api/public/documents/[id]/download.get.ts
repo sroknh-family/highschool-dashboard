@@ -1,6 +1,7 @@
 import { createDocumentDownloadUrl } from '../../../../services/documents.service'
 
 export default defineEventHandler(async (event) => {
+  enforceRateLimit(event, 'public-doc-dl', 60, 60 * 1000)
   const id = parseUuidParam(event, 'id')
   const query = getQuery(event)
   const redirect = query.redirect === '1' || query.redirect === 'true'

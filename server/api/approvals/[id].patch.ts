@@ -19,7 +19,7 @@ export default defineEventHandler(async (event) => {
           ? '👑 Your Class Manager account has been approved as Admin.'
           : '✅ Your Class Manager account is approved! Open the portal to apply for your class.')
       : '❌ Your Class Manager access request was rejected by the teacher.'
-    void notifyStudentDecision(config.telegramBotToken, supabase, targetUserId, msg)
+    runInBackground(event, notifyStudentDecision(config.telegramBotToken, supabase, targetUserId, msg))
   }
 
   return res

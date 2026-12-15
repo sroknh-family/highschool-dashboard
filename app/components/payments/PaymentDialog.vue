@@ -37,6 +37,15 @@ const saving = ref(false)
 
 const itemCurrency = computed(() => (props.item?.currency || 'USD').toUpperCase())
 const showKhrHint = computed(() => displayCurrency.value === 'KHR' && itemCurrency.value === 'USD')
+const enrolledClasses = computed(() => {
+  if (props.item?.classes && props.item.classes.length > 0)
+    return props.item.classes
+  return props.item?.classInfo ? [props.item.classInfo] : []
+})
+const combinedClassesPrice = computed(() =>
+  Number(enrolledClasses.value.reduce((sum, c) => sum + c.price, 0).toFixed(2)),
+)
+const combinedClassesCurrency = computed(() => enrolledClasses.value[0]?.currency || itemCurrency.value)
 
 const enabledMethods = computed<PaymentMethod[]>(() => {
   const configured = settings.value.payment_methods
@@ -95,14 +104,14 @@ const preview = computed(() => {
 })
 
 const showClassFeeSync = computed(() => {
-  const clsPrice = props.item?.classInfo?.price ?? 0
-  return Boolean(props.item?.classInfo && clsPrice > 0 && baseAmount.value !== clsPrice && !isWaived.value)
+  const clsPrice = combinedClassesPrice.value
+  return Boolean(enrolledClasses.value.length > 0 && clsPrice > 0 && baseAmount.value !== clsPrice && !isWaived.value)
 })
 
 function applyClassFee() {
-  if (!props.item?.classInfo)
+  if (enrolledClasses.value.length === 0)
     return
-  baseAmount.value = props.item.classInfo.price
+  baseAmount.value = combinedClassesPrice.value
 }
 
 function applyQuickAdd() {
@@ -158,8 +167,8 @@ async function handleSave() {
       <DialogHeader>
         <DialogTitle>{{ t('dashboard.recordPayment') }} — {{ item?.fullName }}</DialogTitle>
         <DialogDescription>
-          <template v-if="item?.classInfo">
-            {{ formatClassLabel(item.classInfo) }} ({{ formatMoney(item.classInfo.price, item.classInfo.currency) }}) ·
+          <template v-if="enrolledClasses.length > 0">
+            {{ enrolledClasses.map(c => formatClassLabel(c)).join(' + ') }} ({{ formatMoney(combinedClassesPrice, combinedClassesCurrency) }}) ·
           </template>
           Month: {{ month }}
         </DialogDescription>
@@ -182,7 +191,7 @@ async function handleSave() {
             </div>
 
             <Button
-              v-if="showClassFeeSync && item?.classInfo"
+              v-if="showClassFeeSync && enrolledClasses.length > 0"
               type="button"
               variant="outline"
               size="sm"
@@ -190,7 +199,7 @@ async function handleSave() {
               @click="applyClassFee"
             >
               <Icon name="i-lucide-refresh-cw" class="mr-1.5 size-3" />
-              Use class fee ({{ formatMoney(item.classInfo.price, item.classInfo.currency) }})
+              Use class fee ({{ formatMoney(combinedClassesPrice, combinedClassesCurrency) }})
             </Button>
           </div>
 

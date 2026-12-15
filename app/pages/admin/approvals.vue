@@ -45,6 +45,16 @@ function linkedStudentIdFor(userId: string): string {
   return linkedStudentForUser(userId)?.id || '__none__'
 }
 
+function studentOptionLabel(st: ApprovalsResponseDTO['students'][number]): string {
+  if (st.classes && st.classes.length > 0) {
+    return `${st.full_name} (${st.classes.map(formatClassLabel).join(' + ')})`
+  }
+  if (st.classInfo) {
+    return `${st.full_name} (${formatClassLabel(st.classInfo)})`
+  }
+  return st.full_name
+}
+
 async function updateUser(
   userId: string,
   payload: { status?: 'pending' | 'approved' | 'rejected', role?: 'admin' | 'student', studentId?: string | null },
@@ -302,7 +312,7 @@ async function reviewClassRequest(req: ClassEnrollmentRequestDTO, status: 'appro
                         :key="st.id"
                         :value="st.id"
                       >
-                        {{ st.classInfo ? `${st.full_name} (${formatClassLabel(st.classInfo)})` : st.full_name }}
+                        {{ studentOptionLabel(st) }}
                       </SelectItem>
                     </SelectContent>
                   </Select>
@@ -418,7 +428,7 @@ async function reviewClassRequest(req: ClassEnrollmentRequestDTO, status: 'appro
                         :key="st.id"
                         :value="st.id"
                       >
-                        {{ st.classInfo ? `${st.full_name} (${formatClassLabel(st.classInfo)})` : st.full_name }}
+                        {{ studentOptionLabel(st) }}
                       </SelectItem>
                     </SelectContent>
                   </Select>
@@ -720,7 +730,7 @@ async function reviewClassRequest(req: ClassEnrollmentRequestDTO, status: 'appro
                         :key="st.id"
                         :value="st.id"
                       >
-                        {{ st.classInfo ? `${st.full_name} (${formatClassLabel(st.classInfo)})` : st.full_name }}
+                        {{ studentOptionLabel(st) }}
                       </SelectItem>
                     </SelectContent>
                   </Select>
@@ -853,7 +863,7 @@ async function reviewClassRequest(req: ClassEnrollmentRequestDTO, status: 'appro
                         :key="st.id"
                         :value="st.id"
                       >
-                        {{ st.classInfo ? `${st.full_name} (${formatClassLabel(st.classInfo)})` : st.full_name }}
+                        {{ studentOptionLabel(st) }}
                       </SelectItem>
                     </SelectContent>
                   </Select>

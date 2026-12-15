@@ -2,6 +2,7 @@ import { createDocumentDownloadUrl } from '../../../services/documents.service'
 import { getStudentAccessScopeForUser } from '../../../services/students.service'
 
 export default defineEventHandler(async (event) => {
+  enforceRateLimit(event, 'doc-dl', 120, 60 * 1000)
   const user = await requireUser(event)
   const id = parseUuidParam(event, 'id')
   const query = getQuery(event)

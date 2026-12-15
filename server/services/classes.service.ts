@@ -109,7 +109,7 @@ export async function listClassSummariesMap(supabase: SupabaseClient): Promise<M
 
 export async function listClasses(
   supabase: SupabaseClient,
-  opts: { activeOnly?: boolean, q?: string, allowedClassIds?: string[] | null } = {},
+  opts: { activeOnly?: boolean, q?: string, allowedClassIds?: string[] | null, hideStudentCounts?: boolean } = {},
 ): Promise<ClassDTO[]> {
   let classesQuery = supabase
     .from('classes')
@@ -133,7 +133,9 @@ export async function listClasses(
   const [primaryClassesRes, docsRes, studentsRes] = await Promise.all([
     classesQuery,
     docsPromise,
-    supabase.from('students').select('id, class_id').eq('active', true),
+    opts.hideStudentCounts
+      ? Promise.resolve({ data: [], error: null })
+      : supabase.from('students').select('id, class_id').eq('active', true),
   ])
 
   let rawClasses: ClassRow[]
@@ -197,17 +199,19 @@ export async function listClasses(
   }
 
   const studentCounts = new Map<string, number>()
-  if (!studentsRes.error) {
-    const activeStudents = (studentsRes.data ?? []) as Array<{ id: string, class_id?: string | null }>
-    const studentClassMap = await fetchStudentClassIdsMap(supabase, activeStudents)
-    for (const [_, cids] of studentClassMap.entries()) {
-      for (const cid of cids) {
-        studentCounts.set(cid, (studentCounts.get(cid) ?? 0) + 1)
+  if (!opts.hideStudentCounts) {
+    if (!studentsRes.error) {
+      const activeStudents = (studentsRes.data ?? []) as Array<{ id: string, class_id?: string | null }>
+      const studentClassMap = await fetchStudentClassIdsMap(supabase, activeStudents)
+      for (const [_, cids] of studentClassMap.entries()) {
+        for (const cid of cids) {
+          studentCounts.set(cid, (studentCounts.get(cid) ?? 0) + 1)
+        }
       }
     }
-  }
-  else if (!isMissingClassesSchemaError(studentsRes.error)) {
-    throw createError({ statusCode: 500, message: studentsRes.error.message })
+    else if (!isMissingClassesSchemaError(studentsRes.error)) {
+      throw createError({ statusCode: 500, message: studentsRes.error.message })
+    }
   }
 
   let items = rawClasses.map((row) => {
@@ -454,6 +458,20 @@ export async function updateClass(
 }
 
 export async function deleteClass(supabase: SupabaseClient, id: string) {
+  let affectedStudentIds: string[] = []
+  try {
+    const { data: primaryStudents } = await supabase
+      .from('students')
+      .select('id')
+      .eq('class_id', id)
+    affectedStudentIds = ((primaryStudents ?? []) as Array<{ id?: string }>)
+      .map(s => s.id)
+      .filter((sid): sid is string => Boolean(sid))
+  }
+  catch {
+    affectedStudentIds = []
+  }
+
   const { error } = await supabase
     .from('classes')
     .delete()
@@ -464,6 +482,33 @@ export async function deleteClass(supabase: SupabaseClient, id: string) {
       throw createError({ statusCode: 400, message: MIGRATION_HINT })
     }
     throw createError({ statusCode: 500, message: error.message })
+  }
+
+  if (affectedStudentIds.length > 0) {
+    try {
+      const { data: remainingLinks, error: linksErr } = await supabase
+        .from('student_classes')
+        .select('student_id, class_id')
+        .in('student_id', affectedStudentIds)
+        .order('enrolled_at', { ascending: true })
+
+      if (!linksErr && remainingLinks && remainingLinks.length > 0) {
+        const nextPrimaryByStudent = new Map<string, string>()
+        for (const row of remainingLinks as Array<{ student_id?: string, class_id?: string }>) {
+          if (row.student_id && row.class_id && row.class_id !== id && !nextPrimaryByStudent.has(row.student_id)) {
+            nextPrimaryByStudent.set(row.student_id, row.class_id)
+          }
+        }
+        await Promise.all(
+          [...nextPrimaryByStudent.entries()].map(([stuId, nextClassId]) =>
+            supabase.from('students').update({ class_id: nextClassId }).eq('id', stuId),
+          ),
+        )
+      }
+    }
+    catch {
+      // Best-effort promotion when student_classes is absent
+    }
   }
 
   return { ok: true }

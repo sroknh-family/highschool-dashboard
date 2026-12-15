@@ -15,6 +15,11 @@ useHead({
 })
 
 const statusCode = computed(() => props.error?.statusCode || 500)
+const safeMessage = computed(() =>
+  statusCode.value >= 500
+    ? 'An unexpected server error occurred. Please try again.'
+    : (props.error?.message || 'An unexpected error occurred.'),
+)
 
 function handleClear() {
   clearError({ redirect: '/' })
@@ -36,7 +41,7 @@ function handleClear() {
             {{ statusCode === 404 ? 'Page not found' : 'Something went wrong' }}
           </CardTitle>
           <CardDescription>
-            {{ error?.message || 'An unexpected error occurred.' }}
+            {{ safeMessage }}
           </CardDescription>
         </CardHeader>
         <CardFooter class="flex justify-center gap-3">

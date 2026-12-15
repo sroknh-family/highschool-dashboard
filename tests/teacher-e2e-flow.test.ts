@@ -331,9 +331,9 @@ describe('teacher multi-class part-time workflow (E2E)', () => {
       app_users: [
         {
           id: teacherId,
-          telegram_id: 1481815475,
-          name: 'Sros Songha',
-          username: 'srossangha',
+          telegram_id: 1000001,
+          name: 'Teacher Demo',
+          username: 'teacher_demo',
           photo_url: null,
           role: 'admin',
           status: 'approved',
@@ -343,7 +343,7 @@ describe('teacher multi-class part-time workflow (E2E)', () => {
         },
         {
           id: studentUserA,
-          telegram_id: 8488282271,
+          telegram_id: 1000002,
           name: 'Asuna',
           username: 'asuna_chem',
           photo_url: null,
@@ -355,7 +355,7 @@ describe('teacher multi-class part-time workflow (E2E)', () => {
         },
         {
           id: studentUserB,
-          telegram_id: 5506220846,
+          telegram_id: 1000003,
           name: 'Dara Math',
           username: 'dara_math',
           photo_url: null,
@@ -586,9 +586,9 @@ describe('teacher multi-class part-time workflow (E2E)', () => {
       app_users: [
         {
           id: teacherId,
-          telegram_id: 1481815475,
-          name: 'Teacher Sros',
-          username: 'srossangha',
+          telegram_id: 1000001,
+          name: 'Teacher Demo',
+          username: 'teacher_demo',
           photo_url: null,
           role: 'admin',
           status: 'approved',
@@ -596,7 +596,7 @@ describe('teacher multi-class part-time workflow (E2E)', () => {
         },
         {
           id: studentUserA,
-          telegram_id: 8488282271,
+          telegram_id: 1000002,
           name: 'Dara',
           username: 'dara_stu',
           photo_url: null,
@@ -606,7 +606,7 @@ describe('teacher multi-class part-time workflow (E2E)', () => {
         },
         {
           id: studentUserB,
-          telegram_id: 5506220846,
+          telegram_id: 1000003,
           name: 'Nita',
           username: 'nita_stu',
           photo_url: null,

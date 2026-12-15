@@ -230,6 +230,7 @@ async function generateInvoices() {
       body: { month: selectedMonth.value },
     })
     invalidateFetchCache('admin-summary')
+    invalidateFetchCache('admin-reports-')
     invalidateFetchCache(`payments-${selectedMonth.value}`)
     notifyLiveChange(['payments'])
     toast.success(`Generated ${res.createdCount} invoice(s) (${res.skippedCount} skipped)`)
@@ -289,6 +290,7 @@ async function markFullPaid(item: PaymentItemDTO) {
       }))
     }
     invalidateFetchCache('admin-summary')
+    invalidateFetchCache('admin-reports-')
     invalidateFetchCache(`student-${item.studentId}`)
     notifyLiveChange(['payments'])
     if (saved?.receipt) {
@@ -327,7 +329,7 @@ async function markUnpaid(item: PaymentItemDTO) {
   busyStudentId.value = item.studentId
 
   try {
-    const saved = await $fetch<{ id?: string }>('/api/payments', {
+    const saved = await $fetch<{ id?: string, status?: PaymentStatus }>('/api/payments', {
       method: 'POST',
       body: {
         studentId: item.studentId,
@@ -339,13 +341,15 @@ async function markUnpaid(item: PaymentItemDTO) {
         note: item.note || null,
       },
     })
-    if (saved?.id) {
+    if (saved?.id || saved?.status) {
       applyOptimisticItem(item.studentId, row => ({
         ...row,
         paymentId: saved.id ?? row.paymentId,
+        status: saved.status ?? row.status,
       }))
     }
     invalidateFetchCache('admin-summary')
+    invalidateFetchCache('admin-reports-')
     invalidateFetchCache(`student-${item.studentId}`)
     notifyLiveChange(['payments'])
     toast.success(`${item.fullName} reset to unpaid`)
@@ -402,8 +406,10 @@ async function deletePayment(item: PaymentItemDTO) {
   try {
     await $fetch(`/api/payments/${item.paymentId}`, { method: 'DELETE' })
     invalidateFetchCache('admin-summary')
+    invalidateFetchCache('admin-reports-')
     invalidateFetchCache(`student-${item.studentId}`)
     notifyLiveChange(['payments'])
+    await refresh()
     toast.success('Payment record removed')
   }
   catch (err: any) {
@@ -419,6 +425,7 @@ async function deletePayment(item: PaymentItemDTO) {
 async function handleDialogSaved(receipt?: ReceiptDTO | null) {
   const savedStudentId = editingItem.value?.studentId
   invalidateFetchCache('admin-summary')
+  invalidateFetchCache('admin-reports-')
   if (savedStudentId)
     invalidateFetchCache(`student-${savedStudentId}`)
   notifyLiveChange(['payments'])

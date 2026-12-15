@@ -4,6 +4,7 @@ import { listDocuments } from '../../../services/documents.service'
 import { getSchoolSettings } from '../../../services/settings.service'
 
 export default defineEventHandler(async (event): Promise<PublicLibraryDTO> => {
+  enforceRateLimit(event, 'public-docs', 60, 60 * 1000)
   const supabase = createSupabaseAdmin(event)
   const [settings, folders, documents] = await Promise.all([
     getSchoolSettings(supabase),

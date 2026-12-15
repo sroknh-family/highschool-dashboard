@@ -83,7 +83,7 @@ export async function createReceiptForPayment(
   const month = params.period.slice(0, 7)
   const settings = await getSchoolSettings(supabase)
 
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (let attempt = 0; attempt < 4; attempt++) {
     const receiptNumber = await generateNextReceiptNumber(supabase, month)
     const { data, error } = await supabase
       .from('receipts')
@@ -110,7 +110,7 @@ export async function createReceiptForPayment(
     if (error) {
       if (isMissingReceiptsSchemaError(error))
         return null
-      if (error.code === '23505' && attempt === 0)
+      if (error.code === '23505' && attempt < 3)
         continue
       throw createError({ statusCode: 500, message: error.message })
     }

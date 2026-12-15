@@ -136,6 +136,7 @@ async function handleSaveClass(payload: {
   description: string | null
   active: boolean
 }) {
+  markLocalMutation()
   saving.value = true
   try {
     if (editingClass.value) {

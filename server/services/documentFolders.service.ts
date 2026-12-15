@@ -43,6 +43,73 @@ export function canStudentAccessFolder(
   return true
 }
 
+export interface EffectiveFolderScope {
+  is_public: boolean
+  class_id: string | null
+  grade: string | null
+}
+
+/**
+ * Resolve effective `{ is_public, class_id, grade }` for every folder by walking
+ * up `parent_id` chains so a private child folder inherits its ancestor's
+ * class/grade restriction when its own metadata is blank.
+ */
+export function computeEffectiveFolderScopes(
+  rows: ReadonlyArray<{
+    id: string
+    parent_id?: string | null
+    is_public?: boolean | null
+    class_id?: string | null
+    grade?: string | null
+  }>,
+  classMap?: Map<string, ClassSummaryDTO>,
+): Map<string, EffectiveFolderScope> {
+  const byId = new Map<string, (typeof rows)[number]>()
+  for (const row of rows) {
+    byId.set(row.id, row)
+  }
+
+  const scopes = new Map<string, EffectiveFolderScope>()
+  for (const row of rows) {
+    if (row.is_public) {
+      scopes.set(row.id, {
+        is_public: true,
+        class_id: null,
+        grade: row.grade ?? null,
+      })
+      continue
+    }
+
+    let effectiveClassId: string | null = row.class_id ?? null
+    let effectiveGrade: string | null = row.grade ?? null
+    const visited = new Set<string>([row.id])
+    let parentId = row.parent_id ?? null
+
+    while (parentId && !visited.has(parentId)) {
+      visited.add(parentId)
+      const parent = byId.get(parentId)
+      if (!parent)
+        break
+      if (!effectiveClassId && parent.class_id)
+        effectiveClassId = parent.class_id
+      if (!effectiveGrade && parent.grade)
+        effectiveGrade = parent.grade
+      parentId = parent.parent_id ?? null
+    }
+
+    if (!effectiveGrade && effectiveClassId && classMap) {
+      effectiveGrade = classMap.get(effectiveClassId)?.grade ?? null
+    }
+
+    scopes.set(row.id, {
+      is_public: false,
+      class_id: effectiveClassId,
+      grade: effectiveGrade,
+    })
+  }
+  return scopes
+}
+
 function normalizeFolderRow(
   row: RawFolderRow,
   opts: {
@@ -97,6 +164,7 @@ export async function listDocumentFolders(
     throw createError({ statusCode: 500, message: foldersRes.error.message })
 
   const rawFolders = (foldersRes.data ?? []) as RawFolderRow[]
+  const folderScopes = computeEffectiveFolderScopes(rawFolders, classMap)
   const allowedClassSet = opts.allowedClassIds !== undefined && opts.allowedClassIds !== null
     ? new Set(opts.allowedClassIds)
     : null
@@ -112,11 +180,12 @@ export async function listDocumentFolders(
     if (opts.publicOnly)
       return Boolean(row.is_public)
     if (allowedClassSet && allowedGradeSet) {
+      const scope = folderScopes.get(row.id)
       return canStudentAccessFolder(
         {
           is_public: Boolean(row.is_public),
-          class_id: row.class_id ?? null,
-          grade: row.grade ?? null,
+          class_id: scope?.class_id ?? row.class_id ?? null,
+          grade: scope?.grade ?? row.grade ?? null,
         },
         allowedClassSet,
         allowedGradeSet,
@@ -139,11 +208,16 @@ export async function listDocumentFolders(
       if (opts.publicOnly && !typed.is_public)
         continue
       if (!opts.publicOnly && allowedClassSet && allowedGradeSet) {
+        const folderScope = folderScopes.get(typed.folder_id)
+        const docClassId = typed.class_id ?? (typed.grade ? null : (folderScope?.class_id ?? null))
+        const docGrade = typed.grade
+          ?? (typed.class_id ? (classMap.get(typed.class_id)?.grade ?? null) : null)
+          ?? (folderScope?.grade ?? null)
         const accessible = Boolean(typed.is_public)
-          || (typed.class_id
-            ? allowedClassSet.has(typed.class_id)
-            : typed.grade
-              ? allowedGradeSet.has(typed.grade)
+          || (docClassId
+            ? allowedClassSet.has(docClassId)
+            : docGrade
+              ? allowedGradeSet.has(docGrade)
               : true)
         if (!accessible)
           continue

@@ -291,106 +291,133 @@ export async function listStudents(
 export async function createStudent(supabase: SupabaseClient, input: CreateStudentInput) {
   const enrollmentDate = input.enrollment_date || new Date().toISOString().slice(0, 10)
   const enrollmentYear = Number(enrollmentDate.slice(0, 4)) || new Date().getUTCFullYear()
-  const generatedCode = input.student_code?.trim() || (await generateNextStudentCode(supabase, enrollmentYear))
+  const hasExplicitCode = Boolean(input.student_code?.trim())
   const resolvedClassIds = input.class_ids !== undefined
     ? [...new Set(input.class_ids)]
     : (input.class_id ? [input.class_id] : [])
   const primaryClassId = resolvedClassIds[0] ?? null
 
-  const fullPayload: Record<string, unknown> = {
-    full_name: input.full_name,
-    contact: input.contact || null,
-    active: true,
-    class_id: primaryClassId,
-    student_code: generatedCode,
-    gender: input.gender ?? null,
-    parent_phone: input.parent_phone || null,
-    address: input.address || null,
-    enrollment_date: enrollmentDate,
-    study_time: input.study_time || null,
-    custom_fee_override: input.custom_fee_override ?? null,
-    discount_amount: input.discount_amount ?? 0,
-    is_free_tuition: input.is_free_tuition ?? false,
-    notes: input.notes || null,
-  }
-
-  const { data, error } = await supabase
-    .from('students')
-    .insert(fullPayload)
-    .select(FULL_STUDENT_SELECT)
-    .single()
-
   let createdRow: Record<string, any> | null = null
-  if (isMissingSchemaError(error)) {
-    if (isMissingClassIdError(error) && resolvedClassIds.length > 0) {
-      throw createError({ statusCode: 400, message: CLASS_MIGRATION_HINT })
+  const maxAttempts = hasExplicitCode ? 1 : 3
+
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const generatedCode = hasExplicitCode
+      ? input.student_code!.trim()
+      : (await generateNextStudentCode(supabase, enrollmentYear))
+
+    const fullPayload: Record<string, unknown> = {
+      full_name: input.full_name,
+      contact: input.contact || null,
+      active: true,
+      class_id: primaryClassId,
+      student_code: generatedCode,
+      gender: input.gender ?? null,
+      parent_phone: input.parent_phone || null,
+      address: input.address || null,
+      enrollment_date: enrollmentDate,
+      study_time: input.study_time || null,
+      custom_fee_override: input.custom_fee_override ?? null,
+      discount_amount: input.discount_amount ?? 0,
+      is_free_tuition: input.is_free_tuition ?? false,
+      notes: input.notes || null,
     }
 
-    const noClassPayload = { ...fullPayload }
-    delete noClassPayload.class_id
-    const noClassRes = await supabase
+    const { data, error } = await supabase
       .from('students')
-      .insert(noClassPayload)
-      .select(FULL_NO_CLASS_STUDENT_SELECT)
+      .insert(fullPayload)
+      .select(FULL_STUDENT_SELECT)
       .single()
 
-    if (!noClassRes.error) {
-      createdRow = {
-        ...noClassRes.data,
-        class_id: null,
-      }
+    if (error?.code === '23505') {
+      if (hasExplicitCode)
+        throw createError({ statusCode: 409, message: 'A student with this student code already exists.' })
+      if (attempt < maxAttempts - 1)
+        continue
     }
-    else if (isMissingSchemaError(noClassRes.error)) {
-      const classRes = await supabase
+
+    if (isMissingSchemaError(error)) {
+      if (isMissingClassIdError(error) && resolvedClassIds.length > 0) {
+        throw createError({ statusCode: 400, message: CLASS_MIGRATION_HINT })
+      }
+
+      const noClassPayload = { ...fullPayload }
+      delete noClassPayload.class_id
+      const noClassRes = await supabase
         .from('students')
-        .insert({
-          full_name: input.full_name,
-          contact: input.contact || null,
-          active: true,
-          class_id: primaryClassId,
-        })
-        .select(CLASS_STUDENT_SELECT)
+        .insert(noClassPayload)
+        .select(FULL_NO_CLASS_STUDENT_SELECT)
         .single()
 
-      if (!classRes.error) {
-        createdRow = classRes.data
-      }
-      else if (isMissingClassesSchemaError(classRes.error)) {
-        if (resolvedClassIds.length > 0) {
-          throw createError({ statusCode: 400, message: CLASS_MIGRATION_HINT })
+      if (!noClassRes.error) {
+        createdRow = {
+          ...noClassRes.data,
+          class_id: null,
         }
+        break
+      }
 
-        const fallbackRes = await supabase
+      if (noClassRes.error.code === '23505') {
+        if (hasExplicitCode)
+          throw createError({ statusCode: 409, message: 'A student with this student code already exists.' })
+        if (attempt < maxAttempts - 1)
+          continue
+      }
+
+      if (isMissingSchemaError(noClassRes.error)) {
+        const classRes = await supabase
           .from('students')
           .insert({
             full_name: input.full_name,
             contact: input.contact || null,
             active: true,
+            class_id: primaryClassId,
           })
-          .select(LEGACY_STUDENT_SELECT)
+          .select(CLASS_STUDENT_SELECT)
           .single()
 
-        if (fallbackRes.error) {
-          throw createError({ statusCode: 500, message: fallbackRes.error.message })
+        if (!classRes.error) {
+          createdRow = classRes.data
+          break
         }
-        createdRow = {
-          ...fallbackRes.data,
-          class_id: null,
+        else if (isMissingClassesSchemaError(classRes.error)) {
+          if (resolvedClassIds.length > 0) {
+            throw createError({ statusCode: 400, message: CLASS_MIGRATION_HINT })
+          }
+
+          const fallbackRes = await supabase
+            .from('students')
+            .insert({
+              full_name: input.full_name,
+              contact: input.contact || null,
+              active: true,
+            })
+            .select(LEGACY_STUDENT_SELECT)
+            .single()
+
+          if (fallbackRes.error) {
+            throw createError({ statusCode: 500, message: fallbackRes.error.message })
+          }
+          createdRow = {
+            ...fallbackRes.data,
+            class_id: null,
+          }
+          break
+        }
+        else {
+          throw createError({ statusCode: 500, message: classRes.error.message })
         }
       }
       else {
-        throw createError({ statusCode: 500, message: classRes.error.message })
+        throw createError({ statusCode: 500, message: noClassRes.error.message })
       }
     }
     else {
-      throw createError({ statusCode: 500, message: noClassRes.error.message })
+      if (error) {
+        throw createError({ statusCode: 500, message: error.message })
+      }
+      createdRow = data
+      break
     }
-  }
-  else {
-    if (error) {
-      throw createError({ statusCode: 500, message: error.message })
-    }
-    createdRow = data
   }
 
   if (createdRow && resolvedClassIds.length > 0) {
@@ -779,11 +806,16 @@ export async function updateStudentSelfProfile(
   input: UpdateStudentSelfProfileInput,
 ) {
   const student = await ensureStudentRecordForUser(supabase, appUserId)
-  return await updateStudent(supabase, String(student.id), {
+  if (student.active === false) {
+    throw createError({ statusCode: 403, message: 'Your student account is currently inactive. Please contact your teacher.' })
+  }
+
+  const updated = await updateStudent(supabase, String(student.id), {
     full_name: input.full_name,
     contact: input.contact ?? null,
     parent_phone: input.parent_phone ?? null,
     gender: input.gender ?? null,
     address: input.address ?? null,
   })
+  return updated ? { ...updated, notes: null } : updated
 }

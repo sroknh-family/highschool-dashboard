@@ -6,6 +6,7 @@
  */
 export default defineEventHandler(async (event) => {
   checkOrigin(event)
+  enforceRateLimit(event, 'mobile-code-request', 20, 10 * 60 * 1000)
   const admin = await requireUser(event, { roles: ['admin'] })
   const secret = String(useRuntimeConfig(event).sessionSecret ?? '').trim()
   if (!secret) {

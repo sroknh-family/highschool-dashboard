@@ -225,9 +225,9 @@ describe('student auto-creation on approval and class enrollment requests', () =
       app_users: [
         {
           id: STUDENT_USER_1,
-          telegram_id: 833281121,
-          name: '_leap',
-          username: 'Lorn_Hengleap',
+          telegram_id: 2000001,
+          name: 'Student Demo',
+          username: 'student_demo',
           role: 'student',
           status: 'pending',
         },
@@ -246,8 +246,8 @@ describe('student auto-creation on approval and class enrollment requests', () =
     expect(result.student).toBeTruthy()
     expect(db.app_users[0]!.status).toBe('approved')
     expect(db.students).toHaveLength(1)
-    expect(db.students[0]!.full_name).toBe('_leap')
-    expect(db.students[0]!.contact).toBe('@Lorn_Hengleap')
+    expect(db.students[0]!.full_name).toBe('Student Demo')
+    expect(db.students[0]!.contact).toBe('@student_demo')
     expect(db.students[0]!.app_user_id).toBe(STUDENT_USER_1)
     expect(db.students[0]!.class_id).toBeNull()
     expect(db.students[0]!.active).toBe(true)
@@ -270,9 +270,9 @@ describe('student auto-creation on approval and class enrollment requests', () =
         },
         {
           id: STUDENT_USER_1,
-          telegram_id: 1315541406,
-          name: 'Chheng Hour',
-          username: 'Night_Fury_7',
+          telegram_id: 2000002,
+          name: 'Sokha Demo',
+          username: 'sokha_demo',
           role: 'admin',
           status: 'approved',
         },
@@ -280,8 +280,8 @@ describe('student auto-creation on approval and class enrollment requests', () =
       students: [
         {
           id: '00000000-0000-4000-8000-000000000201',
-          full_name: 'Chheng Hour',
-          contact: '@Night_Fury_7',
+          full_name: 'Sokha Demo',
+          contact: '@sokha_demo',
           active: false,
           app_user_id: STUDENT_USER_1,
           class_id: null,
@@ -301,9 +301,9 @@ describe('student auto-creation on approval and class enrollment requests', () =
       app_users: [
         {
           id: STUDENT_USER_1,
-          telegram_id: 5506220846,
-          name: '@Chai',
-          username: 'CHAI_07',
+          telegram_id: 2000003,
+          name: 'Teacher Demo',
+          username: 'teacher_demo',
           role: 'student',
           status: 'pending',
         },
@@ -326,9 +326,9 @@ describe('student auto-creation on approval and class enrollment requests', () =
       app_users: [
         {
           id: STUDENT_USER_1,
-          telegram_id: 833281121,
-          name: '_leap',
-          username: 'Lorn_Hengleap',
+          telegram_id: 2000001,
+          name: 'Student Demo',
+          username: 'student_demo',
           role: 'student',
           status: 'approved',
         },
@@ -375,7 +375,7 @@ describe('student auto-creation on approval and class enrollment requests', () =
 
     expect(created.status).toBe('pending')
     expect(created.classInfo?.grade).toBe('Grade 9')
-    expect(created.studentName).toBe('_leap')
+    expect(created.studentName).toBe('Student Demo')
     expect(created.note).toBe('Afternoon group please')
     expect(db.students).toHaveLength(1)
 
@@ -696,8 +696,8 @@ describe('student auto-creation on approval and class enrollment requests', () =
         {
           id: STUDENT_USER_1,
           telegram_id: 77,
-          name: 'Chheng Hour',
-          username: 'Night_Fury_7',
+          name: 'Sokha Demo',
+          username: 'sokha_demo',
           role: 'student',
           status: 'approved',
         },
@@ -711,7 +711,7 @@ describe('student auto-creation on approval and class enrollment requests', () =
 
     const me = await getStudentPortalMe(supabase, STUDENT_USER_1)
     expect(me.student).not.toBeNull()
-    expect(me.student?.full_name).toBe('Chheng Hour')
+    expect(me.student?.full_name).toBe('Sokha Demo')
     expect(db.students).toHaveLength(1)
   })
 })

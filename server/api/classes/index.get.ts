@@ -13,5 +13,6 @@ export default defineEventHandler(async (event) => {
     activeOnly: user.role !== 'admin',
     q: query.q ? String(query.q) : undefined,
     allowedClassIds,
+    hideStudentCounts: user.role !== 'admin',
   })
 })

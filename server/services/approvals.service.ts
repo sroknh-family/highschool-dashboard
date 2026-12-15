@@ -4,7 +4,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { formatStudentCode } from '#shared/utils/tuition'
 import { createError } from 'h3'
 import { isMissingClassesSchemaError, listClassSummariesMap } from './classes.service'
-import { fetchStudentClassIdsMap } from './studentClasses.service'
+import { fetchStudentClassIdsMap, setStudentClasses } from './studentClasses.service'
 
 const CLASS_MIGRATION_HINT = 'Assigning a class requires running supabase/migrations/0005_class_grade_and_student_class.sql in Supabase SQL Editor first.'
 
@@ -128,101 +128,112 @@ async function insertStudentWithFallback(
     class_id: string | null
   },
 ): Promise<Record<string, unknown>> {
-  const studentCode = await generateStudentCode(supabase)
-  const insertPayload: Record<string, unknown> = {
-    full_name: payload.full_name,
-    contact: payload.contact || null,
-    active: true,
-    app_user_id: payload.app_user_id,
-    class_id: payload.class_id ?? null,
-  }
-  if (studentCode)
-    insertPayload.student_code = studentCode
-
-  const { data: insertedStudent, error: insertError } = await supabase
-    .from('students')
-    .insert(insertPayload)
-    .select('id, full_name, contact, active, app_user_id, class_id')
-    .single()
-
-  if (isMissingClassesSchemaError(insertError)) {
-    if (payload.class_id)
-      throw createError({ statusCode: 400, message: CLASS_MIGRATION_HINT })
-
-    const noClassPayload: Record<string, unknown> = {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const studentCode = await generateStudentCode(supabase)
+    const insertPayload: Record<string, unknown> = {
       full_name: payload.full_name,
       contact: payload.contact || null,
       active: true,
       app_user_id: payload.app_user_id,
+      class_id: payload.class_id ?? null,
     }
     if (studentCode)
-      noClassPayload.student_code = studentCode
+      insertPayload.student_code = studentCode
 
-    const noClassInsert = await supabase
+    const { data: insertedStudent, error: insertError } = await supabase
       .from('students')
-      .insert(noClassPayload)
-      .select('id, full_name, contact, active, app_user_id')
+      .insert(insertPayload)
+      .select('id, full_name, contact, active, app_user_id, class_id')
       .single()
 
-    if (!noClassInsert.error) {
-      return {
-        ...noClassInsert.data,
-        class_id: null,
+    if (isMissingClassesSchemaError(insertError)) {
+      if (payload.class_id)
+        throw createError({ statusCode: 400, message: CLASS_MIGRATION_HINT })
+
+      const noClassPayload: Record<string, unknown> = {
+        full_name: payload.full_name,
+        contact: payload.contact || null,
+        active: true,
+        app_user_id: payload.app_user_id,
       }
+      if (studentCode)
+        noClassPayload.student_code = studentCode
+
+      const noClassInsert = await supabase
+        .from('students')
+        .insert(noClassPayload)
+        .select('id, full_name, contact, active, app_user_id')
+        .single()
+
+      if (!noClassInsert.error) {
+        return {
+          ...noClassInsert.data,
+          class_id: null,
+        }
+      }
+
+      if (noClassInsert.error.code === '23505' && studentCode && attempt < 2)
+        continue
+
+      if (isMissingStudentCodeColumn(noClassInsert.error)) {
+        const fallbackInsert = await supabase
+          .from('students')
+          .insert({
+            full_name: payload.full_name,
+            contact: payload.contact || null,
+            active: true,
+            app_user_id: payload.app_user_id,
+          })
+          .select('id, full_name, contact, active, app_user_id')
+          .single()
+
+        if (fallbackInsert.error)
+          throw createError({ statusCode: 500, message: fallbackInsert.error.message })
+
+        return {
+          ...fallbackInsert.data,
+          class_id: null,
+        }
+      }
+
+      throw createError({ statusCode: 500, message: noClassInsert.error.message })
     }
 
-    if (isMissingStudentCodeColumn(noClassInsert.error)) {
-      const fallbackInsert = await supabase
+    if (insertError?.code === '23505' && studentCode && attempt < 2)
+      continue
+
+    if (insertError && isMissingStudentCodeColumn(insertError)) {
+      const retryNoCode = await supabase
         .from('students')
         .insert({
           full_name: payload.full_name,
           contact: payload.contact || null,
           active: true,
           app_user_id: payload.app_user_id,
+          class_id: payload.class_id ?? null,
         })
-        .select('id, full_name, contact, active, app_user_id')
+        .select('id, full_name, contact, active, app_user_id, class_id')
         .single()
 
-      if (fallbackInsert.error)
-        throw createError({ statusCode: 500, message: fallbackInsert.error.message })
+      if (retryNoCode.error)
+        throw createError({ statusCode: 500, message: retryNoCode.error.message })
 
-      return {
-        ...fallbackInsert.data,
-        class_id: null,
-      }
+      return retryNoCode.data
     }
 
-    throw createError({ statusCode: 500, message: noClassInsert.error.message })
+    if (insertError)
+      throw createError({ statusCode: 500, message: insertError.message })
+
+    return insertedStudent
   }
 
-  if (insertError && isMissingStudentCodeColumn(insertError)) {
-    const retryNoCode = await supabase
-      .from('students')
-      .insert({
-        full_name: payload.full_name,
-        contact: payload.contact || null,
-        active: true,
-        app_user_id: payload.app_user_id,
-        class_id: payload.class_id ?? null,
-      })
-      .select('id, full_name, contact, active, app_user_id, class_id')
-      .single()
-
-    if (retryNoCode.error)
-      throw createError({ statusCode: 500, message: retryNoCode.error.message })
-
-    return retryNoCode.data
-  }
-
-  if (insertError)
-    throw createError({ statusCode: 500, message: insertError.message })
-
-  return insertedStudent
+  throw createError({ statusCode: 500, message: 'Failed to generate unique student code' })
 }
 
 export async function ensureStudentRecordForUser(
   supabase: SupabaseClient,
   appUserId: string,
+  opts: { reactivate?: boolean } = {},
 ): Promise<Record<string, unknown>> {
   let { data: existing, error: existingError } = await supabase
     .from('students')
@@ -248,7 +259,7 @@ export async function ensureStudentRecordForUser(
     throw createError({ statusCode: 500, message: existingError.message })
 
   if (existing) {
-    if (existing.active === false) {
+    if (existing.active === false && opts.reactivate === true) {
       const { error: reactivateError } = await supabase
         .from('students')
         .update({ active: true })
@@ -430,6 +441,9 @@ export async function updateApproval(
       app_user_id: targetUserId,
       class_id: input.createStudent.class_id ?? null,
     })
+    if (createdStudent?.id && input.createStudent.class_id) {
+      await setStudentClasses(supabase, String(createdStudent.id), [input.createStudent.class_id])
+    }
   }
   else if (input.studentId !== undefined && input.studentId !== null) {
     const { data: linked, error: linkError } = await supabase
@@ -449,7 +463,7 @@ export async function updateApproval(
     && updatedUser?.role === 'student'
     && updatedUser?.status === 'approved'
   ) {
-    createdStudent = await ensureStudentRecordForUser(supabase, targetUserId)
+    createdStudent = await ensureStudentRecordForUser(supabase, targetUserId, { reactivate: true })
   }
 
   if (input.status === 'rejected') {
@@ -502,6 +516,13 @@ export async function deleteAppUser(
       if (attDelRes.error && !['42P01', 'PGRST205'].includes(attDelRes.error.code || ''))
         throw createError({ statusCode: 500, message: attDelRes.error.message })
 
+      try {
+        await supabase.from('student_classes').delete().in('student_id', studentIds)
+      }
+      catch {
+        // Best-effort cleanup when 0013 migration is not applied
+      }
+
       const { error: stuDelError } = await supabase
         .from('students')
         .delete()
@@ -533,6 +554,24 @@ export async function deleteAppUser(
     throw createError({ statusCode: 500, message: docsRes.error.message })
   if (annRes.error)
     throw createError({ statusCode: 500, message: annRes.error.message })
+
+  try {
+    const folderClearRes = await supabase
+      .from('document_folders')
+      .update({ created_by: null })
+      .eq('created_by', targetUserId)
+    if (
+      folderClearRes.error
+      && !['42P01', 'PGRST205', '42703', 'PGRST204'].includes(folderClearRes.error.code || '')
+      && !/document_folders|does not exist|schema cache|could not find the table/i.test(folderClearRes.error.message || '')
+    ) {
+      throw createError({ statusCode: 500, message: folderClearRes.error.message })
+    }
+  }
+  catch (err: any) {
+    if (err?.statusCode)
+      throw err
+  }
 
   const { data: deletedRows, error } = await supabase
     .from('app_users')

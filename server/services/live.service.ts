@@ -45,28 +45,57 @@ async function fetchAnnouncementsRevision(supabase: SupabaseClient, includeDraft
   return computeRevisionHash(primary.data ?? [])
 }
 
+async function fetchDocumentFoldersRevisionRows(supabase: SupabaseClient): Promise<Array<Record<string, any>>> {
+  try {
+    const { data, error } = await supabase
+      .from('document_folders')
+      .select('id, name, parent_id, grade, academic_year, class_id, is_public, updated_at')
+      .order('updated_at', { ascending: false })
+
+    if (error)
+      return []
+    return (data ?? []) as unknown as Array<Record<string, any>>
+  }
+  catch {
+    return []
+  }
+}
+
 async function fetchDocumentsRevision(supabase: SupabaseClient): Promise<string> {
-  const primary = await supabase
-    .from('documents')
-    .select('id, title, description, category, class_id, created_at')
-    .order('created_at', { ascending: false })
+  const [primary, folderRows] = await Promise.all([
+    supabase
+      .from('documents')
+      .select('id, title, description, category, class_id, grade, academic_year, folder_id, is_public, created_at')
+      .order('created_at', { ascending: false }),
+    fetchDocumentFoldersRevisionRows(supabase),
+  ])
 
   if (isMissingSchemaError(primary.error)) {
-    const fallback = await supabase
-      .from('documents')
-      .select('id, title, description, created_at')
-      .order('created_at', { ascending: false })
+    const selects = [
+      'id, title, description, category, class_id, grade, academic_year, created_at',
+      'id, title, description, category, class_id, created_at',
+      'id, title, description, created_at',
+    ]
+    let lastError = primary.error
+    for (const cols of selects) {
+      const fallback = await supabase
+        .from('documents')
+        .select(cols)
+        .order('created_at', { ascending: false })
 
-    if (fallback.error)
-      throw createError({ statusCode: 500, message: fallback.error.message })
-
-    return computeRevisionHash(fallback.data ?? [])
+      if (!fallback.error)
+        return computeRevisionHash([...(fallback.data ?? []), ...folderRows])
+      lastError = fallback.error
+      if (!isMissingSchemaError(fallback.error))
+        throw createError({ statusCode: 500, message: fallback.error.message })
+    }
+    throw createError({ statusCode: 500, message: lastError?.message || 'Failed to compute documents revision' })
   }
 
   if (primary.error)
     throw createError({ statusCode: 500, message: primary.error.message })
 
-  return computeRevisionHash(primary.data ?? [])
+  return computeRevisionHash([...(primary.data ?? []), ...folderRows])
 }
 
 async function fetchClassRequestsRevisionRows(
@@ -110,7 +139,7 @@ async function fetchStudentClassesRevisionRows(supabase: SupabaseClient): Promis
 async function fetchClassesRevision(supabase: SupabaseClient, includeInactive: boolean): Promise<string> {
   let query = supabase
     .from('classes')
-    .select('id, subject, grade, teacher_name, schedule_time, price, currency, active, updated_at')
+    .select('id, subject, grade, group_name, teacher_name, schedule_time, price, currency, active, updated_at')
     .order('created_at', { ascending: false })
 
   if (!includeInactive)
@@ -177,21 +206,31 @@ async function fetchStudentsRevision(supabase: SupabaseClient): Promise<string> 
   const [primary, stuClassRows] = await Promise.all([
     supabase
       .from('students')
-      .select('id, full_name, contact, active, app_user_id, class_id')
+      .select('id, full_name, student_code, contact, active, app_user_id, class_id, custom_fee_override, discount_amount, is_free_tuition')
       .order('id', { ascending: true }),
     fetchStudentClassesRevisionRows(supabase),
   ])
 
   if (isMissingSchemaError(primary.error)) {
-    const fallback = await supabase
-      .from('students')
-      .select('id, full_name, contact, active, app_user_id')
-      .order('id', { ascending: true })
+    const selects = [
+      'id, full_name, contact, active, app_user_id, class_id',
+      'id, full_name, contact, active, app_user_id',
+    ]
+    let lastError = primary.error
+    for (const cols of selects) {
+      const fallback = await supabase
+        .from('students')
+        .select(cols)
+        .order('id', { ascending: true })
 
-    if (fallback.error)
-      throw createError({ statusCode: 500, message: fallback.error.message })
+      if (!fallback.error)
+        return computeRevisionHash([...(fallback.data ?? []), ...stuClassRows])
+      lastError = fallback.error
+      if (!isMissingSchemaError(fallback.error))
+        throw createError({ statusCode: 500, message: fallback.error.message })
+    }
 
-    return computeRevisionHash([...(fallback.data ?? []), ...stuClassRows])
+    throw createError({ statusCode: 500, message: lastError?.message || 'Failed to compute students revision' })
   }
 
   if (primary.error)

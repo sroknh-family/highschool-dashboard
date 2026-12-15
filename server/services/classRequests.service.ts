@@ -176,6 +176,9 @@ export async function createClassEnrollmentRequest(
       .maybeSingle(),
   ])
 
+  if (student.active === false)
+    throw createError({ statusCode: 403, message: 'Your student account is currently inactive. Please contact your teacher.' })
+
   if (classRes.error)
     throw createError({ statusCode: 500, message: classRes.error.message })
   if (!classRes.data)
@@ -301,7 +304,7 @@ export async function reviewClassEnrollmentRequest(
     if (!cls)
       throw createError({ statusCode: 404, message: 'Target class no longer exists' })
 
-    const student = await ensureStudentRecordForUser(supabase, existing.app_user_id)
+    const student = await ensureStudentRecordForUser(supabase, existing.app_user_id, { reactivate: true })
     studentId = String(student.id)
 
     await addStudentToClass(supabase, studentId, existing.class_id)

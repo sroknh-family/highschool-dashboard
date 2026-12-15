@@ -44,41 +44,42 @@ interface StudentBillingRow {
   is_free_tuition?: boolean | null
 }
 
-async function fetchActiveStudentsForBilling(supabase: SupabaseClient): Promise<StudentBillingRow[]> {
-  const primary = await supabase
-    .from('students')
-    .select('id, full_name, contact, active, app_user_id, class_id, student_code, custom_fee_override, discount_amount, is_free_tuition')
-    .eq('active', true)
-    .order('full_name', { ascending: true })
+async function fetchStudentsForBilling(
+  supabase: SupabaseClient,
+  opts: { activeOnly?: boolean, ids?: string[] } = {},
+): Promise<StudentBillingRow[]> {
+  if (opts.ids && opts.ids.length === 0)
+    return []
 
-  if (!primary.error) {
-    return (primary.data ?? []) as StudentBillingRow[]
+  const selects = [
+    'id, full_name, contact, active, app_user_id, class_id, student_code, custom_fee_override, discount_amount, is_free_tuition',
+    'id, full_name, contact, active, app_user_id, student_code, custom_fee_override, discount_amount, is_free_tuition',
+    'id, full_name, contact, active, app_user_id, class_id',
+    'id, full_name, contact, active, app_user_id',
+  ]
+
+  let lastError: { code?: string, message?: string } | null = null
+  for (const cols of selects) {
+    let query = supabase
+      .from('students')
+      .select(cols)
+      .order('full_name', { ascending: true })
+
+    if (opts.activeOnly)
+      query = query.eq('active', true)
+    if (opts.ids && opts.ids.length > 0)
+      query = query.in('id', opts.ids)
+
+    const res = await query
+    if (!res.error)
+      return (res.data ?? []) as unknown as StudentBillingRow[]
+
+    lastError = res.error
+    if (!isMissingColumnError(res.error) && !isMissingClassesSchemaError(res.error))
+      throw createError({ statusCode: 500, message: res.error.message })
   }
 
-  if (isMissingColumnError(primary.error)) {
-    const selects = [
-      'id, full_name, contact, active, app_user_id, student_code, custom_fee_override, discount_amount, is_free_tuition',
-      'id, full_name, contact, active, app_user_id, class_id',
-      'id, full_name, contact, active, app_user_id',
-    ]
-    let lastError = primary.error
-    for (const cols of selects) {
-      const res = await supabase
-        .from('students')
-        .select(cols)
-        .eq('active', true)
-        .order('full_name', { ascending: true })
-
-      if (!res.error)
-        return (res.data ?? []) as unknown as StudentBillingRow[]
-      lastError = res.error
-      if (!isMissingColumnError(res.error) && !isMissingClassesSchemaError(res.error))
-        throw createError({ statusCode: 500, message: res.error.message })
-    }
-    throw createError({ statusCode: 500, message: lastError.message })
-  }
-
-  throw createError({ statusCode: 500, message: primary.error.message })
+  throw createError({ statusCode: 500, message: lastError?.message || 'Failed to load students' })
 }
 
 export async function getPaymentsByMonth(
@@ -88,8 +89,8 @@ export async function getPaymentsByMonth(
   const period = `${month}-01`
   const todayIso = new Date().toISOString().slice(0, 10)
 
-  const [rawStudents, primaryPaymentsRes, classMap] = await Promise.all([
-    fetchActiveStudentsForBilling(supabase),
+  const [activeStudents, primaryPaymentsRes, classMap] = await Promise.all([
+    fetchStudentsForBilling(supabase, { activeOnly: true }),
     supabase
       .from('payments')
       .select('id, student_id, base_amount, discount_amount, adjustment_amount, amount, paid_amount, currency, status, due_date, payment_method, reference_no, paid_at, note')
@@ -127,6 +128,22 @@ export async function getPaymentsByMonth(
       throw createError({ statusCode: 500, message: primaryPaymentsRes.error.message })
     rawPayments = primaryPaymentsRes.data ?? []
   }
+
+  // Include inactive students who already have a payment record in past historical months
+  const currentMonth = todayIso.slice(0, 7)
+  const activeIdSet = new Set(activeStudents.map(s => s.id))
+  const missingStudentIds = month < currentMonth
+    ? [...new Set(
+        rawPayments
+          .map(p => p.student_id as string)
+          .filter(id => id && !activeIdSet.has(id)),
+      )]
+    : []
+  const extraStudents = missingStudentIds.length > 0
+    ? await fetchStudentsForBilling(supabase, { ids: missingStudentIds })
+    : []
+  const rawStudents = [...activeStudents, ...extraStudents]
+    .sort((a, b) => a.full_name.localeCompare(b.full_name))
 
   const paymentIds = rawPayments.map(p => p.id).filter(Boolean) as string[]
   const [receiptsMap, studentClassMap] = await Promise.all([
@@ -286,7 +303,7 @@ export async function generateMonthlyInvoices(
   const todayIso = new Date().toISOString().slice(0, 10)
 
   const [students, existingRes, classMap, settings] = await Promise.all([
-    fetchActiveStudentsForBilling(supabase),
+    fetchStudentsForBilling(supabase, { activeOnly: true }),
     supabase.from('payments').select('student_id').eq('period', period),
     listClassSummariesMap(supabase),
     getSchoolSettings(supabase),

@@ -1,3 +1,4 @@
+import { normalizeAcademicYear } from '#shared/constants/content'
 import { z } from 'zod'
 
 export const updateSchoolSettingsSchema = z.object({
@@ -8,7 +9,10 @@ export const updateSchoolSettingsSchema = z.object({
   default_language: z.enum(['en', 'km']).optional(),
   default_due_day: z.coerce.number().int().min(1).max(28).optional(),
   payment_methods: z.array(z.enum(['cash', 'bank_transfer', 'khqr'])).min(1, 'Select at least one payment method').optional(),
-  academic_year: z.string().trim().min(1).max(32).optional(),
+  academic_year: z.preprocess(
+    val => (typeof val === 'string' ? normalizeAcademicYear(val) : val),
+    z.string().trim().min(1).max(32),
+  ).optional(),
 })
 
 export type UpdateSchoolSettingsInput = z.infer<typeof updateSchoolSettingsSchema>

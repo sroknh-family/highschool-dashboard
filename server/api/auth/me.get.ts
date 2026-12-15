@@ -18,6 +18,7 @@ export default defineEventHandler(async (event) => {
     .single()
 
   if (error || !user) {
+    clearSession(event)
     throw createError({ statusCode: 401, message: 'User not found' })
   }
 

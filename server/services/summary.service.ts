@@ -45,9 +45,9 @@ async function fetchStudentsForSummary(
     throw createError({ statusCode: 500, message: primaryRes.error.message })
 
   const selects = [
-    'id, full_name, student_code, enrollment_date, created_at',
-    'id, full_name, class_id, created_at',
-    'id, full_name, created_at',
+    'id, full_name, student_code, enrollment_date, active, created_at',
+    'id, full_name, class_id, active, created_at',
+    'id, full_name, active, created_at',
   ]
 
   for (const cols of selects) {
@@ -250,7 +250,7 @@ export async function getAdminSummary(supabase: SupabaseClient): Promise<AdminSu
       .maybeSingle(),
     supabase
       .from('students')
-      .select('id, full_name, student_code, class_id, enrollment_date, created_at'),
+      .select('id, full_name, student_code, class_id, enrollment_date, active, created_at'),
     listClassSummariesMap(supabase),
     supabase
       .from('payments')
@@ -270,6 +270,9 @@ export async function getAdminSummary(supabase: SupabaseClient): Promise<AdminSu
   const studentRows = await fetchStudentsForSummary(supabase, allStudentsRes)
 
   const totalStudents = studentRows.length
+  const activeStudentIdSet = new Set(
+    studentRows.filter(s => s.active !== false).map(s => s.id as string),
+  )
   let newRegistrationsThisMonth = 0
   const studentMap = new Map<string, { full_name: string, student_code: string | null, class_id: string | null }>()
   for (const s of studentRows) {
@@ -422,7 +425,9 @@ export async function getAdminSummary(supabase: SupabaseClient): Promise<AdminSu
 
   const pendingUserApprovals = pendingRes.count ?? 0
   const pendingClassRequests = pendingClassReqCount
-  const unassignedStudentsCount = monthPayments.items.filter(item => item.classIds.length === 0).length
+  const unassignedStudentsCount = monthPayments.items.filter(
+    item => activeStudentIdSet.has(item.studentId) && item.classIds.length === 0,
+  ).length
 
   const collectionRate = monthPayments.monthlyTotalExpected > 0
     ? Math.min(100, Math.round((monthPayments.monthlyTotalPaid / monthPayments.monthlyTotalExpected) * 100))
@@ -572,7 +577,7 @@ export async function getAdminSummary(supabase: SupabaseClient): Promise<AdminSu
   return {
     currentMonth,
     totalStudents,
-    totalActiveStudents: monthPayments.items.length,
+    totalActiveStudents: activeStudentIdSet.size,
     newRegistrationsThisMonth,
     monthlyTotalExpected: monthPayments.monthlyTotalExpected,
     monthlyTotalPaid: monthPayments.monthlyTotalPaid,

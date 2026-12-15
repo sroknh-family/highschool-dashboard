@@ -39,6 +39,7 @@ function getPrefetchTargets(path: string): Array<{ key: string, url: string }> {
     case '/admin/documents':
       return [
         { key: 'admin-documents', url: '/api/documents' },
+        { key: 'admin-document-folders', url: '/api/document-folders' },
         { key: 'admin-classes', url: '/api/classes' },
       ]
     case '/admin/announcements':
@@ -50,6 +51,7 @@ function getPrefetchTargets(path: string): Array<{ key: string, url: string }> {
     case '/admin/approvals':
       return [
         { key: 'admin-approvals', url: '/api/approvals' },
+        { key: 'admin-class-requests', url: '/api/class-requests' },
         { key: 'admin-classes', url: '/api/classes' },
       ]
     case '/admin/reports': {

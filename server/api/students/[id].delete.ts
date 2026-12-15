@@ -10,7 +10,7 @@ export default defineEventHandler(async (event) => {
     deleteLinkedUser,
     currentUserId: currentUser.userId,
   })
-  publishRealtimeTopics(event, ['students', 'payments', 'approvals'], {
+  publishRealtimeTopics(event, ['students', 'payments', 'approvals', 'classes'], {
     targetUserId: res.deletedUserId,
   })
   return res
