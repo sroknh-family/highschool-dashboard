@@ -8,6 +8,7 @@ import type {
 } from '#shared/types/domain'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { computeBackupChecksum } from '#shared/utils/backupIntegrity'
+import { DEFAULT_EXCHANGE_RATE_KHR } from '#shared/utils/tuition'
 import { createError } from 'h3'
 import { resolveSafeImageUpload } from '../utils/uploadSafety'
 
@@ -77,6 +78,25 @@ function normalizeSettingsRow(row: Record<string, any>): SchoolSettingsDTO {
     academic_year: String(row.academic_year || '2026-2027'),
     last_backup_at: row.last_backup_at ?? null,
     updated_at: row.updated_at ?? new Date().toISOString(),
+  }
+}
+
+export async function getExchangeRateKhrSafe(supabase: SupabaseClient): Promise<number> {
+  try {
+    const { data, error } = await supabase
+      .from('school_settings')
+      .select('exchange_rate_khr')
+      .eq('id', 'default')
+      .maybeSingle()
+
+    if (error || !data)
+      return DEFAULT_EXCHANGE_RATE_KHR
+
+    const rate = Number((data as { exchange_rate_khr?: unknown }).exchange_rate_khr)
+    return Number.isFinite(rate) && rate > 0 ? rate : DEFAULT_EXCHANGE_RATE_KHR
+  }
+  catch {
+    return DEFAULT_EXCHANGE_RATE_KHR
   }
 }
 

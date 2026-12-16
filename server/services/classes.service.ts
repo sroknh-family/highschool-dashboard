@@ -53,6 +53,24 @@ function normalizeClassRow(row: ClassRow, documentCount = 0, studentCount = 0): 
   }
 }
 
+async function countGradeSharedDocuments(
+  supabase: SupabaseClient,
+  grade: string | null | undefined,
+): Promise<number> {
+  if (!grade)
+    return 0
+
+  const res = await supabase
+    .from('documents')
+    .select('id, class_id')
+    .eq('grade', grade)
+
+  if (res.error)
+    return 0
+
+  return (res.data ?? []).filter(d => !(d as { class_id?: string | null }).class_id).length
+}
+
 export async function listClassSummariesMap(supabase: SupabaseClient): Promise<Map<string, ClassSummaryDTO>> {
   const primary = await supabase
     .from('classes')
@@ -278,7 +296,8 @@ export async function createClass(supabase: SupabaseClient, input: CreateClassIn
       .single()
 
     if (!withGrade.error) {
-      return normalizeClassRow(withGrade.data as ClassRow, 0, 0)
+      const sharedDocs = await countGradeSharedDocuments(supabase, input.grade)
+      return normalizeClassRow(withGrade.data as ClassRow, sharedDocs, 0)
     }
 
     if (isMissingClassesSchemaError(withGrade.error)) {
@@ -317,7 +336,8 @@ export async function createClass(supabase: SupabaseClient, input: CreateClassIn
     throw createError({ statusCode: 500, message: error.message })
   }
 
-  return normalizeClassRow(data as ClassRow, 0, 0)
+  const sharedDocs = await countGradeSharedDocuments(supabase, input.grade)
+  return normalizeClassRow(data as ClassRow, sharedDocs, 0)
 }
 
 export async function updateClass(
@@ -415,35 +435,19 @@ export async function updateClass(
     throw createError({ statusCode: 404, message: 'Class not found' })
   }
 
-  const [classDocsRes, sharedGradeDocsRes, stuRes] = await Promise.all([
+  const [classDocsRes, sharedDocsCount, stuRes] = await Promise.all([
     supabase
       .from('documents')
       .select('id', { count: 'exact', head: true })
       .eq('class_id', id),
-    resolvedRow.grade
-      ? supabase
-          .from('documents')
-          .select('id', { count: 'exact', head: true })
-          .eq('grade', resolvedRow.grade)
-      : Promise.resolve({ count: 0, error: null }),
+    countGradeSharedDocuments(supabase, resolvedRow.grade),
     supabase
       .from('students')
       .select('id, class_id')
       .eq('active', true),
   ])
 
-  let docCount = !classDocsRes.error ? (classDocsRes.count ?? 0) : 0
-  if (resolvedRow.grade && !sharedGradeDocsRes.error) {
-    // Also check grade-shared docs (where class_id is null) without double-counting class_id docs
-    const { data: gradeDocs, error: gradeDocsErr } = await supabase
-      .from('documents')
-      .select('id, class_id')
-      .eq('grade', resolvedRow.grade)
-    if (!gradeDocsErr) {
-      const sharedOnly = (gradeDocs ?? []).filter(d => !(d as { class_id?: string | null }).class_id).length
-      docCount += sharedOnly
-    }
-  }
+  const docCount = (!classDocsRes.error ? (classDocsRes.count ?? 0) : 0) + sharedDocsCount
 
   let stuCount = 0
   if (!stuRes.error) {

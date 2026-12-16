@@ -1,7 +1,7 @@
 import type { PaymentStatus, StudentPortalMeDTO } from '#shared/types/domain'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { resolvePaymentState } from '#shared/schemas/payments'
-import { calculateEffectiveTuition } from '#shared/utils/tuition'
+import { calculateEffectiveTuition, sumClassesTuition } from '#shared/utils/tuition'
 import { createError } from 'h3'
 import { ensureStudentRecordForUser } from './approvals.service'
 import { getSchoolSettings } from './settings.service'
@@ -68,7 +68,11 @@ export async function getStudentPortalMe(
 
   const detail = await getStudentDetail(supabase, resolvedStudentId)
   const existingCurrent = detail.payments.find(p => p.period.slice(0, 7) === currentMonth)
-  const totalClassPrice = detail.student.classes.reduce((sum, c) => sum + c.price, 0)
+  const summed = sumClassesTuition(detail.student.classes, {
+    fallbackCurrency: settings.default_currency,
+    exchangeRateKhr: settings.exchange_rate_khr,
+  })
+  const totalClassPrice = summed.total
   const tuition = calculateEffectiveTuition({
     classPrice: totalClassPrice,
     customFeeOverride: detail.student.custom_fee_override,
@@ -112,7 +116,7 @@ export async function getStudentPortalMe(
       amount: tuition.netAmount,
       paidAmount: 0,
       remaining: tuition.netAmount,
-      currency: existingCurrent?.currency || detail.student.classes[0]?.currency || detail.student.classInfo?.currency || settings.default_currency || 'USD',
+      currency: existingCurrent?.currency || (detail.student.classes.length > 0 ? summed.currency : (settings.default_currency || 'USD')),
       status,
       dueDate: existingCurrent?.due_date ?? null,
       paidAt: null,

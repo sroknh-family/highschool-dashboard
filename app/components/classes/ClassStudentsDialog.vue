@@ -1,65 +1,183 @@
 <script setup lang="ts">
-import type { ClassDTO, StudentDTO } from '#shared/types/domain'
+import type { ClassDTO, ClassEnrollmentRequestDTO, StudentDTO } from '#shared/types/domain'
+import { normalizeClassCurrency } from '#shared/utils/classUtils'
 import { toast } from 'vue-sonner'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   classItem: ClassDTO | null
   students: StudentDTO[]
-}>()
+  pendingRequests?: ClassEnrollmentRequestDTO[]
+}>(), {
+  pendingRequests: () => [],
+})
 
 const emit = defineEmits<{
   close: []
   updated: []
+  requestReviewed: []
 }>()
 
 const { t } = useLocale()
-const { formatMoney, formatClassLabel } = useFormatters()
+const { formatMoney, formatPrice, formatClassLabel, formatDate } = useFormatters()
 
-const selectedAssignId = ref('__none__')
+const assignSearch = ref('')
+const showAllAssignable = ref(false)
+const rosterSearch = ref('')
 const busyId = ref<string | null>(null)
+const busyRequestId = ref<string | null>(null)
+const confirmRemoveId = ref<string | null>(null)
+const lastClassId = ref<string | null>(null)
 const overrideDrafts = ref<Record<string, string>>({})
+const savedOverrides = ref<Record<string, string>>({})
+
+const classCurrency = computed(() => normalizeClassCurrency(props.classItem?.currency || 'USD'))
+const overridePlaceholder = computed(() => (classCurrency.value === 'KHR' ? 'Custom ៛' : 'Custom $'))
+const overrideStep = computed(() => (classCurrency.value === 'KHR' ? '100' : '0.01'))
+
+const classPendingRequests = computed(() => {
+  const cid = props.classItem?.id
+  if (!cid)
+    return []
+  return props.pendingRequests.filter(r => r.status === 'pending' && r.class_id === cid)
+})
 
 const enrolledStudents = computed(() => {
   if (!props.classItem)
     return []
   const cid = props.classItem.id
-  return props.students.filter(s => s.classIds.includes(cid))
+  return props.students
+    .filter(s => s.classIds.includes(cid))
+    .sort((a, b) => {
+      if (a.active !== b.active)
+        return a.active ? -1 : 1
+      return a.full_name.localeCompare(b.full_name)
+    })
+})
+
+const activeEnrolledCount = computed(() => enrolledStudents.value.filter(s => s.active).length)
+const inactiveEnrolledCount = computed(() => enrolledStudents.value.length - activeEnrolledCount.value)
+
+const filteredEnrolledStudents = computed(() => {
+  const q = rosterSearch.value.trim().toLowerCase()
+  if (!q)
+    return enrolledStudents.value
+  return enrolledStudents.value.filter(s =>
+    s.full_name.toLowerCase().includes(q)
+    || (s.student_code || '').toLowerCase().includes(q)
+    || (s.contact || '').toLowerCase().includes(q)
+    || (s.linkedUser?.username || '').toLowerCase().includes(q),
+  )
 })
 
 const assignableStudents = computed(() => {
   if (!props.classItem)
     return []
   const cid = props.classItem.id
-  return props.students.filter(s => s.active && !s.classIds.includes(cid))
+  return props.students
+    .filter(s => s.active && !s.classIds.includes(cid))
+    .sort((a, b) => a.full_name.localeCompare(b.full_name))
 })
 
-watch([() => props.classItem, () => props.students], ([cls, list]) => {
-  if (!cls)
+const filteredAssignableStudents = computed(() => {
+  const q = assignSearch.value.trim().toLowerCase()
+  if (!q)
+    return assignableStudents.value
+  return assignableStudents.value.filter(s =>
+    s.full_name.toLowerCase().includes(q)
+    || (s.student_code || '').toLowerCase().includes(q)
+    || (s.contact || '').toLowerCase().includes(q)
+    || (s.linkedUser?.username || '').toLowerCase().includes(q)
+    || s.classes.some(c => formatClassLabel(c).toLowerCase().includes(q)),
+  )
+})
+
+const showAssignableList = computed(() =>
+  assignableStudents.value.length > 0 && (Boolean(assignSearch.value.trim()) || showAllAssignable.value),
+)
+
+function serverOverrideString(stu: StudentDTO): string {
+  return stu.custom_fee_override !== null && stu.custom_fee_override !== undefined
+    ? String(stu.custom_fee_override)
+    : ''
+}
+
+watch([() => props.classItem?.id ?? null, () => props.students], ([cid, list]) => {
+  if (!cid) {
+    lastClassId.value = null
+    overrideDrafts.value = {}
+    savedOverrides.value = {}
+    assignSearch.value = ''
+    rosterSearch.value = ''
+    confirmRemoveId.value = null
+    showAllAssignable.value = false
     return
-  selectedAssignId.value = '__none__'
-  const drafts: Record<string, string> = {}
+  }
+
+  const classChanged = cid !== lastClassId.value
+  if (classChanged) {
+    lastClassId.value = cid
+    assignSearch.value = ''
+    rosterSearch.value = ''
+    confirmRemoveId.value = null
+    showAllAssignable.value = false
+  }
+
+  const nextDrafts: Record<string, string> = {}
+  const nextSaved: Record<string, string> = {}
   for (const s of list) {
-    if (s.classIds.includes(cls.id)) {
-      drafts[s.id] = s.custom_fee_override !== null && s.custom_fee_override !== undefined
-        ? String(s.custom_fee_override)
-        : ''
+    if (!s.classIds.includes(cid))
+      continue
+    const serverVal = serverOverrideString(s)
+    nextSaved[s.id] = serverVal
+    if (classChanged || !(s.id in overrideDrafts.value) || overrideDrafts.value[s.id] === (savedOverrides.value[s.id] ?? '')) {
+      nextDrafts[s.id] = serverVal
+    }
+    else {
+      nextDrafts[s.id] = overrideDrafts.value[s.id] ?? serverVal
     }
   }
-  overrideDrafts.value = drafts
+  overrideDrafts.value = nextDrafts
+  savedOverrides.value = nextSaved
 }, { immediate: true })
 
-async function assignStudent() {
-  if (!props.classItem || selectedAssignId.value === '__none__')
+function isOverrideDirty(stu: StudentDTO): boolean {
+  const draft = String(overrideDrafts.value[stu.id] ?? '').trim()
+  const saved = serverOverrideString(stu).trim()
+  return draft !== saved
+}
+
+async function reviewRequest(req: ClassEnrollmentRequestDTO, status: 'approved' | 'rejected') {
+  markLocalMutation()
+  busyRequestId.value = req.id
+  try {
+    await $fetch(`/api/class-requests/${req.id}`, {
+      method: 'PATCH',
+      body: { status },
+    })
+    const name = req.studentName || req.telegramName || 'Student'
+    toast.success(status === 'approved' ? `Approved and enrolled ${name}` : `Rejected application from ${name}`)
+    emit('requestReviewed')
+  }
+  catch (err: any) {
+    toast.error(err?.data?.message || 'Failed to review request')
+  }
+  finally {
+    busyRequestId.value = null
+  }
+}
+
+async function assignStudent(stu: StudentDTO) {
+  if (!props.classItem)
     return
   markLocalMutation()
-  busyId.value = selectedAssignId.value
+  busyId.value = stu.id
   try {
-    await $fetch(`/api/students/${selectedAssignId.value}`, {
+    await $fetch(`/api/students/${stu.id}`, {
       method: 'PATCH',
       body: { add_class_id: props.classItem.id },
     })
-    selectedAssignId.value = '__none__'
-    toast.success('Student added to class')
+    assignSearch.value = ''
+    toast.success(`Added ${stu.full_name} to class`)
     emit('updated')
   }
   catch (err: any) {
@@ -70,7 +188,7 @@ async function assignStudent() {
   }
 }
 
-async function unassignStudent(student: StudentDTO) {
+async function confirmUnassignStudent(student: StudentDTO) {
   if (!props.classItem)
     return
   markLocalMutation()
@@ -80,6 +198,7 @@ async function unassignStudent(student: StudentDTO) {
       method: 'PATCH',
       body: { remove_class_id: props.classItem.id },
     })
+    confirmRemoveId.value = null
     toast.success(`Removed ${student.full_name} from class`)
     emit('updated')
   }
@@ -91,17 +210,7 @@ async function unassignStudent(student: StudentDTO) {
   }
 }
 
-async function saveCustomOverride(student: StudentDTO) {
-  const raw = (overrideDrafts.value[student.id] ?? '').trim()
-  let parsed: number | null = null
-  if (raw !== '') {
-    const n = Number(raw)
-    if (!Number.isFinite(n) || n < 0) {
-      toast.error('Invalid custom fee amount')
-      return
-    }
-    parsed = n
-  }
+async function persistOverride(student: StudentDTO, parsed: number | null) {
   markLocalMutation()
   busyId.value = student.id
   try {
@@ -109,7 +218,14 @@ async function saveCustomOverride(student: StudentDTO) {
       method: 'PATCH',
       body: { custom_fee_override: parsed },
     })
-    toast.success(parsed === null ? 'Cleared custom fee override' : `Set custom fee override to $${parsed}`)
+    const formatted = parsed === null ? '' : String(parsed)
+    overrideDrafts.value[student.id] = formatted
+    savedOverrides.value[student.id] = formatted
+    toast.success(
+      parsed === null
+        ? 'Cleared custom fee override'
+        : `Set custom fee override to ${formatPrice(parsed, classCurrency.value)}`,
+    )
     emit('updated')
   }
   catch (err: any) {
@@ -119,111 +235,306 @@ async function saveCustomOverride(student: StudentDTO) {
     busyId.value = null
   }
 }
+
+async function saveCustomOverride(student: StudentDTO) {
+  const raw = String(overrideDrafts.value[student.id] ?? '').trim()
+  let parsed: number | null = null
+  if (raw !== '') {
+    const n = Number(raw)
+    if (!Number.isFinite(n) || n < 0) {
+      toast.error('Invalid custom fee amount')
+      return
+    }
+    parsed = n
+  }
+  await persistOverride(student, parsed)
+}
+
+async function clearCustomOverride(student: StudentDTO) {
+  await persistOverride(student, null)
+}
+
+function handleOpenChange(val: boolean) {
+  if (!val && (busyId.value || busyRequestId.value))
+    return
+  if (!val)
+    emit('close')
+}
 </script>
 
 <template>
-  <Dialog :open="Boolean(classItem)" @update:open="val => { if (!val) emit('close') }">
+  <Dialog :open="Boolean(classItem)" @update:open="handleOpenChange">
     <DialogContent class="max-h-[90svh] overflow-y-auto sm:max-w-2xl">
       <DialogHeader>
         <DialogTitle>
           {{ classItem ? formatClassLabel(classItem) : '' }} — {{ t('students.title') }}
         </DialogTitle>
         <DialogDescription>
-          Default monthly fee: {{ classItem ? formatMoney(classItem.price, classItem.currency) : '' }}. Assign students or customize individual fees.
+          Default monthly fee: {{ classItem ? formatMoney(classItem.price, classItem.currency) : '' }}. Review applications, add students, or adjust individual tuition overrides.
         </DialogDescription>
       </DialogHeader>
 
       <div class="space-y-4">
-        <div class="flex flex-col gap-2 rounded-lg border bg-muted/30 p-3 sm:flex-row sm:items-center">
-          <Select v-model="selectedAssignId">
-            <SelectTrigger class="flex-1">
-              <SelectValue placeholder="Add or move student into this class..." />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="__none__">
-                Select student to assign...
-              </SelectItem>
-              <SelectItem v-for="stu in assignableStudents" :key="stu.id" :value="stu.id">
-                {{ stu.full_name }}{{ stu.classes.length > 0 ? ` (also in ${stu.classes.map(c => formatClassLabel(c)).join(', ')})` : '' }}
-              </SelectItem>
-            </SelectContent>
-          </Select>
-          <Button
-            type="button"
-            size="sm"
-            class="pressable"
-            :disabled="selectedAssignId === '__none__' || Boolean(busyId)"
-            @click="assignStudent"
-          >
-            <Icon name="i-lucide-user-plus" class="mr-1.5 size-4" />
-            Assign
-          </Button>
-        </div>
-
-        <div v-if="enrolledStudents.length === 0" class="rounded-lg border border-dashed py-8 text-center text-sm text-muted-foreground">
-          No students enrolled in this class yet.
-        </div>
-
-        <div v-else class="divide-y rounded-lg border">
-          <div
-            v-for="stu in enrolledStudents"
-            :key="stu.id"
-            class="flex flex-col gap-2.5 p-3 sm:flex-row sm:items-center sm:justify-between"
-          >
-            <div class="min-w-0">
-              <div class="flex items-center gap-2">
-                <NuxtLink :to="`/admin/students/${stu.id}`" class="font-medium hover:underline">
-                  {{ stu.full_name }}
-                </NuxtLink>
-                <span v-if="stu.student_code" class="font-mono text-xs text-muted-foreground">
-                  {{ stu.student_code }}
-                </span>
-                <Badge v-if="!stu.active" variant="secondary" class="text-[10px]">
-                  {{ t('common.inactive') }}
-                </Badge>
-              </div>
-              <p class="text-xs text-muted-foreground tabular-nums">
-                {{ t('students.effectiveFee') }}:
-                <strong>{{ stu.is_free_tuition ? t('status.waived') : formatMoney(stu.effectiveMonthlyFee, classItem?.currency || 'USD') }}</strong>
-              </p>
+        <div
+          v-if="classPendingRequests.length > 0"
+          class="space-y-2 rounded-lg border border-amber-500/40 bg-amber-500/5 p-3"
+        >
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2 text-xs font-semibold text-amber-700 dark:text-amber-400">
+              <Icon name="i-lucide-user-check" class="size-4" />
+              <span>Pending Applications ({{ classPendingRequests.length }})</span>
             </div>
+            <NuxtLink to="/admin/approvals#class-requests" class="text-[11px] text-muted-foreground hover:text-foreground hover:underline">
+              Open Approvals
+            </NuxtLink>
+          </div>
 
-            <div class="flex items-center gap-1.5">
+          <div class="divide-y rounded-md border bg-background">
+            <div
+              v-for="req in classPendingRequests"
+              :key="req.id"
+              class="flex flex-col gap-2 p-2.5 sm:flex-row sm:items-center sm:justify-between"
+            >
+              <div class="min-w-0 space-y-0.5">
+                <div class="flex flex-wrap items-center gap-1.5 text-sm font-medium">
+                  <span class="truncate">{{ req.studentName || req.telegramName || 'Student' }}</span>
+                  <span v-if="req.studentCode" class="font-mono text-xs font-normal text-muted-foreground">
+                    {{ req.studentCode }}
+                  </span>
+                  <span v-if="req.telegramUsername" class="text-xs font-normal text-muted-foreground">
+                    @{{ req.telegramUsername }}
+                  </span>
+                </div>
+                <p class="text-[11px] text-muted-foreground">
+                  Requested {{ formatDate(req.created_at) }}
+                  <span v-if="req.note"> · "{{ req.note }}"</span>
+                </p>
+              </div>
+              <div class="flex shrink-0 items-center gap-1.5">
+                <Button
+                  type="button"
+                  size="sm"
+                  class="h-7 px-2.5 text-xs"
+                  :disabled="Boolean(busyRequestId)"
+                  @click="reviewRequest(req, 'approved')"
+                >
+                  {{ busyRequestId === req.id ? 'Saving...' : 'Approve' }}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  class="h-7 px-2.5 text-xs text-destructive hover:text-destructive"
+                  :disabled="Boolean(busyRequestId)"
+                  @click="reviewRequest(req, 'rejected')"
+                >
+                  Reject
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="space-y-2 rounded-lg border bg-muted/30 p-3">
+          <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <div class="relative flex-1">
+              <Icon name="i-lucide-search" class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
               <Input
-                v-model="overrideDrafts[stu.id]"
-                type="number"
-                min="0"
-                step="0.01"
-                placeholder="Override $"
-                class="h-8 w-28 text-xs tabular-nums"
+                v-model="assignSearch"
+                placeholder="Search active student to add to this class..."
+                class="h-9 bg-background pl-8 pr-8 text-sm"
+                :disabled="assignableStudents.length === 0"
               />
+              <button
+                v-if="assignSearch"
+                type="button"
+                class="absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                aria-label="Clear search"
+                @click="assignSearch = ''"
+              >
+                <Icon name="i-lucide-x" class="size-3.5" />
+              </button>
+            </div>
+            <Button
+              v-if="assignableStudents.length > 0 && !assignSearch.trim()"
+              type="button"
+              variant="outline"
+              size="sm"
+              class="h-9 shrink-0"
+              @click="showAllAssignable = !showAllAssignable"
+            >
+              <Icon :name="showAllAssignable ? 'i-lucide-chevron-up' : 'i-lucide-user-plus'" class="mr-1.5 size-3.5" />
+              {{ showAllAssignable ? 'Hide list' : `Browse (${assignableStudents.length})` }}
+            </Button>
+          </div>
+
+          <p v-if="assignableStudents.length === 0" class="text-xs text-muted-foreground">
+            All active students are already enrolled in this class.
+          </p>
+
+          <div
+            v-else-if="showAssignableList"
+            class="max-h-44 divide-y overflow-y-auto rounded-md border bg-background"
+          >
+            <p v-if="filteredAssignableStudents.length === 0" class="p-3 text-center text-xs text-muted-foreground">
+              No active students match "{{ assignSearch }}".
+            </p>
+            <div
+              v-for="stu in filteredAssignableStudents"
+              :key="stu.id"
+              class="flex items-center justify-between gap-2 px-3 py-2"
+            >
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5 text-sm font-medium">
+                  <span class="truncate">{{ stu.full_name }}</span>
+                  <span v-if="stu.student_code" class="shrink-0 font-mono text-[11px] font-normal text-muted-foreground">
+                    {{ stu.student_code }}
+                  </span>
+                </div>
+                <p v-if="stu.classes.length > 0" class="truncate text-[11px] text-muted-foreground">
+                  Also in {{ stu.classes.map(c => formatClassLabel(c)).join(', ') }}
+                </p>
+              </div>
               <Button
                 type="button"
+                size="sm"
                 variant="outline"
-                size="sm"
-                class="h-8 px-2.5 text-xs"
-                :disabled="busyId === stu.id"
-                @click="saveCustomOverride(stu)"
+                class="h-7 shrink-0 px-2.5 text-xs"
+                :disabled="Boolean(busyId)"
+                @click="assignStudent(stu)"
               >
-                {{ t('common.save') }}
+                <Icon name="i-lucide-plus" class="mr-1 size-3.5" />
+                {{ busyId === stu.id ? 'Adding...' : 'Add' }}
               </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                class="h-8 px-2 text-xs text-destructive"
-                :disabled="busyId === stu.id"
-                @click="unassignStudent(stu)"
-              >
-                Remove
-              </Button>
+            </div>
+          </div>
+        </div>
+
+        <div class="space-y-2">
+          <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <p class="text-xs font-medium text-muted-foreground tabular-nums">
+              Enrolled ({{ activeEnrolledCount }} active<span v-if="inactiveEnrolledCount > 0">, {{ inactiveEnrolledCount }} inactive</span>)
+            </p>
+            <Input
+              v-if="enrolledStudents.length > 5"
+              v-model="rosterSearch"
+              placeholder="Filter enrolled roster..."
+              class="h-8 text-xs sm:w-52"
+            />
+          </div>
+
+          <div v-if="enrolledStudents.length === 0" class="rounded-lg border border-dashed py-8 text-center text-sm text-muted-foreground">
+            No students enrolled in this class yet.
+          </div>
+
+          <div v-else-if="filteredEnrolledStudents.length === 0" class="rounded-lg border border-dashed py-6 text-center text-xs text-muted-foreground">
+            No enrolled students match "{{ rosterSearch }}".
+          </div>
+
+          <div v-else class="divide-y rounded-lg border">
+            <div
+              v-for="stu in filteredEnrolledStudents"
+              :key="stu.id"
+              class="flex flex-col gap-2.5 p-3 sm:flex-row sm:items-center sm:justify-between"
+            >
+              <div class="min-w-0 space-y-0.5">
+                <div class="flex flex-wrap items-center gap-2">
+                  <NuxtLink :to="`/admin/students/${stu.id}`" class="font-medium hover:underline">
+                    {{ stu.full_name }}
+                  </NuxtLink>
+                  <span v-if="stu.student_code" class="font-mono text-xs text-muted-foreground">
+                    {{ stu.student_code }}
+                  </span>
+                  <Badge v-if="!stu.active" variant="secondary" class="text-[10px]">
+                    {{ t('common.inactive') }}
+                  </Badge>
+                </div>
+                <p class="text-xs text-muted-foreground tabular-nums">
+                  {{ t('students.effectiveFee') }}:
+                  <strong class="text-foreground">{{ stu.is_free_tuition ? t('status.waived') : formatMoney(stu.effectiveMonthlyFee, classItem?.currency || 'USD') }}</strong>
+                  <span v-if="stu.classes.length > 1" class="text-muted-foreground">
+                    (total across {{ stu.classes.length }} classes)
+                  </span>
+                </p>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-1.5">
+                <Input
+                  v-model="overrideDrafts[stu.id]"
+                  type="number"
+                  min="0"
+                  :step="overrideStep"
+                  :placeholder="overridePlaceholder"
+                  :disabled="stu.is_free_tuition || busyId === stu.id"
+                  :title="stu.classes.length > 1 ? 'Overrides total monthly tuition across all enrolled classes' : 'Custom monthly fee override'"
+                  class="h-8 w-28 text-xs tabular-nums"
+                />
+                <Button
+                  v-if="isOverrideDirty(stu) && !stu.is_free_tuition"
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  class="h-8 px-2.5 text-xs"
+                  :disabled="busyId === stu.id"
+                  @click="saveCustomOverride(stu)"
+                >
+                  {{ busyId === stu.id ? '...' : t('common.save') }}
+                </Button>
+                <Button
+                  v-else-if="stu.custom_fee_override !== null && stu.custom_fee_override !== undefined && !stu.is_free_tuition"
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  class="size-8 text-muted-foreground hover:text-foreground"
+                  title="Clear custom fee override"
+                  aria-label="Clear custom fee override"
+                  :disabled="busyId === stu.id"
+                  @click="clearCustomOverride(stu)"
+                >
+                  <Icon name="i-lucide-rotate-ccw" class="size-3.5" />
+                </Button>
+
+                <template v-if="confirmRemoveId === stu.id">
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    size="sm"
+                    class="h-8 px-2.5 text-xs"
+                    :disabled="busyId === stu.id"
+                    @click="confirmUnassignStudent(stu)"
+                  >
+                    {{ busyId === stu.id ? 'Removing...' : 'Confirm' }}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    class="h-8 px-2 text-xs"
+                    :disabled="busyId === stu.id"
+                    @click="confirmRemoveId = null"
+                  >
+                    {{ t('common.cancel') }}
+                  </Button>
+                </template>
+                <Button
+                  v-else
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  class="h-8 px-2 text-xs text-destructive hover:text-destructive"
+                  :disabled="busyId === stu.id"
+                  @click="confirmRemoveId = stu.id"
+                >
+                  Remove
+                </Button>
+              </div>
             </div>
           </div>
         </div>
       </div>
 
       <DialogFooter>
-        <Button type="button" variant="outline" @click="emit('close')">
+        <Button type="button" variant="outline" :disabled="Boolean(busyId || busyRequestId)" @click="emit('close')">
           {{ t('common.close') }}
         </Button>
       </DialogFooter>

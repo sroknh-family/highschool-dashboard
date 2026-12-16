@@ -8,11 +8,12 @@ import type {
   StudentGender,
 } from '#shared/types/domain'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { calculateEffectiveTuition, formatStudentCode, roundCurrency } from '#shared/utils/tuition'
+import { calculateEffectiveTuition, DEFAULT_EXCHANGE_RATE_KHR, formatStudentCode, roundCurrency, sumClassesTuition } from '#shared/utils/tuition'
 import { createError } from 'h3'
 import { deleteAppUser, ensureStudentRecordForUser } from './approvals.service'
 import { isMissingClassesSchemaError, listClassSummariesMap } from './classes.service'
 import { listLatestReceiptsByPaymentIds, listReceiptsByStudent } from './receipts.service'
+import { getExchangeRateKhrSafe } from './settings.service'
 import {
   addStudentToClass,
   fetchStudentClassIdsMap,
@@ -45,6 +46,7 @@ function normalizeStudentRow(
   row: Record<string, any>,
   classMap: Map<string, ClassSummaryDTO>,
   enrolledClassIds?: string[],
+  exchangeRateKhr = DEFAULT_EXCHANGE_RATE_KHR,
 ): StudentDTO {
   const linked = Array.isArray(row.app_users) ? row.app_users[0] : row.app_users
   const fallbackId = (row.class_id as string | null | undefined) ?? null
@@ -56,7 +58,7 @@ function normalizeStudentRow(
     .filter((c): c is ClassSummaryDTO => Boolean(c))
   const classId = classIds[0] ?? null
   const classInfo = classes[0] ?? null
-  const totalClassPrice = classes.reduce((sum, c) => sum + c.price, 0)
+  const totalClassPrice = sumClassesTuition(classes, { exchangeRateKhr }).total
   const customOverride = row.custom_fee_override !== null && row.custom_fee_override !== undefined
     ? Number(row.custom_fee_override)
     : null
@@ -202,8 +204,9 @@ export async function listStudents(
   search?: string,
   filters: { classId?: string, status?: string } = {},
 ): Promise<StudentDTO[]> {
-  const [classMap, primaryRes] = await Promise.all([
+  const [classMap, exchangeRateKhr, primaryRes] = await Promise.all([
     listClassSummariesMap(supabase),
+    getExchangeRateKhrSafe(supabase),
     supabase
       .from('students')
       .select(`${FULL_STUDENT_SELECT}, app_users(id, name, username, status)`)
@@ -252,7 +255,7 @@ export async function listStudents(
     supabase,
     rawRows as Array<{ id: string, class_id?: string | null }>,
   )
-  let students = rawRows.map(row => normalizeStudentRow(row, classMap, studentClassMap.get(row.id)))
+  let students = rawRows.map(row => normalizeStudentRow(row, classMap, studentClassMap.get(row.id), exchangeRateKhr))
 
   if (filters.status === 'active') {
     students = students.filter(s => s.active)
@@ -433,8 +436,9 @@ export async function createStudent(supabase: SupabaseClient, input: CreateStude
 }
 
 export async function getStudentDetail(supabase: SupabaseClient, studentId: string): Promise<StudentDetailDTO> {
-  const [classMap, primaryStudentRes, primaryPayRes, receipts] = await Promise.all([
+  const [classMap, exchangeRateKhr, primaryStudentRes, primaryPayRes, receipts] = await Promise.all([
     listClassSummariesMap(supabase),
+    getExchangeRateKhrSafe(supabase),
     supabase
       .from('students')
       .select(`${FULL_STUDENT_SELECT}, app_users(id, name, username, status)`)
@@ -526,7 +530,7 @@ export async function getStudentDetail(supabase: SupabaseClient, studentId: stri
   const studentClassMap = await fetchStudentClassIdsMap(supabase, [studentRow as { id: string, class_id?: string | null }])
 
   return {
-    student: normalizeStudentRow(studentRow, classMap, studentClassMap.get(studentRow.id)),
+    student: normalizeStudentRow(studentRow, classMap, studentClassMap.get(studentRow.id), exchangeRateKhr),
     payments: rawPayments.map((p) => {
       const amount = Number(p.amount) || 0
       const baseAmount = p.base_amount !== null && p.base_amount !== undefined ? (Number(p.base_amount) || 0) : amount
