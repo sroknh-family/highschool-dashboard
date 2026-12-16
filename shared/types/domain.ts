@@ -480,6 +480,7 @@ export interface StudentPortalMeDTO {
     paidAt: string | null
   } | null
   receipts: ReceiptDTO[]
+  otherInvoices?: Pick<StudentDetailDTO['payments'][number], 'id' | 'period' | 'amount' | 'paid_amount' | 'currency' | 'status' | 'due_date'>[]
   paymentQrUrl: string | null
   schoolName: string
   paywayEnabled?: boolean

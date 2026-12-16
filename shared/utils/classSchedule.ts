@@ -126,12 +126,18 @@ function minutesToHhmm(totalMinutes: number): string {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
 }
 
-export function parseClassSchedule(raw: string | null | undefined): {
+interface ParsedSchedule {
   days: ClassDayKey[]
   startTime: string
   endTime: string
-} {
+}
+
+export function parseClassSchedule(raw: string | null | undefined): ParsedSchedule
+export function parseClassSchedule(raw: string | null | undefined, strict: true): ParsedSchedule | null
+export function parseClassSchedule(raw: string | null | undefined, strict = false): ParsedSchedule | null {
   const text = String(raw || '').trim()
+  if (!text && strict)
+    return null
   if (!text)
     return { days: [...DEFAULT_SCHEDULE.days], startTime: DEFAULT_SCHEDULE.startTime, endTime: DEFAULT_SCHEDULE.endTime }
 
@@ -165,6 +171,7 @@ export function parseClassSchedule(raw: string | null | undefined): {
     }
   }
 
+  let validTimeRange = false
   let startTime = DEFAULT_SCHEDULE.startTime
   let endTime = DEFAULT_SCHEDULE.endTime
 
@@ -202,10 +209,14 @@ export function parseClassSchedule(raw: string | null | undefined): {
     const startMins = to24HourMinutes(startTok, inferredStartMer)
     const endMins = to24HourMinutes(endTok)
     if (startMins !== null && endMins !== null && endMins > startMins) {
+      validTimeRange = true
       startTime = minutesToHhmm(startMins)
       endTime = minutesToHhmm(endMins)
     }
   }
+
+  if (strict && (!validTimeRange || !pickedDays.size))
+    return null
 
   return {
     days: pickedDays.size > 0 ? sortClassDays(pickedDays) : [...DEFAULT_SCHEDULE.days],
