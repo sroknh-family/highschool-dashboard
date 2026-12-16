@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { ClassDTO, ClassEnrollmentRequestDTO, StudentDTO } from '#shared/types/domain'
 import { CLASS_GRADES, CLASS_SUBJECTS, normalizeClassSubject } from '#shared/constants/content'
+import { sortClassesForDisplay } from '#shared/utils/classUtils'
 import { toast } from 'vue-sonner'
 
 definePageMeta({
@@ -8,6 +9,9 @@ definePageMeta({
 })
 
 const { t } = useLocale()
+const route = useRoute()
+const router = useRouter()
+
 const { data: classes, pending, error, refresh } = useInstantFetch<ClassDTO[]>('/api/classes', {
   key: 'admin-classes',
 })
@@ -18,7 +22,7 @@ const { data: pendingRequests, refresh: refreshPendingRequests } = useInstantFet
   key: 'admin-pending-class-requests',
 })
 
-useLiveTopics(['classes', 'documents', 'students', 'approvals'], () => {
+useLiveTopics(['classes', 'documents', 'students', 'approvals', 'settings'], () => {
   void refresh()
   void refreshStudents()
   void refreshPendingRequests()
@@ -33,22 +37,59 @@ const pendingCountByClassId = computed(() => {
   return counts
 })
 
-const search = ref('')
-const subjectFilter = ref<'all' | 'Chemistry' | 'Mathematic'>('all')
 const subjectOptions: ReadonlyArray<{ value: 'all' | 'Chemistry' | 'Mathematic', label: string }> = [
   { value: 'all', label: 'All Subjects' },
   ...CLASS_SUBJECTS,
 ]
-const gradeFilter = ref<string>('all')
-const statusFilter = ref<'all' | 'active' | 'archived'>('all')
 const statusOptions: ReadonlyArray<{ value: 'all' | 'active' | 'archived', label: string }> = [
   { value: 'all', label: 'All' },
   { value: 'active', label: 'Active' },
   { value: 'archived', label: 'Archived' },
 ]
 
+function parseInitialSubject(raw: unknown): 'all' | 'Chemistry' | 'Mathematic' {
+  if (typeof raw !== 'string')
+    return 'all'
+  const normalized = normalizeClassSubject(raw)
+  return normalized === 'Chemistry' || normalized === 'Mathematic' ? normalized : 'all'
+}
+
+function parseInitialGrade(raw: unknown): string {
+  if (typeof raw !== 'string')
+    return 'all'
+  if (raw === 'none')
+    return 'none'
+  return CLASS_GRADES.some(g => g.value === raw) ? raw : 'all'
+}
+
+function parseInitialStatus(raw: unknown): 'all' | 'active' | 'archived' {
+  return raw === 'active' || raw === 'archived' ? raw : 'all'
+}
+
+const search = ref(typeof route.query.q === 'string' ? route.query.q : '')
+const subjectFilter = ref<'all' | 'Chemistry' | 'Mathematic'>(parseInitialSubject(route.query.subject))
+const gradeFilter = ref<string>(parseInitialGrade(route.query.grade))
+const statusFilter = ref<'all' | 'active' | 'archived'>(parseInitialStatus(route.query.status))
+const pendingOnlyFilter = ref(route.query.pending === '1' || route.query.pending === 'true')
+
+watch([search, subjectFilter, gradeFilter, statusFilter, pendingOnlyFilter], ([qVal, subVal, gradeVal, statusVal, pendingVal]) => {
+  const nextQuery: Record<string, string> = {}
+  if (qVal.trim())
+    nextQuery.q = qVal.trim()
+  if (subVal !== 'all')
+    nextQuery.subject = subVal
+  if (gradeVal !== 'all')
+    nextQuery.grade = gradeVal
+  if (statusVal !== 'all')
+    nextQuery.status = statusVal
+  if (pendingVal)
+    nextQuery.pending = '1'
+  void router.replace({ query: nextQuery })
+})
+
 const showForm = ref(false)
 const editingClass = ref<ClassDTO | null>(null)
+const duplicatingClass = ref<ClassDTO | null>(null)
 const managingStudentsClassId = ref<string | null>(null)
 const deletingClass = ref<ClassDTO | null>(null)
 const deleting = ref(false)
@@ -61,18 +102,39 @@ const managingStudentsClass = computed(() => {
   return (classes.value ?? []).find(c => c.id === managingStudentsClassId.value) ?? null
 })
 
+const pendingRequestsForManagingClass = computed(() => {
+  const cid = managingStudentsClassId.value
+  if (!cid)
+    return []
+  return (pendingRequests.value ?? []).filter(r => r.status === 'pending' && r.class_id === cid)
+})
+
 const totalClasses = computed(() => classes.value?.length ?? 0)
 const activeClassesCount = computed(() => (classes.value ?? []).filter(c => c.active).length)
-const assignedDocsCount = computed(() => (classes.value ?? []).reduce((sum, c) => sum + c.documentCount, 0))
+const archivedClassesCount = computed(() => totalClasses.value - activeClassesCount.value)
+
+const totalActiveSeats = computed(() =>
+  (classes.value ?? []).filter(c => c.active).reduce((sum, c) => sum + c.studentCount, 0),
+)
+const uniqueEnrolledStudentsCount = computed(() =>
+  (students.value ?? []).filter(s => s.active && s.classIds.length > 0).length,
+)
+const totalPendingRequests = computed(() =>
+  (pendingRequests.value ?? []).filter(r => r.status === 'pending').length,
+)
 
 const hasActiveFilter = computed(() =>
-  Boolean(search.value.trim()) || subjectFilter.value !== 'all' || gradeFilter.value !== 'all' || statusFilter.value !== 'all',
+  Boolean(search.value.trim())
+  || subjectFilter.value !== 'all'
+  || gradeFilter.value !== 'all'
+  || statusFilter.value !== 'all'
+  || pendingOnlyFilter.value,
 )
 
 const filteredClasses = computed(() => {
   const list = classes.value ?? []
   const q = search.value.trim().toLowerCase()
-  return list.filter((c) => {
+  const filtered = list.filter((c) => {
     if (statusFilter.value === 'active' && !c.active)
       return false
     if (statusFilter.value === 'archived' && c.active)
@@ -82,6 +144,8 @@ const filteredClasses = computed(() => {
     if (gradeFilter.value === 'none' && c.grade)
       return false
     if (gradeFilter.value !== 'all' && gradeFilter.value !== 'none' && c.grade !== gradeFilter.value)
+      return false
+    if (pendingOnlyFilter.value && (pendingCountByClassId.value.get(c.id) ?? 0) === 0)
       return false
     if (q) {
       const matches = c.subject.toLowerCase().includes(q)
@@ -95,16 +159,47 @@ const filteredClasses = computed(() => {
     }
     return true
   })
+  return sortClassesForDisplay(filtered)
 })
+
+function clearFilters() {
+  search.value = ''
+  subjectFilter.value = 'all'
+  gradeFilter.value = 'all'
+  statusFilter.value = 'all'
+  pendingOnlyFilter.value = false
+}
+
+function togglePendingFilter() {
+  if (totalPendingRequests.value === 0 && !pendingOnlyFilter.value)
+    return
+  pendingOnlyFilter.value = !pendingOnlyFilter.value
+}
 
 function openCreate() {
   editingClass.value = null
+  duplicatingClass.value = null
   showForm.value = true
 }
 
 function openEdit(item: ClassDTO) {
+  duplicatingClass.value = null
   editingClass.value = item
   showForm.value = true
+}
+
+function openDuplicate(item: ClassDTO) {
+  editingClass.value = null
+  duplicatingClass.value = item
+  showForm.value = true
+}
+
+function handleFormOpenChange(val: boolean) {
+  showForm.value = val
+  if (!val) {
+    editingClass.value = null
+    duplicatingClass.value = null
+  }
 }
 
 function syncCachesAfterClassChange() {
@@ -132,6 +227,21 @@ async function handleClassStudentsUpdated() {
   invalidateFetchCache('admin-summary')
   notifyLiveChange(['students', 'classes', 'payments'])
   await Promise.all([refreshStudents(), refresh()])
+}
+
+async function handleClassRequestReviewed() {
+  invalidateFetchCache('admin-pending-class-requests')
+  invalidateFetchCache('admin-class-requests')
+  invalidateFetchCache('admin-approvals')
+  invalidateFetchCache('admin-classes')
+  invalidateFetchCache('admin-students')
+  invalidateFetchCache('admin-summary')
+  invalidateFetchCache('payments-')
+  invalidateFetchCache('admin-reports-')
+  invalidateFetchCache('student-classes')
+  invalidateFetchCache('student-class-catalog')
+  notifyLiveChange(['approvals', 'students', 'classes', 'payments'])
+  await Promise.all([refresh(), refreshStudents(), refreshPendingRequests()])
 }
 
 async function handleSaveClass(payload: {
@@ -168,6 +278,7 @@ async function handleSaveClass(payload: {
     }
     showForm.value = false
     editingClass.value = null
+    duplicatingClass.value = null
     syncCachesAfterClassChange()
   }
   catch (err: any) {
@@ -253,12 +364,6 @@ async function confirmDeleteClass() {
       :description="t('classes.description')"
     >
       <template #actions>
-        <Button variant="outline" class="pressable" as-child>
-          <NuxtLink to="/admin/documents">
-            <Icon name="i-lucide-file-text" class="mr-2 size-4" />
-            {{ t('nav.documents') }}
-          </NuxtLink>
-        </Button>
         <Button class="pressable" @click="openCreate">
           <Icon name="i-lucide-plus" class="mr-2 size-4" />
           {{ t('classes.create') }}
@@ -274,48 +379,66 @@ async function confirmDeleteClass() {
 
     <div class="grid gap-4 sm:grid-cols-3">
       <MotionStatCard
-        title="Total Classes"
-        :value="totalClasses"
+        title="Active Classes"
+        :value="activeClassesCount"
         icon="i-lucide-book-open"
+        icon-class="text-emerald-500"
         :delay="40"
       >
         <template #subtitle>
-          Organized class subjects
+          {{ archivedClassesCount > 0 ? `${archivedClassesCount} archived · ${totalClasses} total` : `All ${totalClasses} class(es) visible to students` }}
         </template>
       </MotionStatCard>
 
       <MotionStatCard
-        title="Active Classes"
-        :value="activeClassesCount"
-        icon="i-lucide-check-circle-2"
-        icon-class="text-emerald-500"
+        title="Active Enrollments"
+        :value="totalActiveSeats"
+        icon="i-lucide-users"
         :delay="90"
       >
         <template #subtitle>
-          Visible in student portal
+          {{ uniqueEnrolledStudentsCount }} unique active student(s)
         </template>
       </MotionStatCard>
 
-      <MotionStatCard
-        title="Assigned Documents"
-        :value="assignedDocsCount"
-        icon="i-lucide-folder-open"
-        :delay="140"
+      <button
+        type="button"
+        class="rounded-xl text-left transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        :class="[
+          totalPendingRequests > 0 || pendingOnlyFilter ? 'cursor-pointer hover:-translate-y-0.5' : 'cursor-default',
+          pendingOnlyFilter ? 'ring-2 ring-amber-500/60' : '',
+        ]"
+        :disabled="totalPendingRequests === 0 && !pendingOnlyFilter"
+        @click="togglePendingFilter"
       >
-        <template #subtitle>
-          Files linked to classes
-        </template>
-      </MotionStatCard>
+        <MotionStatCard
+          title="Pending Requests"
+          :value="totalPendingRequests"
+          icon="i-lucide-user-check"
+          :icon-class="totalPendingRequests > 0 ? 'text-amber-500' : 'text-muted-foreground'"
+          :delay="140"
+        >
+          <template #subtitle>
+            <span v-if="totalPendingRequests > 0">
+              {{ pendingOnlyFilter ? 'Filtered to pending (click to show all)' : 'Click to filter classes with requests' }}
+            </span>
+            <span v-else>All join requests reviewed</span>
+          </template>
+        </MotionStatCard>
+      </button>
     </div>
 
     <MotionReveal :delay="160" class="flex flex-col gap-3">
-      <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <Input
-            v-model="search"
-            placeholder="Search subject, grade, group, or teacher..."
-            class="sm:w-64"
-          />
+          <div class="relative sm:w-64">
+            <Icon name="i-lucide-search" class="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              v-model="search"
+              placeholder="Search subject, grade, group, teacher..."
+              class="pl-8"
+            />
+          </div>
           <Select v-model="gradeFilter">
             <SelectTrigger class="sm:w-40">
               <SelectValue :placeholder="t('common.allGrades')" />
@@ -337,11 +460,27 @@ async function confirmDeleteClass() {
             </SelectContent>
           </Select>
         </div>
+
         <div class="flex flex-wrap items-center gap-2">
           <MotionFilterPills v-model="subjectFilter" :options="subjectOptions" />
           <MotionFilterPills v-model="statusFilter" :options="statusOptions" />
+          <Button
+            v-if="hasActiveFilter"
+            type="button"
+            variant="ghost"
+            size="sm"
+            class="h-8 px-2.5 text-xs text-muted-foreground hover:text-foreground"
+            @click="clearFilters"
+          >
+            <Icon name="i-lucide-x" class="mr-1 size-3.5" />
+            Clear
+          </Button>
         </div>
       </div>
+
+      <p v-if="hasActiveFilter && classes && classes.length > 0" class="text-xs text-muted-foreground tabular-nums">
+        Showing {{ filteredClasses.length }} of {{ totalClasses }} classes
+      </p>
     </MotionReveal>
 
     <MotionReveal :delay="190">
@@ -364,6 +503,7 @@ async function confirmDeleteClass() {
           :busy="busyId === item.id"
           :pending-request-count="pendingCountByClassId.get(item.id) ?? 0"
           @edit="openEdit"
+          @duplicate="openDuplicate"
           @manage-students="cls => managingStudentsClassId = cls.id"
           @toggle-active="toggleActive"
           @delete="requestDeleteClass"
@@ -377,8 +517,12 @@ async function confirmDeleteClass() {
         :title="hasActiveFilter ? 'No matching classes' : 'No classes created yet'"
         :description="hasActiveFilter ? 'Try clearing your search, subject, grade, or status filter.' : 'Create your first Chemistry or Mathematic class with grade, teacher, schedule time, and price.'"
       >
-        <template v-if="!hasActiveFilter" #action>
-          <Button class="pressable" @click="openCreate">
+        <template #action>
+          <Button v-if="hasActiveFilter" variant="outline" class="pressable" @click="clearFilters">
+            <Icon name="i-lucide-rotate-ccw" class="mr-2 size-4" />
+            Clear Filters
+          </Button>
+          <Button v-else class="pressable" @click="openCreate">
             <Icon name="i-lucide-plus" class="mr-2 size-4" />
             Create First Class
           </Button>
@@ -387,17 +531,21 @@ async function confirmDeleteClass() {
     </MotionReveal>
 
     <ClassesClassFormDialog
-      v-model:open="showForm"
+      :open="showForm"
       :class-item="editingClass"
+      :duplicate-from="duplicatingClass"
       :saving="saving"
+      @update:open="handleFormOpenChange"
       @submit="handleSaveClass"
     />
 
     <ClassesClassStudentsDialog
       :class-item="managingStudentsClass"
       :students="students ?? []"
+      :pending-requests="pendingRequestsForManagingClass"
       @close="managingStudentsClassId = null"
       @updated="handleClassStudentsUpdated"
+      @request-reviewed="handleClassRequestReviewed"
     />
 
     <Dialog :open="Boolean(deletingClass)" @update:open="val => { if (!val && !deleting) deletingClass = null }">

@@ -8,13 +8,20 @@ import {
   parseClassSchedule,
   sortClassDays,
 } from '#shared/utils/classSchedule'
+import {
+  buildDuplicateGroupName,
+  defaultPriceForCurrency,
+  normalizeClassCurrency,
+} from '#shared/utils/classUtils'
 
 const props = withDefaults(defineProps<{
   open: boolean
   classItem?: ClassDTO | null
+  duplicateFrom?: ClassDTO | null
   saving?: boolean
 }>(), {
   classItem: null,
+  duplicateFrom: null,
   saving: false,
 })
 
@@ -40,10 +47,12 @@ const subject = ref<string>('Chemistry')
 const grade = ref<string>('Grade 9')
 const groupName = ref('')
 const teacherName = ref('')
+const teacherTouched = ref(false)
 const selectedDays = ref<ClassDayKey[]>(['Mon', 'Wed', 'Fri'])
 const startTime = ref('16:00')
 const endTime = ref('17:00')
-const price = ref<string>('80')
+const price = ref<string>('15')
+const priceTouched = ref(false)
 const currency = ref('USD')
 const description = ref('')
 const active = ref(true)
@@ -55,15 +64,19 @@ const DAY_PRESETS: ReadonlyArray<{ label: string, days: ClassDayKey[] }> = [
   { label: 'Weekend', days: ['Sat', 'Sun'] },
 ]
 
-watch([() => props.open, () => props.classItem], ([isOpen, item]) => {
+watch([() => props.open, () => props.classItem, () => props.duplicateFrom], ([isOpen, item, dup]) => {
   if (!isOpen)
     return
-  if (item) {
-    const normalized = normalizeClassSubject(item.subject)
-    const isKnown = CLASS_SUBJECTS.some(s => s.value === normalized)
-    subject.value = isKnown ? normalized : 'Chemistry'
-    grade.value = CLASS_GRADES.some(g => g.value === item.grade) ? (item.grade as string) : 'Grade 9'
-    const parsedSchedule = parseClassSchedule(item.schedule_time)
+
+  const source = item ?? dup
+  const normalizedCur = normalizeClassCurrency(source?.currency || settings.value.default_currency || 'USD')
+
+  if (source) {
+    const normalizedSub = normalizeClassSubject(source.subject)
+    const isKnown = CLASS_SUBJECTS.some(s => s.value === normalizedSub)
+    subject.value = isKnown ? normalizedSub : 'Chemistry'
+    grade.value = CLASS_GRADES.some(g => g.value === source.grade) ? (source.grade as string) : 'Grade 9'
+    const parsedSchedule = parseClassSchedule(source.schedule_time)
     selectedDays.value = parsedSchedule.days
     startTime.value = parsedSchedule.startTime
     endTime.value = parsedSchedule.endTime
@@ -75,13 +88,27 @@ watch([() => props.open, () => props.classItem], ([isOpen, item]) => {
     startTime.value = '16:00'
     endTime.value = '17:00'
   }
-  groupName.value = item?.group_name ?? ''
-  teacherName.value = item?.teacher_name ?? ''
-  price.value = item ? String(item.price) : '80'
-  currency.value = (item?.currency || settings.value.default_currency || 'USD').toUpperCase()
-  description.value = item?.description ?? ''
-  active.value = item?.active ?? true
+
+  groupName.value = item
+    ? (item.group_name ?? '')
+    : dup
+      ? buildDuplicateGroupName(dup.group_name)
+      : ''
+
+  teacherName.value = source?.teacher_name ?? (settings.value.teacher_name?.trim() || '')
+  teacherTouched.value = false
+  currency.value = normalizedCur
+  price.value = source ? String(source.price) : defaultPriceForCurrency(normalizedCur)
+  priceTouched.value = Boolean(source)
+  description.value = source?.description ?? ''
+  active.value = item ? item.active : true
 }, { immediate: true })
+
+watch(currency, (nextCur) => {
+  if (!props.open || props.classItem || props.duplicateFrom || priceTouched.value)
+    return
+  price.value = defaultPriceForCurrency(nextCur)
+})
 
 const legacyCurrency = computed(() => {
   const cur = currency.value.trim().toUpperCase()
@@ -89,9 +116,32 @@ const legacyCurrency = computed(() => {
 })
 
 const isEditing = computed(() => Boolean(props.classItem))
+const isDuplicating = computed(() => !props.classItem && Boolean(props.duplicateFrom))
 const isGradeValid = computed(() => CLASS_GRADES.some(g => g.value === grade.value))
 const isTimeRangeValid = computed(() => Boolean(startTime.value && endTime.value && endTime.value > startTime.value))
 const formattedSchedule = computed(() => formatClassSchedule(selectedDays.value, startTime.value, endTime.value))
+const isPriceValid = computed(() => {
+  const trimmed = String(price.value ?? '').trim()
+  if (trimmed === '')
+    return false
+  const n = Number(trimmed)
+  return Number.isFinite(n) && n >= 0
+})
+
+const canSubmit = computed(() =>
+  Boolean(subject.value.trim())
+  && isGradeValid.value
+  && Boolean(teacherName.value.trim())
+  && selectedDays.value.length > 0
+  && isTimeRangeValid.value
+  && Boolean(formattedSchedule.value)
+  && isPriceValid.value,
+)
+
+const priceLabel = computed(() => {
+  const cur = normalizeClassCurrency(currency.value)
+  return cur === 'KHR' ? 'Monthly Tuition (KHR ៛)' : `Monthly Tuition (${cur})`
+})
 
 function toggleDay(day: ClassDayKey) {
   if (selectedDays.value.includes(day)) {
@@ -106,19 +156,18 @@ function applyDayPreset(days: ClassDayKey[]) {
   selectedDays.value = sortClassDays(days)
 }
 
-function handleSubmit() {
-  if (
-    !subject.value.trim()
-    || !isGradeValid.value
-    || !teacherName.value.trim()
-    || selectedDays.value.length === 0
-    || !isTimeRangeValid.value
-    || !formattedSchedule.value
-  ) {
+function handleOpenChange(val: boolean) {
+  if (!val && props.saving)
     return
-  }
+  emit('update:open', val)
+}
 
-  const numericPrice = Number(price.value)
+function handleSubmit() {
+  teacherTouched.value = true
+  if (!canSubmit.value)
+    return
+
+  const numericPrice = Number(String(price.value).trim())
   emit('submit', {
     subject: subject.value,
     grade: grade.value,
@@ -126,7 +175,7 @@ function handleSubmit() {
     teacher_name: teacherName.value.trim(),
     schedule_time: formattedSchedule.value,
     price: Number.isFinite(numericPrice) && numericPrice >= 0 ? numericPrice : 0,
-    currency: currency.value.trim().toUpperCase() || 'USD',
+    currency: normalizeClassCurrency(currency.value),
     description: description.value.trim() || null,
     active: active.value,
   })
@@ -134,12 +183,16 @@ function handleSubmit() {
 </script>
 
 <template>
-  <Dialog :open="open" @update:open="$emit('update:open', $event)">
-    <DialogContent class="sm:max-w-lg">
+  <Dialog :open="open" @update:open="handleOpenChange">
+    <DialogContent class="max-h-[90svh] overflow-y-auto sm:max-w-lg">
       <DialogHeader>
-        <DialogTitle>{{ isEditing ? 'Edit Class' : 'Create Class' }}</DialogTitle>
+        <DialogTitle>{{ isEditing ? 'Edit Class' : isDuplicating ? 'Duplicate Class' : 'Create Class' }}</DialogTitle>
         <DialogDescription>
-          {{ isEditing ? 'Update class subject, grade, teacher, days, time, or monthly price.' : 'Choose a subject and grade, pick class days and start/end time, and set the tuition price.' }}
+          {{ isEditing
+            ? 'Update class subject, grade, teacher, days, time, or monthly price.'
+            : isDuplicating
+              ? 'Create a new class starting from an existing group and schedule.'
+              : 'Choose a subject and grade, pick class days and start/end time, and set the tuition price.' }}
         </DialogDescription>
       </DialogHeader>
 
@@ -198,7 +251,11 @@ function handleSubmit() {
               v-model="teacherName"
               placeholder="e.g. Chan Vesna"
               required
+              @blur="teacherTouched = true"
             />
+            <p v-if="teacherTouched && !teacherName.trim()" class="text-xs text-destructive">
+              Teacher name is required.
+            </p>
           </div>
 
           <div class="space-y-2 sm:col-span-2">
@@ -272,15 +329,19 @@ function handleSubmit() {
           </div>
 
           <div class="space-y-2">
-            <Label for="class-price">Price</Label>
+            <Label for="class-price">{{ priceLabel }}</Label>
             <Input
               id="class-price"
               v-model="price"
               type="number"
               min="0"
-              step="0.01"
+              :step="currency === 'KHR' ? '100' : '0.01'"
               required
+              @input="priceTouched = true"
             />
+            <p v-if="!isPriceValid" class="text-xs text-destructive">
+              Enter a valid non-negative price.
+            </p>
           </div>
 
           <div class="space-y-2">
@@ -303,8 +364,8 @@ function handleSubmit() {
             </Select>
           </div>
 
-          <div class="space-y-2 sm:col-span-2">
-            <p v-if="isEditing" class="rounded-md border border-primary/20 bg-primary/5 px-3 py-2 text-xs text-muted-foreground">
+          <div v-if="isEditing" class="space-y-2 sm:col-span-2">
+            <p class="rounded-md border border-primary/20 bg-primary/5 px-3 py-2 text-xs text-muted-foreground">
               {{ t('classes.priceChangeHint') }}
             </p>
           </div>
@@ -326,13 +387,13 @@ function handleSubmit() {
         </label>
 
         <DialogFooter>
-          <Button type="button" variant="outline" class="pressable" @click="$emit('update:open', false)">
+          <Button type="button" variant="outline" class="pressable" :disabled="saving" @click="handleOpenChange(false)">
             Cancel
           </Button>
           <Button
             type="submit"
             class="pressable"
-            :disabled="saving || !isGradeValid || selectedDays.length === 0 || !isTimeRangeValid"
+            :disabled="saving || !canSubmit"
           >
             {{ saving ? 'Saving...' : (isEditing ? 'Save Changes' : 'Create Class') }}
           </Button>
