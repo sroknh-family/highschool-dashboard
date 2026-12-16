@@ -1,8 +1,68 @@
 import type { PaymentStatus } from '#shared/types/domain'
+import { normalizeClassCurrency } from './classUtils'
+
+export const DEFAULT_EXCHANGE_RATE_KHR = 4100
 
 export function roundCurrency(value: number): number {
   const safe = Number.isFinite(value) ? value : 0
   return Number(safe.toFixed(2))
+}
+
+export function convertCurrencyAmount(
+  amount: number,
+  fromCurrency: string | null | undefined,
+  toCurrency: string | null | undefined,
+  exchangeRateKhr = DEFAULT_EXCHANGE_RATE_KHR,
+): number {
+  const safeAmount = Number.isFinite(amount) ? amount : 0
+  const from = normalizeClassCurrency(fromCurrency)
+  const to = normalizeClassCurrency(toCurrency)
+  if (from === to)
+    return roundCurrency(safeAmount)
+
+  const safeRate = Number.isFinite(exchangeRateKhr) && exchangeRateKhr > 0
+    ? exchangeRateKhr
+    : DEFAULT_EXCHANGE_RATE_KHR
+
+  if (from === 'USD' && to === 'KHR')
+    return Math.round(safeAmount * safeRate)
+  if (from === 'KHR' && to === 'USD')
+    return roundCurrency(safeAmount / safeRate)
+  return roundCurrency(safeAmount)
+}
+
+export function sumClassesTuition(
+  classes: ReadonlyArray<{ price: number, currency?: string | null }>,
+  opts: { fallbackCurrency?: string, exchangeRateKhr?: number } = {},
+): { total: number, currency: string, convertedAny: boolean } {
+  const targetCurrency = classes.length > 0
+    ? normalizeClassCurrency(classes[0]?.currency)
+    : normalizeClassCurrency(opts.fallbackCurrency || 'USD')
+
+  const safeRate = Number.isFinite(opts.exchangeRateKhr) && (opts.exchangeRateKhr ?? 0) > 0
+    ? Number(opts.exchangeRateKhr)
+    : DEFAULT_EXCHANGE_RATE_KHR
+
+  let total = 0
+  let convertedAny = false
+
+  for (const cls of classes) {
+    const rawPrice = Math.max(0, Number(cls.price) || 0)
+    const srcCurrency = normalizeClassCurrency(cls.currency)
+    if (srcCurrency !== targetCurrency) {
+      convertedAny = true
+      total += convertCurrencyAmount(rawPrice, srcCurrency, targetCurrency, safeRate)
+    }
+    else {
+      total += rawPrice
+    }
+  }
+
+  return {
+    total: targetCurrency === 'KHR' ? Math.round(total) : roundCurrency(total),
+    currency: targetCurrency,
+    convertedAny,
+  }
 }
 
 export interface EffectiveTuitionInput {

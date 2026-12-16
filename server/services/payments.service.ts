@@ -10,11 +10,11 @@ import type {
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { formatClassDisplayName } from '#shared/constants/content'
 import { resolvePaymentState } from '#shared/schemas/payments'
-import { calculateEffectiveTuition, computeDueDate, isPaymentOverdue, roundCurrency } from '#shared/utils/tuition'
+import { calculateEffectiveTuition, computeDueDate, isPaymentOverdue, roundCurrency, sumClassesTuition } from '#shared/utils/tuition'
 import { createError } from 'h3'
 import { isMissingClassesSchemaError, listClassSummariesMap } from './classes.service'
 import { createReceiptForPayment, listLatestReceiptsByPaymentIds } from './receipts.service'
-import { getSchoolSettings } from './settings.service'
+import { getExchangeRateKhrSafe, getSchoolSettings } from './settings.service'
 import { fetchStudentClassIdsMap } from './studentClasses.service'
 
 function isMissingColumnError(err: { code?: string, message?: string } | null): boolean {
@@ -89,13 +89,14 @@ export async function getPaymentsByMonth(
   const period = `${month}-01`
   const todayIso = new Date().toISOString().slice(0, 10)
 
-  const [activeStudents, primaryPaymentsRes, classMap] = await Promise.all([
+  const [activeStudents, primaryPaymentsRes, classMap, exchangeRateKhr] = await Promise.all([
     fetchStudentsForBilling(supabase, { activeOnly: true }),
     supabase
       .from('payments')
       .select('id, student_id, base_amount, discount_amount, adjustment_amount, amount, paid_amount, currency, status, due_date, payment_method, reference_no, paid_at, note')
       .eq('period', period),
     listClassSummariesMap(supabase),
+    getExchangeRateKhrSafe(supabase),
   ])
 
   let rawPayments: Array<Record<string, any>>
@@ -169,7 +170,8 @@ export async function getPaymentsByMonth(
       .filter((c): c is ClassSummaryDTO => Boolean(c))
     const classId = classIds[0] ?? null
     const classInfo = classes[0] ?? null
-    const classPrice = classes.reduce((sum, c) => sum + c.price, 0)
+    const summed = sumClassesTuition(classes, { exchangeRateKhr })
+    const classPrice = summed.total
 
     const previewTuition = calculateEffectiveTuition({
       classPrice,
@@ -206,7 +208,7 @@ export async function getPaymentsByMonth(
       ? (Number(effectiveExisting.adjustment_amount) || 0)
       : 0
 
-    const currency = existing?.currency || classInfo?.currency || 'USD'
+    const currency = existing?.currency || (classes.length > 0 ? summed.currency : 'USD')
 
     const rawPaid
       = effectiveExisting && effectiveExisting.paid_amount !== undefined && effectiveExisting.paid_amount !== null
@@ -331,8 +333,11 @@ export async function generateMonthlyInvoices(
     const classes = classIds
       .map(cid => classMap.get(cid))
       .filter((c): c is ClassSummaryDTO => Boolean(c))
-    const primaryClass = classes[0] ?? null
-    const totalClassPrice = classes.reduce((sum, c) => sum + c.price, 0)
+    const summed = sumClassesTuition(classes, {
+      fallbackCurrency: settings.default_currency,
+      exchangeRateKhr: settings.exchange_rate_khr,
+    })
+    const totalClassPrice = summed.total
     const tuition = calculateEffectiveTuition({
       classPrice: totalClassPrice,
       customFeeOverride: stu.custom_fee_override ?? null,
@@ -354,7 +359,7 @@ export async function generateMonthlyInvoices(
       adjustment_amount: 0,
       amount: tuition.netAmount,
       paid_amount: 0,
-      currency: primaryClass?.currency || settings.default_currency || 'USD',
+      currency: classes.length > 0 ? summed.currency : (settings.default_currency || 'USD'),
       status,
       due_date: dueDate,
       payment_method: 'cash',

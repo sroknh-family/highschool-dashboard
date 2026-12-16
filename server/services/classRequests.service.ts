@@ -295,7 +295,7 @@ export async function reviewClassEnrollmentRequest(
   if (input.status === 'approved') {
     const { data: cls, error: classError } = await supabase
       .from('classes')
-      .select('id')
+      .select('id, active')
       .eq('id', existing.class_id)
       .maybeSingle()
 
@@ -303,6 +303,12 @@ export async function reviewClassEnrollmentRequest(
       throw createError({ statusCode: 500, message: classError.message })
     if (!cls)
       throw createError({ statusCode: 404, message: 'Target class no longer exists' })
+    if (cls.active === false) {
+      throw createError({
+        statusCode: 400,
+        message: 'Cannot approve enrollment into an archived class. Activate the class first or reject this application.',
+      })
+    }
 
     const student = await ensureStudentRecordForUser(supabase, existing.app_user_id, { reactivate: true })
     studentId = String(student.id)

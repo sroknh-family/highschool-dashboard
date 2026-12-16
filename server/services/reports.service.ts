@@ -8,10 +8,11 @@ import type {
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { formatClassDisplayName } from '#shared/constants/content'
 import { resolvePaymentState } from '#shared/schemas/payments'
-import { roundCurrency } from '#shared/utils/tuition'
+import { convertCurrencyAmount, roundCurrency } from '#shared/utils/tuition'
 import { createError } from 'h3'
 import { listClassSummariesMap } from './classes.service'
 import { listLatestReceiptsByPaymentIds } from './receipts.service'
+import { getExchangeRateKhrSafe } from './settings.service'
 import { fetchStudentClassIdsMap } from './studentClasses.service'
 
 function isMissingSchemaError(err: { code?: string, message?: string } | null): boolean {
@@ -71,9 +72,10 @@ export async function getFinancialReport(
   const rawTo = filters.to || `${currentMonth}-${String(new Date(Date.UTC(Number(currentYear), Number(currentMonth.slice(5, 7)), 0)).getUTCDate()).padStart(2, '0')}`
   const [from, to] = rawFrom <= rawTo ? [rawFrom, rawTo] : [rawTo, rawFrom]
 
-  const [studentsRes, classMap, paymentsRes, receiptsRes] = await Promise.all([
+  const [studentsRes, classMap, exchangeRateKhr, paymentsRes, receiptsRes] = await Promise.all([
     supabase.from('students').select('id, full_name, student_code, class_id'),
     listClassSummariesMap(supabase),
+    getExchangeRateKhrSafe(supabase),
     supabase
       .from('payments')
       .select('id, student_id, period, amount, paid_amount, currency, status, due_date, payment_method, reference_no, paid_at, note')
@@ -295,11 +297,15 @@ export async function getFinancialReport(
       classAgg.set('__unassigned__', cBucket)
     }
     else {
-      const totalClassPrice = stuClasses.reduce((sum, c) => sum + Math.max(0, c.price), 0)
-      for (const info of stuClasses) {
+      const normalizedPrices = stuClasses.map(c =>
+        Math.max(0, convertCurrencyAmount(Math.max(0, c.price), c.currency, 'USD', exchangeRateKhr)),
+      )
+      const totalClassPrice = normalizedPrices.reduce((sum, p) => sum + p, 0)
+      for (let i = 0; i < stuClasses.length; i++) {
+        const info = stuClasses[i]!
         if (filters.classId && info.id !== filters.classId)
           continue
-        const weight = totalClassPrice > 0 ? Math.max(0, info.price) / totalClassPrice : (1 / stuClasses.length)
+        const weight = totalClassPrice > 0 ? normalizedPrices[i]! / totalClassPrice : (1 / stuClasses.length)
         const cBucket = classAgg.get(info.id) ?? {
           classId: info.id,
           className: formatClassDisplayName(info),

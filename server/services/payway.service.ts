@@ -9,7 +9,8 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { AbaPayWayConfig, PayWayPurchaseItem } from '../utils/abaPayway'
 import { formatClassDisplayName } from '#shared/constants/content'
 import { resolvePaymentState } from '#shared/schemas/payments'
-import { calculateEffectiveTuition, roundCurrency } from '#shared/utils/tuition'
+import { normalizeClassCurrency } from '#shared/utils/classUtils'
+import { calculateEffectiveTuition, roundCurrency, sumClassesTuition } from '#shared/utils/tuition'
 import { createError } from 'h3'
 import {
 
@@ -125,7 +126,7 @@ function convertKhrToUsdCeil(khrAmount: number, exchangeRate: number): number {
 }
 
 function buildPayWayItems(
-  classes: Array<{ subject: string, grade?: string | null, group_name?: string | null, price: number }>,
+  classes: Array<{ subject: string, grade?: string | null, group_name?: string | null, price: number, currency?: string | null }>,
   chargedAmount: number,
   chargedCurrency: 'USD' | 'KHR',
   month: string,
@@ -135,9 +136,10 @@ function buildPayWayItems(
     return [{ name: `Tuition ${month}`, quantity: 1, price: chargedAmount }]
   }
 
+  const allMatchChargedCurrency = classes.every(cls => normalizeClassCurrency(cls.currency) === chargedCurrency)
   const rawSum = classes.reduce((sum, cls) => sum + (Number(cls.price) || 0), 0)
-  // If paying full USD matching sum of class fees, list each enrolled class clearly; otherwise list consolidated tuition line.
-  if (!exchangeRate && Math.abs(rawSum - chargedAmount) <= 0.01) {
+  // If paying full amount matching sum of same-currency class fees, list each enrolled class cleanly; otherwise list consolidated tuition line.
+  if (!exchangeRate && allMatchChargedCurrency && Math.abs(rawSum - chargedAmount) <= 0.01) {
     return classes.map(cls => ({
       name: formatClassDisplayName(cls).slice(0, 80) || cls.subject,
       quantity: 1,
@@ -199,8 +201,12 @@ export async function createStudentPayWayCheckout(
   const period = `${targetMonth}-01`
   const todayIso = new Date().toISOString().slice(0, 10)
 
+  const summedClasses = sumClassesTuition(student.classes, {
+    fallbackCurrency: settings.default_currency,
+    exchangeRateKhr: settings.exchange_rate_khr,
+  })
   let monthRemaining = 0
-  let monthCurrency = student.classes[0]?.currency || settings.default_currency || 'USD'
+  let monthCurrency = summedClasses.currency || settings.default_currency || 'USD'
   let monthStatus = 'unpaid'
 
   if (targetMonth === portal.currentMonth && portal.currentPayment) {
@@ -220,9 +226,8 @@ export async function createStudentPayWayCheckout(
       throw createError({ statusCode: 500, message: payLookupErr.message })
     }
 
-    const totalClassPrice = student.classes.reduce((sum, c) => sum + c.price, 0)
     const tuition = calculateEffectiveTuition({
-      classPrice: totalClassPrice,
+      classPrice: summedClasses.total,
       customFeeOverride: student.custom_fee_override,
       discountAmount: student.discount_amount,
       isFreeTuition: student.is_free_tuition,
