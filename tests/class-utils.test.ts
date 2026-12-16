@@ -2,6 +2,7 @@ import {
   buildDuplicateGroupName,
   defaultPriceForCurrency,
   getGradeSortOrder,
+  groupClassesByGrade,
   normalizeClassCurrency,
   sortClassesForDisplay,
 } from '#shared/utils/classUtils'
@@ -57,5 +58,30 @@ describe('class utilities', () => {
     const duplicatedLong = buildDuplicateGroupName(longName)
     expect(duplicatedLong.length).toBeLessThanOrEqual(120)
     expect(duplicatedLong.endsWith(' (Copy)')).toBe(true)
+  })
+
+  it('groups classes by grade numerically with archived classes last', () => {
+    expect(groupClassesByGrade([])).toEqual([])
+
+    const input = [
+      { id: '1', active: false, grade: 'Grade 9', subject: 'Chemistry', group_name: null, created_at: '2026-01-01' },
+      { id: '2', active: true, grade: 'Grade 12', subject: 'Mathematic', group_name: 'Evening', created_at: '2026-01-02' },
+      { id: '3', active: true, grade: null, subject: 'Chemistry', group_name: null, created_at: '2026-01-03' },
+      { id: '4', active: true, grade: 'Grade 8', subject: 'Chemistry', group_name: 'Morning', created_at: '2026-01-04' },
+      { id: '5', active: true, grade: 'Grade 8', subject: 'Mathematic', group_name: null, created_at: '2026-01-05' },
+    ]
+
+    const grouped = groupClassesByGrade(input)
+    expect(grouped.map(g => ({
+      key: g.key,
+      label: g.label,
+      isArchivedGroup: g.isArchivedGroup,
+      ids: g.items.map(i => i.id),
+    }))).toEqual([
+      { key: 'Grade 8', label: 'Grade 8', isArchivedGroup: false, ids: ['4', '5'] },
+      { key: 'Grade 12', label: 'Grade 12', isArchivedGroup: false, ids: ['2'] },
+      { key: 'Other', label: 'Ungraded Classes', isArchivedGroup: false, ids: ['3'] },
+      { key: '__archived__', label: 'Archived Classes', isArchivedGroup: true, ids: ['1'] },
+    ])
   })
 })

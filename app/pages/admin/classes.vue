@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import type { ClassDTO, ClassEnrollmentRequestDTO, StudentDTO } from '#shared/types/domain'
+import type { AdminSummaryDTO, ClassDTO, ClassEnrollmentRequestDTO, ClassPerformanceDTO, StudentDTO } from '#shared/types/domain'
 import { CLASS_GRADES, CLASS_SUBJECTS, normalizeClassSubject } from '#shared/constants/content'
-import { sortClassesForDisplay } from '#shared/utils/classUtils'
+import { groupClassesByGrade, sortClassesForDisplay } from '#shared/utils/classUtils'
 import { toast } from 'vue-sonner'
 
 definePageMeta({
@@ -21,11 +21,34 @@ const { data: students, refresh: refreshStudents } = useInstantFetch<StudentDTO[
 const { data: pendingRequests, refresh: refreshPendingRequests } = useInstantFetch<ClassEnrollmentRequestDTO[]>('/api/class-requests?status=pending', {
   key: 'admin-pending-class-requests',
 })
+const { data: summary, refresh: refreshSummary } = useInstantFetch<AdminSummaryDTO>('/api/admin/summary', {
+  key: 'admin-summary',
+})
 
-useLiveTopics(['classes', 'documents', 'students', 'approvals', 'settings'], () => {
+useLiveTopics(['classes', 'documents', 'students', 'approvals', 'payments', 'settings'], () => {
   void refresh()
   void refreshStudents()
   void refreshPendingRequests()
+  void refreshSummary()
+})
+
+const performanceByClassId = computed(() => {
+  const map = new Map<string, ClassPerformanceDTO>()
+  for (const row of summary.value?.classPerformance ?? []) {
+    map.set(row.classId, row)
+  }
+  return map
+})
+
+const viewMode = ref<'cards' | 'list'>('cards')
+onMounted(() => {
+  const saved = localStorage.getItem('classes-view-mode')
+  if (saved === 'cards' || saved === 'list')
+    viewMode.value = saved
+})
+watch(viewMode, (mode) => {
+  if (import.meta.client)
+    localStorage.setItem('classes-view-mode', mode)
 })
 
 const pendingCountByClassId = computed(() => {
@@ -162,6 +185,15 @@ const filteredClasses = computed(() => {
   return sortClassesForDisplay(filtered)
 })
 
+const groupedClasses = computed(() => groupClassesByGrade(filteredClasses.value))
+const showGradeHeaders = computed(() =>
+  viewMode.value === 'cards' && gradeFilter.value === 'all' && groupedClasses.value.length > 1,
+)
+
+function groupStudentTotal(items: readonly ClassDTO[]): number {
+  return items.reduce((sum, item) => sum + item.studentCount, 0)
+}
+
 function clearFilters() {
   search.value = ''
   subjectFilter.value = 'all'
@@ -215,6 +247,7 @@ function syncCachesAfterClassChange() {
   invalidateFetchCache('admin-class-requests')
   invalidateFetchCache('admin-pending-class-requests')
   notifyLiveChange(['classes', 'documents', 'students', 'payments'])
+  void refreshSummary()
 }
 
 async function handleClassStudentsUpdated() {
@@ -226,7 +259,7 @@ async function handleClassStudentsUpdated() {
   invalidateFetchCache('admin-reports-')
   invalidateFetchCache('admin-summary')
   notifyLiveChange(['students', 'classes', 'payments'])
-  await Promise.all([refreshStudents(), refresh()])
+  await Promise.all([refreshStudents(), refresh(), refreshSummary()])
 }
 
 async function handleClassRequestReviewed() {
@@ -241,7 +274,7 @@ async function handleClassRequestReviewed() {
   invalidateFetchCache('student-classes')
   invalidateFetchCache('student-class-catalog')
   notifyLiveChange(['approvals', 'students', 'classes', 'payments'])
-  await Promise.all([refresh(), refreshStudents(), refreshPendingRequests()])
+  await Promise.all([refresh(), refreshStudents(), refreshPendingRequests(), refreshSummary()])
 }
 
 async function handleSaveClass(payload: {
@@ -403,7 +436,7 @@ async function confirmDeleteClass() {
 
       <button
         type="button"
-        class="rounded-xl text-left transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        class="block h-full w-full rounded-xl text-left transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         :class="[
           totalPendingRequests > 0 || pendingOnlyFilter ? 'cursor-pointer hover:-translate-y-0.5' : 'cursor-default',
           pendingOnlyFilter ? 'ring-2 ring-amber-500/60' : '',
@@ -436,8 +469,17 @@ async function confirmDeleteClass() {
             <Input
               v-model="search"
               placeholder="Search subject, grade, group, teacher..."
-              class="pl-8"
+              class="pl-8 pr-8"
             />
+            <button
+              v-if="search"
+              type="button"
+              class="absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+              aria-label="Clear search"
+              @click="search = ''"
+            >
+              <Icon name="i-lucide-x" class="size-3.5" />
+            </button>
           </div>
           <Select v-model="gradeFilter">
             <SelectTrigger class="sm:w-40">
@@ -464,6 +506,30 @@ async function confirmDeleteClass() {
         <div class="flex flex-wrap items-center gap-2">
           <MotionFilterPills v-model="subjectFilter" :options="subjectOptions" />
           <MotionFilterPills v-model="statusFilter" :options="statusOptions" />
+          <div class="inline-flex items-center rounded-md border bg-muted/40 p-0.5" role="group" aria-label="View layout">
+            <Button
+              type="button"
+              size="sm"
+              :variant="viewMode === 'cards' ? 'secondary' : 'ghost'"
+              class="h-7 px-2 text-xs"
+              title="Card view"
+              aria-label="Card view"
+              @click="viewMode = 'cards'"
+            >
+              <Icon name="i-lucide-layout-grid" class="size-3.5" />
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              :variant="viewMode === 'list' ? 'secondary' : 'ghost'"
+              class="h-7 px-2 text-xs"
+              title="List view"
+              aria-label="List view"
+              @click="viewMode = 'list'"
+            >
+              <Icon name="i-lucide-list" class="size-3.5" />
+            </Button>
+          </div>
           <Button
             v-if="hasActiveFilter"
             type="button"
@@ -490,6 +556,50 @@ async function confirmDeleteClass() {
         grid-class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
       />
 
+      <ClassesClassListTable
+        v-else-if="filteredClasses.length > 0 && viewMode === 'list'"
+        :items="filteredClasses"
+        :busy-id="busyId"
+        :pending-count-by-class-id="pendingCountByClassId"
+        :performance-by-class-id="performanceByClassId"
+        @edit="openEdit"
+        @duplicate="openDuplicate"
+        @manage-students="cls => managingStudentsClassId = cls.id"
+        @toggle-active="toggleActive"
+        @delete="requestDeleteClass"
+      />
+
+      <div v-else-if="filteredClasses.length > 0 && showGradeHeaders" class="space-y-6">
+        <section v-for="group in groupedClasses" :key="group.key" class="space-y-3">
+          <div class="flex items-center justify-between border-b pb-1.5">
+            <h2
+              class="text-sm font-semibold tracking-tight"
+              :class="group.isArchivedGroup ? 'text-muted-foreground' : 'text-foreground'"
+            >
+              {{ group.label }}
+            </h2>
+            <span class="text-xs text-muted-foreground tabular-nums">
+              {{ group.items.length }} {{ group.items.length === 1 ? 'class' : 'classes' }} · {{ groupStudentTotal(group.items) }} {{ groupStudentTotal(group.items) === 1 ? 'student' : 'students' }}
+            </span>
+          </div>
+          <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <ClassesClassCard
+              v-for="item in group.items"
+              :key="item.id"
+              :item="item"
+              :busy="busyId === item.id"
+              :pending-request-count="pendingCountByClassId.get(item.id) ?? 0"
+              :performance="performanceByClassId.get(item.id) ?? null"
+              @edit="openEdit"
+              @duplicate="openDuplicate"
+              @manage-students="cls => managingStudentsClassId = cls.id"
+              @toggle-active="toggleActive"
+              @delete="requestDeleteClass"
+            />
+          </div>
+        </section>
+      </div>
+
       <TransitionGroup
         v-else-if="filteredClasses.length > 0"
         name="list"
@@ -502,6 +612,7 @@ async function confirmDeleteClass() {
           :item="item"
           :busy="busyId === item.id"
           :pending-request-count="pendingCountByClassId.get(item.id) ?? 0"
+          :performance="performanceByClassId.get(item.id) ?? null"
           @edit="openEdit"
           @duplicate="openDuplicate"
           @manage-students="cls => managingStudentsClassId = cls.id"

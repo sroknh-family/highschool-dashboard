@@ -1,3 +1,12 @@
+export function getSubjectDotClass(subject: string | null | undefined): string {
+  const normalized = String(subject || '').trim().toLowerCase()
+  if (normalized === 'chemistry')
+    return 'bg-sky-500'
+  if (normalized.startsWith('math'))
+    return 'bg-violet-500'
+  return 'bg-primary'
+}
+
 export function normalizeClassCurrency(currency: string | null | undefined): string {
   const raw = String(currency || '').trim().toUpperCase()
   if (!raw)
@@ -64,4 +73,54 @@ export function buildDuplicateGroupName(groupName: string | null | undefined): s
   const suffix = ' (Copy)'
   const maxBaseLen = 120 - suffix.length
   return `${base.slice(0, maxBaseLen).trimEnd()}${suffix}`
+}
+
+export interface ClassGradeGroup<T> {
+  key: string
+  label: string
+  isArchivedGroup: boolean
+  items: T[]
+}
+
+export function groupClassesByGrade<T extends SortableClassItem>(items: readonly T[]): ClassGradeGroup<T>[] {
+  if (items.length === 0)
+    return []
+
+  const sorted = sortClassesForDisplay(items)
+  const activeGroups = new Map<string, T[]>()
+  const archivedItems: T[] = []
+
+  for (const item of sorted) {
+    if (!item.active) {
+      archivedItems.push(item)
+      continue
+    }
+    const key = (item.grade || '').trim() || 'Other'
+    const bucket = activeGroups.get(key)
+    if (bucket)
+      bucket.push(item)
+    else
+      activeGroups.set(key, [item])
+  }
+
+  const groups: ClassGradeGroup<T>[] = []
+  for (const [key, groupItems] of activeGroups.entries()) {
+    groups.push({
+      key,
+      label: key === 'Other' ? 'Ungraded Classes' : key,
+      isArchivedGroup: false,
+      items: groupItems,
+    })
+  }
+
+  if (archivedItems.length > 0) {
+    groups.push({
+      key: '__archived__',
+      label: 'Archived Classes',
+      isArchivedGroup: true,
+      items: archivedItems,
+    })
+  }
+
+  return groups
 }

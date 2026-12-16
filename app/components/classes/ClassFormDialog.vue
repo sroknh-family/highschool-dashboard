@@ -64,6 +64,13 @@ const DAY_PRESETS: ReadonlyArray<{ label: string, days: ClassDayKey[] }> = [
   { label: 'Weekend', days: ['Sat', 'Sun'] },
 ]
 
+const TIME_PRESETS: ReadonlyArray<{ label: string, start: string, end: string }> = [
+  { label: '7:00–8:00 AM', start: '07:00', end: '08:00' },
+  { label: '4:00–5:00 PM', start: '16:00', end: '17:00' },
+  { label: '5:00–6:00 PM', start: '17:00', end: '18:00' },
+  { label: '6:00–7:30 PM', start: '18:00', end: '19:30' },
+]
+
 watch([() => props.open, () => props.classItem, () => props.duplicateFrom], ([isOpen, item, dup]) => {
   if (!isOpen)
     return
@@ -156,6 +163,11 @@ function applyDayPreset(days: ClassDayKey[]) {
   selectedDays.value = sortClassDays(days)
 }
 
+function applyTimePreset(start: string, end: string) {
+  startTime.value = start
+  endTime.value = end
+}
+
 function handleOpenChange(val: boolean) {
   if (!val && props.saving)
     return
@@ -196,69 +208,80 @@ function handleSubmit() {
         </DialogDescription>
       </DialogHeader>
 
-      <form class="space-y-4" @submit.prevent="handleSubmit">
-        <div class="grid gap-4 sm:grid-cols-2">
-          <div class="space-y-2">
-            <Label for="class-subject">Subject</Label>
-            <Select v-model="subject">
-              <SelectTrigger id="class-subject" class="w-full">
-                <SelectValue placeholder="Select subject" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem
-                  v-for="sub in CLASS_SUBJECTS"
-                  :key="sub.value"
-                  :value="sub.value"
-                >
-                  {{ sub.label }}
-                </SelectItem>
-              </SelectContent>
-            </Select>
+      <form class="space-y-5" @submit.prevent="handleSubmit">
+        <div class="space-y-3">
+          <p class="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+            Class Details
+          </p>
+          <div class="grid gap-3.5 sm:grid-cols-2">
+            <div class="space-y-1.5">
+              <Label for="class-subject">Subject</Label>
+              <Select v-model="subject">
+                <SelectTrigger id="class-subject" class="w-full">
+                  <SelectValue placeholder="Select subject" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem
+                    v-for="sub in CLASS_SUBJECTS"
+                    :key="sub.value"
+                    :value="sub.value"
+                  >
+                    {{ sub.label }}
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div class="space-y-1.5">
+              <Label for="class-grade">Grade Category</Label>
+              <Select v-model="grade">
+                <SelectTrigger id="class-grade" class="w-full">
+                  <SelectValue placeholder="Select grade (7–12)" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem
+                    v-for="g in CLASS_GRADES"
+                    :key="g.value"
+                    :value="g.value"
+                  >
+                    {{ g.label }}
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div class="space-y-1.5">
+              <Label for="class-group-name">{{ t('classes.groupName') }}</Label>
+              <Input
+                id="class-group-name"
+                v-model="groupName"
+                placeholder="e.g. Group A, Morning Class"
+                maxlength="120"
+              />
+            </div>
+
+            <div class="space-y-1.5">
+              <Label for="class-teacher">Teacher</Label>
+              <Input
+                id="class-teacher"
+                v-model="teacherName"
+                placeholder="e.g. Chan Vesna"
+                required
+                @blur="teacherTouched = true"
+              />
+              <p v-if="teacherTouched && !teacherName.trim()" class="text-xs text-destructive">
+                Teacher name is required.
+              </p>
+            </div>
           </div>
+        </div>
+
+        <div class="space-y-3 border-t pt-4">
+          <p class="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+            Schedule
+          </p>
 
           <div class="space-y-2">
-            <Label for="class-grade">Grade Category</Label>
-            <Select v-model="grade">
-              <SelectTrigger id="class-grade" class="w-full">
-                <SelectValue placeholder="Select grade (7–12)" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem
-                  v-for="g in CLASS_GRADES"
-                  :key="g.value"
-                  :value="g.value"
-                >
-                  {{ g.label }}
-                </SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div class="space-y-2 sm:col-span-2">
-            <Label for="class-group-name">{{ t('classes.groupName') }}</Label>
-            <Input
-              id="class-group-name"
-              v-model="groupName"
-              placeholder="e.g. Group A, Morning Class, BacII Prep"
-              maxlength="120"
-            />
-          </div>
-
-          <div class="space-y-2 sm:col-span-2">
-            <Label for="class-teacher">Teacher</Label>
-            <Input
-              id="class-teacher"
-              v-model="teacherName"
-              placeholder="e.g. Chan Vesna"
-              required
-              @blur="teacherTouched = true"
-            />
-            <p v-if="teacherTouched && !teacherName.trim()" class="text-xs text-destructive">
-              Teacher name is required.
-            </p>
-          </div>
-
-          <div class="space-y-2 sm:col-span-2">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <Label>Class Days</Label>
               <div class="flex flex-wrap items-center gap-1">
@@ -296,26 +319,46 @@ function handleSubmit() {
           </div>
 
           <div class="space-y-2">
-            <Label for="class-time-start">From</Label>
-            <Input
-              id="class-time-start"
-              v-model="startTime"
-              type="time"
-              required
-            />
-          </div>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <Label>Time</Label>
+              <div class="flex flex-wrap items-center gap-1">
+                <button
+                  v-for="tp in TIME_PRESETS"
+                  :key="tp.label"
+                  type="button"
+                  class="rounded border px-1.5 py-0.5 text-[11px] font-medium transition-colors"
+                  :class="startTime === tp.start && endTime === tp.end
+                    ? 'border-primary/50 bg-primary/10 text-primary'
+                    : 'border-transparent text-muted-foreground hover:border-border hover:bg-muted hover:text-foreground'"
+                  @click="applyTimePreset(tp.start, tp.end)"
+                >
+                  {{ tp.label }}
+                </button>
+              </div>
+            </div>
 
-          <div class="space-y-2">
-            <Label for="class-time-end">To</Label>
-            <Input
-              id="class-time-end"
-              v-model="endTime"
-              type="time"
-              required
-            />
-          </div>
+            <div class="grid gap-3.5 sm:grid-cols-2">
+              <div class="space-y-1.5">
+                <Label for="class-time-start" class="text-xs text-muted-foreground">From</Label>
+                <Input
+                  id="class-time-start"
+                  v-model="startTime"
+                  type="time"
+                  required
+                />
+              </div>
 
-          <div class="sm:col-span-2">
+              <div class="space-y-1.5">
+                <Label for="class-time-end" class="text-xs text-muted-foreground">To</Label>
+                <Input
+                  id="class-time-end"
+                  v-model="endTime"
+                  type="time"
+                  required
+                />
+              </div>
+            </div>
+
             <p v-if="!isTimeRangeValid" class="text-xs text-destructive">
               End time must be after start time.
             </p>
@@ -327,50 +370,56 @@ function handleSubmit() {
               <span class="font-medium text-foreground">{{ formattedSchedule }}</span>
             </div>
           </div>
+        </div>
 
-          <div class="space-y-2">
-            <Label for="class-price">{{ priceLabel }}</Label>
-            <Input
-              id="class-price"
-              v-model="price"
-              type="number"
-              min="0"
-              :step="currency === 'KHR' ? '100' : '0.01'"
-              required
-              @input="priceTouched = true"
-            />
-            <p v-if="!isPriceValid" class="text-xs text-destructive">
-              Enter a valid non-negative price.
-            </p>
+        <div class="space-y-3 border-t pt-4">
+          <p class="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+            Tuition &amp; Notes
+          </p>
+
+          <div class="grid gap-3.5 sm:grid-cols-2">
+            <div class="space-y-1.5">
+              <Label for="class-price">{{ priceLabel }}</Label>
+              <Input
+                id="class-price"
+                v-model="price"
+                type="number"
+                min="0"
+                :step="currency === 'KHR' ? '100' : '0.01'"
+                required
+                @input="priceTouched = true"
+              />
+              <p v-if="!isPriceValid" class="text-xs text-destructive">
+                Enter a valid non-negative price.
+              </p>
+            </div>
+
+            <div class="space-y-1.5">
+              <Label for="class-currency">Currency</Label>
+              <Select v-model="currency">
+                <SelectTrigger id="class-currency" class="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="USD">
+                    USD ($)
+                  </SelectItem>
+                  <SelectItem value="KHR">
+                    KHR (៛)
+                  </SelectItem>
+                  <SelectItem v-if="legacyCurrency" :value="legacyCurrency">
+                    {{ legacyCurrency }} (Legacy)
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
           </div>
 
-          <div class="space-y-2">
-            <Label for="class-currency">Currency</Label>
-            <Select v-model="currency">
-              <SelectTrigger id="class-currency" class="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="USD">
-                  USD ($)
-                </SelectItem>
-                <SelectItem value="KHR">
-                  KHR (៛)
-                </SelectItem>
-                <SelectItem v-if="legacyCurrency" :value="legacyCurrency">
-                  {{ legacyCurrency }} (Legacy)
-                </SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
+          <p v-if="isEditing" class="rounded-md border border-primary/20 bg-primary/5 px-3 py-2 text-xs text-muted-foreground">
+            {{ t('classes.priceChangeHint') }}
+          </p>
 
-          <div v-if="isEditing" class="space-y-2 sm:col-span-2">
-            <p class="rounded-md border border-primary/20 bg-primary/5 px-3 py-2 text-xs text-muted-foreground">
-              {{ t('classes.priceChangeHint') }}
-            </p>
-          </div>
-
-          <div class="space-y-2 sm:col-span-2">
+          <div class="space-y-1.5">
             <Label for="class-description">Description (optional)</Label>
             <Textarea
               id="class-description"
@@ -379,12 +428,12 @@ function handleSubmit() {
               rows="2"
             />
           </div>
-        </div>
 
-        <label v-if="isEditing" class="flex cursor-pointer items-center gap-2 text-sm">
-          <input v-model="active" type="checkbox" class="size-4 rounded border-input accent-primary">
-          <span>Active class (visible to students)</span>
-        </label>
+          <label v-if="isEditing" class="flex cursor-pointer items-center gap-2 pt-1 text-sm">
+            <input v-model="active" type="checkbox" class="size-4 rounded border-input accent-primary">
+            <span>Active class (visible to students)</span>
+          </label>
+        </div>
 
         <DialogFooter>
           <Button type="button" variant="outline" class="pressable" :disabled="saving" @click="handleOpenChange(false)">
