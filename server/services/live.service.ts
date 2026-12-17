@@ -13,36 +13,34 @@ function isMissingSchemaError(err: { code?: string, message?: string } | null): 
     || /does not exist|schema cache|could not find the table/i.test(err.message || '')
 }
 
+const ANNOUNCEMENT_REVISION_LADDER = [
+  'id, title, body, category, class_id, target_class_ids, pinned, published, event_date, start_time, end_time, created_at, updated_at',
+  'id, title, body, category, class_id, pinned, published, created_at',
+  'id, title, body, pinned, published, created_at',
+] as const
+
 async function fetchAnnouncementsRevision(supabase: SupabaseClient, includeDrafts: boolean): Promise<string> {
-  let primaryQuery = supabase
-    .from('announcements')
-    .select('id, title, body, category, class_id, pinned, published, created_at')
-    .order('created_at', { ascending: false })
+  let lastError: { message?: string } | null = null
 
-  if (!includeDrafts)
-    primaryQuery = primaryQuery.eq('published', true)
-
-  const primary = await primaryQuery
-  if (isMissingSchemaError(primary.error)) {
-    let fallbackQuery = supabase
+  for (const cols of ANNOUNCEMENT_REVISION_LADDER) {
+    let query = supabase
       .from('announcements')
-      .select('id, title, body, pinned, published, created_at')
+      .select(cols)
       .order('created_at', { ascending: false })
 
     if (!includeDrafts)
-      fallbackQuery = fallbackQuery.eq('published', true)
+      query = query.eq('published', true)
 
-    const fallback = await fallbackQuery
-    if (fallback.error)
-      throw createError({ statusCode: 500, message: fallback.error.message })
+    const res = await query
+    if (!res.error)
+      return computeRevisionHash(res.data ?? [])
 
-    return computeRevisionHash(fallback.data ?? [])
+    lastError = res.error
+    if (!isMissingSchemaError(res.error))
+      throw createError({ statusCode: 500, message: res.error.message })
   }
 
-  if (primary.error)
-    throw createError({ statusCode: 500, message: primary.error.message })
-
-  return computeRevisionHash(primary.data ?? [])
+  throw createError({ statusCode: 500, message: lastError?.message || 'Failed to compute announcements revision' })
 }
 
 async function fetchDocumentFoldersRevisionRows(supabase: SupabaseClient): Promise<Array<Record<string, any>>> {
@@ -136,6 +134,22 @@ async function fetchStudentClassesRevisionRows(supabase: SupabaseClient): Promis
   }
 }
 
+async function fetchClassOverridesRevisionRows(supabase: SupabaseClient): Promise<Array<Record<string, any>>> {
+  try {
+    const { data, error } = await supabase
+      .from('class_session_overrides')
+      .select('id, class_id, original_date, status, reason, makeup_date, makeup_start_time, makeup_end_time, updated_at')
+      .order('updated_at', { ascending: false })
+
+    if (error)
+      return []
+    return (data ?? []) as unknown as Array<Record<string, any>>
+  }
+  catch {
+    return []
+  }
+}
+
 async function fetchClassesRevision(supabase: SupabaseClient, includeInactive: boolean): Promise<string> {
   let query = supabase
     .from('classes')
@@ -145,13 +159,19 @@ async function fetchClassesRevision(supabase: SupabaseClient, includeInactive: b
   if (!includeInactive)
     query = query.eq('active', true)
 
-  const [{ data, error }, classReqRows, stuClassRows] = includeInactive
+  const [{ data, error }, overrideRows, classReqRows, stuClassRows] = includeInactive
     ? await Promise.all([
         query,
+        fetchClassOverridesRevisionRows(supabase),
         fetchClassRequestsRevisionRows(supabase, 'id, status, updated_at'),
         fetchStudentClassesRevisionRows(supabase),
       ])
-    : [await query, [] as Array<Record<string, any>>, [] as Array<Record<string, any>>]
+    : await Promise.all([
+        query,
+        fetchClassOverridesRevisionRows(supabase),
+        Promise.resolve([] as Array<Record<string, any>>),
+        Promise.resolve([] as Array<Record<string, any>>),
+      ])
 
   if (error) {
     if (isMissingSchemaError(error)) {
@@ -169,12 +189,12 @@ async function fetchClassesRevision(supabase: SupabaseClient, includeInactive: b
           return 'unmigrated'
         throw createError({ statusCode: 500, message: fallback.error.message })
       }
-      return computeRevisionHash([...(fallback.data ?? []), ...classReqRows, ...stuClassRows])
+      return computeRevisionHash([...(fallback.data ?? []), ...overrideRows, ...classReqRows, ...stuClassRows])
     }
     throw createError({ statusCode: 500, message: error.message })
   }
 
-  return computeRevisionHash([...(data ?? []), ...classReqRows, ...stuClassRows])
+  return computeRevisionHash([...(data ?? []), ...overrideRows, ...classReqRows, ...stuClassRows])
 }
 
 async function fetchScheduleRevision(supabase: SupabaseClient): Promise<string> {

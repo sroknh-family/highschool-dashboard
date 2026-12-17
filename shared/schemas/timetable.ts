@@ -96,5 +96,56 @@ export const updateTimetableEventSchema = z.object({
   }
 })
 
+export const upsertClassOverrideSchema = z.object({
+  class_id: z.string().uuid('Invalid class ID'),
+  original_date: dateStringSchema,
+  status: z.enum(['cancelled', 'rescheduled']),
+  reason: z.string().trim().max(300, 'Reason must be 300 characters or less').nullable().optional(),
+  makeup_date: dateStringSchema.nullable().optional(),
+  makeup_start_time: timeStringSchema.nullable().optional(),
+  makeup_end_time: timeStringSchema.nullable().optional(),
+  notify_announcement: z.boolean().optional().default(true),
+}).superRefine((data, ctx) => {
+  if (data.status === 'rescheduled') {
+    if (!data.makeup_date) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['makeup_date'],
+        message: 'Make-up date is required when rescheduling',
+      })
+    }
+    if (!data.makeup_start_time) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['makeup_start_time'],
+        message: 'Make-up start time is required',
+      })
+    }
+    if (!data.makeup_end_time) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['makeup_end_time'],
+        message: 'Make-up end time is required',
+      })
+    }
+    if (
+      data.makeup_start_time
+      && data.makeup_end_time
+      && timeToMinutesLocal(data.makeup_end_time) <= timeToMinutesLocal(data.makeup_start_time)
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['makeup_end_time'],
+        message: 'Make-up end time must be after start time',
+      })
+    }
+  }
+}).transform(data => (
+  data.status === 'cancelled'
+    ? { ...data, makeup_date: null, makeup_start_time: null, makeup_end_time: null }
+    : data
+))
+
 export type CreateTimetableEventInput = z.infer<typeof createTimetableEventSchema>
 export type UpdateTimetableEventInput = z.infer<typeof updateTimetableEventSchema>
+export type UpsertClassOverrideInput = z.infer<typeof upsertClassOverrideSchema>

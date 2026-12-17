@@ -38,7 +38,7 @@ const TOPIC_CACHE_PREFIXES: Record<LiveTopic, string[]> = {
   announcements: ['admin-announcements', 'student-announcements', 'admin-summary'],
   documents: ['admin-documents', 'student-documents', 'admin-document-folders', 'student-document-folders', 'admin-classes', 'student-classes', 'admin-summary'],
   schedule: ['admin-schedule', 'student-schedule', 'admin-summary'],
-  classes: ['admin-classes', 'student-classes', 'admin-class-requests', 'admin-pending-class-requests', 'student-class-catalog', 'admin-documents', 'student-documents', 'admin-document-folders', 'student-document-folders', 'admin-students', 'student-', 'payments-', 'admin-summary', 'admin-approvals', 'admin-reports-', 'student-me'],
+  classes: ['admin-classes', 'student-classes', 'admin-class-requests', 'admin-pending-class-requests', 'student-class-catalog', 'admin-documents', 'student-documents', 'admin-document-folders', 'student-document-folders', 'admin-students', 'student-', 'payments-', 'admin-summary', 'admin-approvals', 'admin-reports-', 'student-me', 'admin-timetable-overrides', 'student-timetable-overrides'],
   settings: ['school-settings-api', 'payments-', 'admin-summary', 'admin-reports-', 'student-me'],
 }
 

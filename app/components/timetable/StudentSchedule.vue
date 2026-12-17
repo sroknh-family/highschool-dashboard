@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import type { ClassDTO, TimetableOccurrence } from '#shared/types/domain'
+import type { AnnouncementDTO, ClassDTO, ClassSessionOverrideDTO, TimetableOccurrence } from '#shared/types/domain'
 import type { TimetableViewMode } from '~/composables/useTimetable'
+import { formatClassDisplayName } from '#shared/constants/content'
+import { formatClockTime } from '#shared/utils/classSchedule'
 import {
   addDaysToIsoDate,
+  expandAnnouncementOccurrencesForDates,
   expandClassOccurrencesForDates,
   getMondayOfWeek,
   getWeekDates,
@@ -13,8 +16,12 @@ import {
 
 const props = withDefaults(defineProps<{
   classes: ClassDTO[]
+  announcements?: AnnouncementDTO[]
+  overrides?: ClassSessionOverrideDTO[]
   loading?: boolean
 }>(), {
+  announcements: () => [],
+  overrides: () => [],
   loading: false,
 })
 
@@ -39,6 +46,7 @@ const calendarView = ref<TimetableViewMode>(
 )
 const hasExplicitView = ref(route.query.view === 'day' || route.query.view === 'week')
 const selectedOccurrence = ref<TimetableOccurrence | null>(null)
+const showExportDialog = ref(false)
 
 onMounted(() => {
   if (!hasExplicitView.value && window.innerWidth < 768) {
@@ -69,14 +77,49 @@ const visibleDates = computed<string[]>(() =>
 )
 
 const expanded = computed(() =>
-  expandClassOccurrencesForDates(props.classes, visibleDates.value),
+  expandClassOccurrencesForDates(props.classes, visibleDates.value, undefined, props.overrides),
+)
+
+const announcementOccurrences = computed(() =>
+  expandAnnouncementOccurrencesForDates(props.announcements, visibleDates.value, {
+    includeDrafts: false,
+  }),
 )
 
 const occurrences = computed<TimetableOccurrence[]>(() =>
-  markOverlappingOccurrences(expanded.value.occurrences),
+  markOverlappingOccurrences([...expanded.value.occurrences, ...announcementOccurrences.value]),
 )
 
 const activeEnrolledClasses = computed(() => props.classes.filter(c => c.active))
+const hasScheduledAnnouncements = computed(() =>
+  props.announcements.some(a => Boolean(a.published && a.event_date && a.start_time && a.end_time)),
+)
+const hasAnythingToShow = computed(() => activeEnrolledClasses.value.length > 0 || hasScheduledAnnouncements.value)
+
+const weekChanges = computed(() => {
+  const weekSet = new Set(getWeekDates(weekStartIso.value))
+  const activeClassMap = new Map(activeEnrolledClasses.value.map(cls => [cls.id, cls]))
+  return props.overrides
+    .filter(ov => activeClassMap.has(ov.class_id) && (weekSet.has(ov.original_date) || (ov.makeup_date ? weekSet.has(ov.makeup_date) : false)))
+    .map((ov) => {
+      const cls = activeClassMap.get(ov.class_id) ?? ov.classInfo
+      const label = cls ? formatClassDisplayName(cls) : 'Class'
+      const statusText = ov.status === 'rescheduled' && ov.makeup_date && ov.makeup_start_time && ov.makeup_end_time
+        ? t('timetable.movedTo', {
+            date: ov.makeup_date,
+            time: `${formatClockTime(ov.makeup_start_time)} – ${formatClockTime(ov.makeup_end_time)}`,
+          })
+        : t('timetable.cancelledTag')
+      return {
+        id: ov.id,
+        label,
+        originalDate: ov.original_date,
+        status: ov.status,
+        statusText,
+        reason: ov.reason,
+      }
+    })
+})
 
 const dateRangeLabel = computed(() => {
   const loc = locale.value === 'km' ? 'km-KH' : 'en-US'
@@ -119,7 +162,7 @@ function handleViewMaterials(classId: string) {
     <MotionCardSkeleton v-if="loading && classes.length === 0" :count="2" />
 
     <MotionEmptyState
-      v-else-if="activeEnrolledClasses.length === 0"
+      v-else-if="!hasAnythingToShow"
       illustration="empty-docs"
       :title="t('timetable.studentEmptyTitle')"
       :description="t('timetable.studentEmptyDesc')"
@@ -149,23 +192,73 @@ function handleViewMaterials(classId: string) {
           </span>
         </div>
 
-        <div class="inline-flex rounded-lg bg-muted p-0.5">
-          <button
-            type="button"
-            class="rounded-md px-2.5 py-1 text-xs font-medium transition-colors"
-            :class="calendarView === 'week' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'"
-            @click="setView('week')"
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="inline-flex rounded-lg bg-muted p-0.5">
+            <button
+              type="button"
+              class="rounded-md px-2.5 py-1 text-xs font-medium transition-colors"
+              :class="calendarView === 'week' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'"
+              @click="setView('week')"
+            >
+              {{ t('timetable.weekView') }}
+            </button>
+            <button
+              type="button"
+              class="rounded-md px-2.5 py-1 text-xs font-medium transition-colors"
+              :class="calendarView === 'day' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'"
+              @click="setView('day')"
+            >
+              {{ t('timetable.dayView') }}
+            </button>
+          </div>
+
+          <Button variant="outline" size="sm" class="pressable h-8 px-2.5 text-xs" @click="showExportDialog = true">
+            <Icon name="i-lucide-calendar-arrow-down" class="mr-1.5 size-3.5" />
+            {{ t('timetable.exportCalendar') }}
+          </Button>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-3 px-1 text-xs text-muted-foreground">
+        <span class="inline-flex items-center gap-1.5">
+          <span class="size-2 rounded-full bg-blue-500" />
+          {{ t('timetable.legendClasses') }}
+        </span>
+        <span class="inline-flex items-center gap-1.5">
+          <span class="size-2 rounded-full bg-emerald-500" />
+          {{ t('timetable.legendMakeup') }}
+        </span>
+        <span class="inline-flex items-center gap-1.5">
+          <span class="size-2 rounded-full bg-amber-500" />
+          {{ t('timetable.legendNotices') }}
+        </span>
+        <span class="inline-flex items-center gap-1.5">
+          <span class="size-2 rounded-full bg-rose-500" />
+          {{ t('timetable.legendCancelled') }}
+        </span>
+      </div>
+
+      <div
+        v-if="weekChanges.length > 0"
+        class="rounded-xl border border-amber-500/30 bg-amber-500/5 px-3.5 py-2.5 text-xs space-y-1.5"
+      >
+        <div class="flex items-center gap-1.5 font-semibold text-amber-800 dark:text-amber-300">
+          <Icon name="i-lucide-calendar-clock" class="size-3.5 shrink-0" />
+          <span>{{ t('timetable.weekUpdatesTitle') }}</span>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <div
+            v-for="chg in weekChanges"
+            :key="chg.id"
+            class="inline-flex flex-wrap items-center gap-1.5 rounded-md border bg-background/80 px-2.5 py-1"
           >
-            {{ t('timetable.weekView') }}
-          </button>
-          <button
-            type="button"
-            class="rounded-md px-2.5 py-1 text-xs font-medium transition-colors"
-            :class="calendarView === 'day' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'"
-            @click="setView('day')"
-          >
-            {{ t('timetable.dayView') }}
-          </button>
+            <span class="font-medium text-foreground">{{ chg.label }}</span>
+            <span class="text-muted-foreground">({{ chg.originalDate }})</span>
+            <span :class="chg.status === 'rescheduled' ? 'text-emerald-700 dark:text-emerald-400 font-medium' : 'text-rose-600 dark:text-rose-400 font-medium'">
+              · {{ chg.statusText }}
+            </span>
+            <span v-if="chg.reason" class="text-muted-foreground">— {{ chg.reason }}</span>
+          </div>
         </div>
       </div>
 
@@ -186,6 +279,15 @@ function handleViewMaterials(classId: string) {
       :readonly="true"
       @close="selectedOccurrence = null"
       @view-materials="handleViewMaterials"
+    />
+
+    <TimetableCalendarExportDialog
+      v-model:open="showExportDialog"
+      :classes="classes"
+      :overrides="overrides"
+      :announcements="announcements"
+      :is-admin="false"
+      :reference-date="selectedDate"
     />
   </div>
 </template>

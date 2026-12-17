@@ -3,6 +3,7 @@ import type {
   AnnouncementDTO,
   ClassDTO,
   ClassEnrollmentRequestDTO,
+  ClassOverridesResponseDTO,
   DocumentDTO,
   DocumentFolderDTO,
   ReceiptDTO,
@@ -11,6 +12,7 @@ import type {
   StudentPortalMeDTO,
 } from '#shared/types/domain'
 import { CLASS_GRADES, DOCUMENT_CATEGORIES, normalizeAcademicYear, normalizeClassSubject, WEEKDAYS_SHORT } from '#shared/constants/content'
+import { formatClockTime } from '#shared/utils/classSchedule'
 import { toast } from 'vue-sonner'
 import { buildFolderPathMap, getFolderBreadcrumb } from '~/utils/documentFolders'
 
@@ -50,6 +52,9 @@ const { data: schedule, refresh: refreshSchedule } = useInstantFetch<ScheduleSlo
 const { data: classes, refresh: refreshClasses } = useInstantFetch<ClassDTO[]>('/api/classes', {
   key: 'student-classes',
 })
+const { data: classOverrides, refresh: refreshClassOverrides } = useInstantFetch<ClassOverridesResponseDTO>('/api/timetable/overrides', {
+  key: 'student-timetable-overrides',
+})
 const { data: classCatalog, pending: loadingCatalog, refresh: refreshClassCatalog } = useInstantFetch<StudentClassCatalogDTO>('/api/student/class-catalog', {
   key: 'student-class-catalog',
 })
@@ -61,6 +66,7 @@ useLiveTopics(['payments'], () => {
 useLiveTopics(['students'], () => {
   void refreshPortalMe()
   void refreshClasses()
+  void refreshClassOverrides()
   void refreshClassCatalog()
   void refreshDocuments()
   void refreshDocFolders()
@@ -70,6 +76,7 @@ useLiveTopics(['students'], () => {
 useLiveTopics(['classes'], () => {
   void refreshPortalMe()
   void refreshClasses()
+  void refreshClassOverrides()
   void refreshClassCatalog()
   void refreshDocuments()
   void refreshDocFolders()
@@ -696,11 +703,23 @@ function handlePayWayOpenChange(val: boolean) {
                 <Badge variant="default">
                   {{ latestAnnouncement.pinned ? 'Pinned' : 'Notice' }}
                 </Badge>
-                <Badge v-if="latestAnnouncement.classInfo" variant="outline">
-                  {{ formatClassLabel(latestAnnouncement.classInfo) }}
+                <Badge
+                  v-for="cls in (latestAnnouncement.targetClasses?.length ? latestAnnouncement.targetClasses : (latestAnnouncement.classInfo ? [latestAnnouncement.classInfo] : []))"
+                  :key="cls.id"
+                  variant="outline"
+                >
+                  {{ formatClassLabel(cls) }}
                 </Badge>
                 <Badge variant="secondary">
                   {{ announcementCategoryLabel(latestAnnouncement.category) }}
+                </Badge>
+                <Badge
+                  v-if="latestAnnouncement.event_date && latestAnnouncement.start_time && latestAnnouncement.end_time"
+                  variant="outline"
+                  class="gap-1"
+                >
+                  <Icon name="i-lucide-calendar-clock" class="size-3" />
+                  {{ latestAnnouncement.event_date }} · {{ formatClockTime(latestAnnouncement.start_time) }} – {{ formatClockTime(latestAnnouncement.end_time) }}
                 </Badge>
               </div>
               <span class="text-xs text-muted-foreground">{{ formatDate(latestAnnouncement.created_at) }}</span>
@@ -728,8 +747,26 @@ function handlePayWayOpenChange(val: boolean) {
         <div v-if="showAllAnnouncements && previousAnnouncements.length > 0" class="space-y-2">
           <Card v-for="ann in previousAnnouncements" :key="ann.id">
             <CardHeader class="space-y-1 pb-1.5">
-              <div class="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-                <span>{{ announcementCategoryLabel(ann.category) }}</span>
+              <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span>{{ announcementCategoryLabel(ann.category) }}</span>
+                  <Badge
+                    v-for="cls in (ann.targetClasses?.length ? ann.targetClasses : (ann.classInfo ? [ann.classInfo] : []))"
+                    :key="cls.id"
+                    variant="outline"
+                    class="text-[10px]"
+                  >
+                    {{ formatClassLabel(cls) }}
+                  </Badge>
+                  <Badge
+                    v-if="ann.event_date && ann.start_time && ann.end_time"
+                    variant="outline"
+                    class="gap-1 text-[10px]"
+                  >
+                    <Icon name="i-lucide-calendar-clock" class="size-2.5" />
+                    {{ ann.event_date }} · {{ formatClockTime(ann.start_time) }} – {{ formatClockTime(ann.end_time) }}
+                  </Badge>
+                </div>
                 <span>{{ formatDate(ann.created_at) }}</span>
               </div>
               <CardTitle class="text-sm">
@@ -912,6 +949,8 @@ function handlePayWayOpenChange(val: boolean) {
     <div v-else-if="activeTab === 'schedule'">
       <TimetableStudentSchedule
         :classes="classes ?? []"
+        :announcements="announcements ?? []"
+        :overrides="classOverrides?.items ?? []"
         :loading="!classes && !portalMe"
         @open-materials="openClassMaterials"
       />

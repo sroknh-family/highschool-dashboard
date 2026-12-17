@@ -1,7 +1,10 @@
-import type { CreateTimetableEventInput, UpdateTimetableEventInput } from '#shared/schemas/timetable'
+import type { CreateTimetableEventInput, UpdateTimetableEventInput, UpsertClassOverrideInput } from '#shared/schemas/timetable'
 import type {
   AdminSummaryDTO,
+  AnnouncementDTO,
   ClassDTO,
+  ClassOverridesResponseDTO,
+  ClassSessionOverrideDTO,
   TimetableColor,
   TimetableEventDTO,
   TimetableListResponseDTO,
@@ -9,6 +12,7 @@ import type {
 } from '#shared/types/domain'
 import {
   addDaysToIsoDate,
+  expandAnnouncementOccurrencesForDates,
   expandClassOccurrencesForDates,
   expandCustomOccurrencesForDates,
   getMondayOfWeek,
@@ -23,6 +27,7 @@ import { toast } from 'vue-sonner'
 export type TimetableViewMode = 'week' | 'day'
 
 interface UndoMoveSnapshot {
+  snapshotId: string
   id: string
   title: string
   previous: {
@@ -54,6 +59,7 @@ export function useTimetable() {
   const savingEvent = ref(false)
   const deletingEvent = ref(false)
   const savingClass = ref(false)
+  const savingOverride = ref(false)
   const undoStack = ref<UndoMoveSnapshot[]>([])
 
   onMounted(() => {
@@ -90,6 +96,12 @@ export function useTimetable() {
   const { data: timetableRes, pending: pendingEvents, error: eventsError, refresh: refreshEvents } = useInstantFetch<TimetableListResponseDTO>('/api/timetable', {
     key: 'admin-timetable',
   })
+  const { data: overridesRes, refresh: refreshOverrides } = useInstantFetch<ClassOverridesResponseDTO>('/api/timetable/overrides', {
+    key: 'admin-timetable-overrides',
+  })
+  const { data: announcements, refresh: refreshAnnouncements } = useInstantFetch<AnnouncementDTO[]>('/api/announcements', {
+    key: 'admin-announcements',
+  })
   const { data: classes, pending: pendingClasses, error: classesError, refresh: refreshClasses } = useInstantFetch<ClassDTO[]>('/api/classes', {
     key: 'admin-classes',
   })
@@ -97,13 +109,23 @@ export function useTimetable() {
     key: 'admin-summary',
   })
 
-  useLiveTopics(['classes', 'payments', 'students'], () => {
+  useLiveTopics(['classes', 'payments', 'students', 'announcements'], () => {
     void refreshClasses()
+    void refreshOverrides()
+    void refreshAnnouncements()
     void refreshSummary()
   })
 
   const customEvents = computed<TimetableEventDTO[]>(() => timetableRes.value?.items ?? [])
+  const overrides = computed<ClassSessionOverrideDTO[]>(() => overridesRes.value?.items ?? [])
+  const pendingMakeups = computed<ClassSessionOverrideDTO[]>(() => {
+    const activeIds = new Set((classes.value ?? []).filter(c => c.active).map(c => c.id))
+    return overrides.value
+      .filter(ov => ov.status === 'cancelled' && activeIds.has(ov.class_id))
+      .sort((a, b) => b.original_date.localeCompare(a.original_date))
+  })
   const migrationMissing = computed(() => Boolean(timetableRes.value?.migrationMissing))
+  const overridesMigrationMissing = computed(() => Boolean(overridesRes.value?.migrationMissing))
   const pending = computed(() => pendingEvents.value || pendingClasses.value)
   const loadError = computed(() => eventsError.value || classesError.value || null)
 
@@ -123,7 +145,7 @@ export function useTimetable() {
   })
 
   const expandedClasses = computed(() =>
-    expandClassOccurrencesForDates(classes.value ?? [], visibleDates.value, unpaidByClassId.value),
+    expandClassOccurrencesForDates(classes.value ?? [], visibleDates.value, unpaidByClassId.value, overrides.value),
   )
 
   const unscheduledClasses = computed(() => expandedClasses.value.unscheduledClasses)
@@ -131,11 +153,17 @@ export function useTimetable() {
   const occurrences = computed<TimetableOccurrence[]>(() => {
     const classOccs = expandedClasses.value.occurrences
     const customOccs = expandCustomOccurrencesForDates(customEvents.value, visibleDates.value)
-    return markOverlappingOccurrences([...classOccs, ...customOccs])
+    const annOccs = expandAnnouncementOccurrencesForDates(announcements.value ?? [], visibleDates.value, {
+      includeDrafts: false,
+    })
+    return markOverlappingOccurrences([...classOccs, ...customOccs, ...annOccs])
   })
 
   const hasAnyItems = computed(() =>
-    (classes.value ?? []).some(c => c.active) || customEvents.value.length > 0,
+    (classes.value ?? []).some(c => c.active)
+    || customEvents.value.length > 0
+    || overrides.value.length > 0
+    || (announcements.value ?? []).some(a => Boolean(a.published && a.event_date && a.start_time && a.end_time)),
   )
 
   function goPrev() {
@@ -163,7 +191,7 @@ export function useTimetable() {
   }
 
   async function refreshAll() {
-    await Promise.all([refreshEvents(), refreshClasses(), refreshSummary()])
+    await Promise.all([refreshEvents(), refreshOverrides(), refreshAnnouncements(), refreshClasses(), refreshSummary()])
   }
 
   function replaceLocalEvents(nextItems: TimetableEventDTO[]) {
@@ -232,10 +260,17 @@ export function useTimetable() {
     }
   }
 
-  async function undoLastMoveOrResize() {
-    const snap = undoStack.value.pop()
+  async function undoLastMoveOrResize(snapshotId?: string) {
+    const idx = snapshotId
+      ? undoStack.value.findIndex(item => item.snapshotId === snapshotId)
+      : undoStack.value.length - 1
+    if (idx < 0)
+      return
+
+    const snap = undoStack.value[idx]
     if (!snap)
       return
+    undoStack.value.splice(idx, 1)
 
     const currentList = customEvents.value
     const prevTarget = currentList.find(item => item.id === snap.id)
@@ -281,6 +316,7 @@ export function useTimetable() {
 
     const existing = occurrence.customEvent
     const snapshot: UndoMoveSnapshot = {
+      snapshotId: `${existing.id}:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`,
       id: existing.id,
       title: existing.title,
       previous: {
@@ -337,7 +373,7 @@ export function useTimetable() {
         action: {
           label: t('timetable.undo'),
           onClick: () => {
-            void undoLastMoveOrResize()
+            void undoLastMoveOrResize(snapshot.snapshotId)
           },
         },
       })
@@ -394,6 +430,62 @@ export function useTimetable() {
     }
   }
 
+  async function saveClassOverride(payload: UpsertClassOverrideInput): Promise<ClassSessionOverrideDTO | null> {
+    markLocalMutation(['classes', 'announcements'])
+    savingOverride.value = true
+    try {
+      const saved = await $fetch<ClassSessionOverrideDTO>('/api/timetable/overrides', {
+        method: 'POST',
+        body: payload,
+      })
+      const existingList = overrides.value.filter(o => o.id !== saved.id && !(o.class_id === saved.class_id && o.original_date === saved.original_date))
+      overridesRes.value = {
+        items: [saved, ...existingList],
+        migrationMissing: false,
+      }
+      invalidateFetchCache('admin-timetable-overrides')
+      invalidateFetchCache('student-timetable-overrides')
+      invalidateFetchCache('admin-announcements')
+      invalidateFetchCache('student-announcements')
+      invalidateFetchCache('admin-summary')
+      notifyLiveChange(['classes', 'announcements'])
+      void refreshAnnouncements()
+      toast.success(t('timetable.overrideSavedToast'))
+      return saved
+    }
+    catch (err: any) {
+      toast.error(err?.data?.message || 'Failed to update class schedule for this day')
+      return null
+    }
+    finally {
+      savingOverride.value = false
+    }
+  }
+
+  async function restoreClassOverride(id: string): Promise<boolean> {
+    markLocalMutation(['classes'])
+    savingOverride.value = true
+    try {
+      await $fetch(`/api/timetable/overrides/${id}`, { method: 'DELETE' })
+      overridesRes.value = {
+        items: overrides.value.filter(o => o.id !== id),
+        migrationMissing: false,
+      }
+      invalidateFetchCache('admin-timetable-overrides')
+      invalidateFetchCache('student-timetable-overrides')
+      notifyLiveChange(['classes'])
+      toast.success(t('timetable.overrideRestoredToast'))
+      return true
+    }
+    catch (err: any) {
+      toast.error(err?.data?.message || 'Failed to restore original class')
+      return false
+    }
+    finally {
+      savingOverride.value = false
+    }
+  }
+
   return {
     selectedDate,
     calendarView,
@@ -402,26 +494,34 @@ export function useTimetable() {
     occurrences,
     unscheduledClasses,
     customEvents,
+    overrides,
+    pendingMakeups,
+    announcements,
     classes,
     hasAnyItems,
     pending,
     loadError,
     migrationMissing,
+    overridesMigrationMissing,
     savingEvent,
     deletingEvent,
     savingClass,
+    savingOverride,
     goPrev,
     goNext,
     goToday,
     setDate,
     setView,
     refreshAll,
+    refreshAnnouncements,
     createEvent,
     updateEvent,
     deleteEvent,
     moveOrResizeEvent,
     undoLastMoveOrResize,
     saveEditedClass,
+    saveClassOverride,
+    restoreClassOverride,
   }
 }
 

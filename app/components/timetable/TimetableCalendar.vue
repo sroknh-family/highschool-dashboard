@@ -45,7 +45,7 @@ const COLOR_CARD_STYLES: Record<TimetableColor, string> = {
 
 function toSnappedLocalTime(date: Date): string {
   const mins = snapMinutesTo15(date.getHours() * 60 + date.getMinutes())
-  return minutesToTime(Math.max(6 * 60, Math.min(22 * 60, mins)))
+  return minutesToTime(Math.max(6 * 60, Math.min(21 * 60 + 45, mins)))
 }
 
 function extractLocalTimes(start: Date, end: Date | null): { date: string, startTime: string, endTime: string } {
@@ -58,6 +58,9 @@ function extractLocalTimes(start: Date, end: Date | null): { date: string, start
   }
   if (endMins <= startMins) {
     endMins = Math.min(22 * 60, startMins + 30)
+  }
+  if (endMins <= startMins) {
+    endMins = Math.min(22 * 60, startMins + 15)
   }
   return {
     date,
@@ -256,13 +259,18 @@ function headerDayNumber(arg: DayHeaderContentArg): number {
                 v-if="eventOcc(arg)"
                 class="flex h-full w-full flex-col justify-between gap-0.5 overflow-hidden rounded-lg border px-2 py-1 text-[11px] leading-snug transition-shadow hover:shadow-xs"
                 :class="[
-                  COLOR_CARD_STYLES[eventOcc(arg)!.color],
+                  eventOcc(arg)!.cancelled
+                    ? 'border-dashed border-muted-foreground/45 bg-muted/65 text-muted-foreground opacity-75'
+                    : COLOR_CARD_STYLES[eventOcc(arg)!.color],
                   eventOcc(arg)!.hasConflict ? 'ring-1 ring-amber-500/70' : '',
                   eventOcc(arg)!.locked ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing',
                 ]"
               >
                 <div class="flex items-start justify-between gap-1 min-w-0">
-                  <span class="font-semibold line-clamp-1 break-words">
+                  <span
+                    class="font-semibold line-clamp-1 break-words"
+                    :class="eventOcc(arg)!.cancelled ? 'line-through' : ''"
+                  >
                     {{ eventOcc(arg)!.title }}
                   </span>
                   <div class="flex shrink-0 items-center gap-0.5 pt-0.5">
@@ -273,7 +281,22 @@ function headerDayNumber(arg: DayHeaderContentArg): number {
                       :title="t('timetable.conflictHint')"
                     />
                     <Icon
-                      v-if="eventOcc(arg)!.locked"
+                      v-if="eventOcc(arg)!.kind === 'announcement'"
+                      name="i-lucide-megaphone"
+                      class="size-3 opacity-80"
+                    />
+                    <Icon
+                      v-else-if="eventOcc(arg)!.kind === 'makeup'"
+                      name="i-lucide-calendar-check"
+                      class="size-3 opacity-80"
+                    />
+                    <Icon
+                      v-else-if="eventOcc(arg)!.cancelled"
+                      name="i-lucide-calendar-x"
+                      class="size-3 text-destructive"
+                    />
+                    <Icon
+                      v-else-if="eventOcc(arg)!.locked"
                       name="i-lucide-lock"
                       class="size-3 opacity-70"
                     />
@@ -295,17 +318,35 @@ function headerDayNumber(arg: DayHeaderContentArg): number {
                 </div>
 
                 <div
-                  v-if="durationMinutes(eventOcc(arg)!) >= 45 && (eventOcc(arg)!.grade || (showUnpaidBadges && (eventOcc(arg)!.unpaidCount ?? 0) > 0) || eventOcc(arg)!.hasConflict)"
+                  v-if="durationMinutes(eventOcc(arg)!) >= 45 && (eventOcc(arg)!.cancelled || eventOcc(arg)!.kind === 'makeup' || eventOcc(arg)!.kind === 'announcement' || eventOcc(arg)!.grade || (showUnpaidBadges && (eventOcc(arg)!.unpaidCount ?? 0) > 0) || eventOcc(arg)!.hasConflict)"
                   class="flex flex-wrap items-center gap-1 pt-0.5 overflow-hidden"
                 >
                   <span
-                    v-if="eventOcc(arg)!.grade"
+                    v-if="eventOcc(arg)!.cancelled"
+                    class="inline-flex items-center rounded bg-destructive/15 px-1 py-0.5 text-[9.5px] font-semibold leading-none text-destructive"
+                  >
+                    {{ t('timetable.cancelledTag') }}
+                  </span>
+                  <span
+                    v-else-if="eventOcc(arg)!.kind === 'makeup'"
+                    class="inline-flex items-center rounded bg-primary/15 px-1 py-0.5 text-[9.5px] font-semibold leading-none text-primary"
+                  >
+                    {{ t('timetable.makeupTag') }}
+                  </span>
+                  <span
+                    v-else-if="eventOcc(arg)!.kind === 'announcement'"
+                    class="inline-flex max-w-full truncate rounded bg-background/75 px-1 py-0.5 text-[9.5px] font-medium leading-none text-foreground"
+                  >
+                    {{ eventOcc(arg)!.audienceLabel || t('timetable.allStudentsTag') }}
+                  </span>
+                  <span
+                    v-if="!eventOcc(arg)!.cancelled && eventOcc(arg)!.grade && eventOcc(arg)!.kind !== 'announcement'"
                     class="inline-flex max-w-full truncate rounded bg-background/70 px-1 py-0.5 text-[9.5px] font-medium leading-none text-foreground"
                   >
                     {{ eventOcc(arg)!.grade }}
                   </span>
                   <span
-                    v-if="showUnpaidBadges && (eventOcc(arg)!.unpaidCount ?? 0) > 0"
+                    v-if="!eventOcc(arg)!.cancelled && showUnpaidBadges && (eventOcc(arg)!.unpaidCount ?? 0) > 0"
                     class="inline-flex items-center rounded bg-destructive/15 px-1 py-0.5 text-[9.5px] font-semibold leading-none text-destructive"
                   >
                     {{ t('timetable.unpaidBadge', { count: eventOcc(arg)!.unpaidCount! }) }}

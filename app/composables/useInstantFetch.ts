@@ -27,6 +27,8 @@ function getPrefetchTargets(path: string): Array<{ key: string, url: string }> {
     case '/admin/timetable':
       return [
         { key: 'admin-timetable', url: '/api/timetable' },
+        { key: 'admin-timetable-overrides', url: '/api/timetable/overrides' },
+        { key: 'admin-announcements', url: '/api/announcements' },
         { key: 'admin-classes', url: '/api/classes' },
         { key: 'admin-summary', url: '/api/admin/summary' },
       ]

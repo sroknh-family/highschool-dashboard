@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { AnnouncementDTO, ClassDTO, ScheduleSlotDTO } from '#shared/types/domain'
 import { ANNOUNCEMENT_CATEGORIES, WEEKDAYS } from '#shared/constants/content'
+import { formatClockTime } from '#shared/utils/classSchedule'
 import { toast } from 'vue-sonner'
 
 definePageMeta({
@@ -59,6 +60,18 @@ const schedEnd = ref('19:30')
 const schedRoom = ref('')
 const savingSched = ref(false)
 
+function getTargetIds(item: AnnouncementDTO): string[] {
+  if (item.target_class_ids?.length)
+    return item.target_class_ids
+  return item.class_id ? [item.class_id] : []
+}
+
+function getTargetClasses(item: AnnouncementDTO) {
+  if (item.targetClasses?.length)
+    return item.targetClasses
+  return item.classInfo ? [item.classInfo] : []
+}
+
 const filteredAnnouncements = computed(() => {
   const list = announcements.value ?? []
   const q = search.value.trim().toLowerCase()
@@ -71,9 +84,10 @@ const filteredAnnouncements = computed(() => {
       return false
     if (categoryFilter.value !== 'all' && item.category !== categoryFilter.value)
       return false
-    if (classFilter.value === 'unassigned' && item.class_id)
+    const targetIds = getTargetIds(item)
+    if (classFilter.value === 'unassigned' && targetIds.length > 0)
       return false
-    if (classFilter.value !== 'all' && classFilter.value !== 'unassigned' && item.class_id !== classFilter.value)
+    if (classFilter.value !== 'all' && classFilter.value !== 'unassigned' && !targetIds.includes(classFilter.value))
       return false
     if (
       q
@@ -81,6 +95,11 @@ const filteredAnnouncements = computed(() => {
       && !item.body.toLowerCase().includes(q)
       && !(item.classInfo?.subject || '').toLowerCase().includes(q)
       && !(item.classInfo?.grade || '').toLowerCase().includes(q)
+      && !getTargetClasses(item).some(cls =>
+        (cls.group_name || '').toLowerCase().includes(q)
+        || cls.subject.toLowerCase().includes(q)
+        || (cls.grade || '').toLowerCase().includes(q),
+      )
     ) {
       return false
     }
@@ -320,14 +339,18 @@ function handleAnnouncementSaved() {
                   <Badge v-if="item.pinned" variant="default">
                     Pinned
                   </Badge>
-                  <Badge v-if="item.classInfo" variant="outline">
-                    {{ formatClassLabel(item.classInfo) }}
+                  <Badge v-for="cls in getTargetClasses(item)" :key="cls.id" variant="outline">
+                    {{ formatClassLabel(cls) }}
                   </Badge>
                   <Badge variant="secondary">
                     {{ announcementCategoryLabel(item.category) }}
                   </Badge>
                   <Badge v-if="!item.published" variant="outline">
                     Draft
+                  </Badge>
+                  <Badge v-if="item.event_date && item.start_time && item.end_time" variant="outline" class="gap-1">
+                    <Icon name="i-lucide-calendar-clock" class="size-3" />
+                    {{ item.event_date }} · {{ formatClockTime(item.start_time) }} – {{ formatClockTime(item.end_time) }}
                   </Badge>
                   <span class="text-xs text-muted-foreground">{{ formatDate(item.created_at) }}</span>
                 </div>

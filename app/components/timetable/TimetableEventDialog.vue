@@ -156,7 +156,7 @@ function handleSubmit() {
               id="tt-start"
               v-model="startTime"
               type="time"
-              step="900"
+              step="60"
               required
             />
           </div>
@@ -166,7 +166,7 @@ function handleSubmit() {
               id="tt-end"
               v-model="endTime"
               type="time"
-              step="900"
+              step="60"
               required
             />
           </div>

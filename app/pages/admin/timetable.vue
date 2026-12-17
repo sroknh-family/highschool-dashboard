@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { CreateTimetableEventInput } from '#shared/schemas/timetable'
-import type { ClassDTO, TimetableEventDTO, TimetableOccurrence } from '#shared/types/domain'
+import type { CreateTimetableEventInput, UpsertClassOverrideInput } from '#shared/schemas/timetable'
+import type { AnnouncementDTO, ClassDTO, ClassOverrideStatus, ClassSessionOverrideDTO, TimetableEventDTO, TimetableOccurrence } from '#shared/types/domain'
 import { addDaysToIsoDate, parseLocalIsoDate } from '#shared/utils/timetable'
 
 definePageMeta({
@@ -8,29 +8,40 @@ definePageMeta({
 })
 
 const { t, locale } = useLocale()
+const { formatClassLabel } = useFormatters()
 const {
   selectedDate,
   calendarView,
   weekStartIso,
   occurrences,
   unscheduledClasses,
+  customEvents,
+  overrides,
+  pendingMakeups,
+  announcements,
+  classes,
   hasAnyItems,
   pending,
   loadError,
   migrationMissing,
+  overridesMigrationMissing,
   savingEvent,
   deletingEvent,
   savingClass,
+  savingOverride,
   goPrev,
   goNext,
   goToday,
   setView,
   refreshAll,
+  refreshAnnouncements,
   createEvent,
   updateEvent,
   deleteEvent,
   moveOrResizeEvent,
   saveEditedClass,
+  saveClassOverride,
+  restoreClassOverride,
 } = useTimetable()
 
 const selectedOccurrence = ref<TimetableOccurrence | null>(null)
@@ -42,6 +53,14 @@ const draftEndTime = ref('17:00')
 const deletingOccurrence = ref<TimetableOccurrence | null>(null)
 const editingClass = ref<ClassDTO | null>(null)
 const showClassDialog = ref(false)
+const showOverrideDialog = ref(false)
+const overrideOccurrence = ref<TimetableOccurrence | null>(null)
+const overrideItem = ref<ClassSessionOverrideDTO | null>(null)
+const overrideDefaultStatus = ref<ClassOverrideStatus | undefined>(undefined)
+const showPendingMakeups = ref(false)
+const showAnnouncementDialog = ref(false)
+const editingAnnouncement = ref<AnnouncementDTO | null>(null)
+const showExportDialog = ref(false)
 
 const dateRangeLabel = computed(() => {
   const loc = locale.value === 'km' ? 'km-KH' : 'en-US'
@@ -62,6 +81,30 @@ function openCreateDialog(slot?: { date: string, startTime: string, endTime: str
   draftStartTime.value = slot?.startTime || '16:00'
   draftEndTime.value = slot?.endTime || '17:00'
   showEventDialog.value = true
+}
+
+function openCreateAnnouncement() {
+  editingAnnouncement.value = null
+  draftDate.value = selectedDate.value
+  draftStartTime.value = '16:00'
+  draftEndTime.value = '17:00'
+  showAnnouncementDialog.value = true
+}
+
+function handleEditAnnouncement(occ: TimetableOccurrence) {
+  if (!occ.announcement)
+    return
+  selectedOccurrence.value = null
+  editingAnnouncement.value = occ.announcement
+  showAnnouncementDialog.value = true
+}
+
+function handleAnnouncementSaved() {
+  invalidateFetchCache('admin-summary')
+  invalidateFetchCache('admin-announcements')
+  invalidateFetchCache('student-announcements')
+  notifyLiveChange(['announcements'])
+  void refreshAnnouncements()
 }
 
 function handleEditCustom(occ: TimetableOccurrence) {
@@ -139,6 +182,43 @@ async function handleSaveClass(payload: {
     editingClass.value = null
   }
 }
+
+function handleOverrideClass(occ: TimetableOccurrence) {
+  selectedOccurrence.value = null
+  overrideOccurrence.value = occ
+  overrideItem.value = occ.override ?? null
+  overrideDefaultStatus.value = undefined
+  showOverrideDialog.value = true
+}
+
+function openOverrideFromPending(item: ClassSessionOverrideDTO) {
+  showPendingMakeups.value = false
+  overrideOccurrence.value = null
+  overrideItem.value = item
+  overrideDefaultStatus.value = 'rescheduled'
+  showOverrideDialog.value = true
+}
+
+async function handleSaveOverride(payload: UpsertClassOverrideInput) {
+  const saved = await saveClassOverride(payload)
+  if (saved) {
+    showOverrideDialog.value = false
+    overrideOccurrence.value = null
+    overrideItem.value = null
+    overrideDefaultStatus.value = undefined
+  }
+}
+
+async function handleRestoreOverride(overrideId: string) {
+  selectedOccurrence.value = null
+  const ok = await restoreClassOverride(overrideId)
+  if (ok) {
+    showOverrideDialog.value = false
+    overrideOccurrence.value = null
+    overrideItem.value = null
+    overrideDefaultStatus.value = undefined
+  }
+}
 </script>
 
 <template>
@@ -169,8 +249,8 @@ async function handleSaveClass(payload: {
         </span>
       </div>
 
-      <div class="flex flex-wrap items-center gap-2 sm:gap-3">
-        <div class="hidden items-center gap-3 text-xs text-muted-foreground xl:flex">
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="hidden items-center gap-3 text-xs text-muted-foreground 2xl:flex">
           <span class="inline-flex items-center gap-1">
             <Icon name="i-lucide-lock" class="size-3.5" />
             {{ t('timetable.legendClasses') }}
@@ -184,6 +264,20 @@ async function handleSaveClass(payload: {
             {{ t('timetable.legendConflict') }}
           </span>
         </div>
+
+        <Button
+          v-if="pendingMakeups.length > 0"
+          variant="outline"
+          size="sm"
+          class="h-8 border-amber-500/40 bg-amber-500/10 px-2.5 text-xs font-medium text-amber-800 hover:bg-amber-500/15 dark:text-amber-300"
+          @click="showPendingMakeups = true"
+        >
+          <Icon name="i-lucide-calendar-clock" class="mr-1.5 size-3.5" />
+          <span>{{ t('timetable.pendingMakeups') }}</span>
+          <Badge variant="secondary" class="ml-1.5 h-4 px-1 text-[10px] tabular-nums">
+            {{ pendingMakeups.length }}
+          </Badge>
+        </Button>
 
         <div class="inline-flex rounded-lg bg-muted p-0.5">
           <button
@@ -204,18 +298,33 @@ async function handleSaveClass(payload: {
           </button>
         </div>
 
+        <Button variant="outline" size="sm" class="pressable h-8 px-2.5 text-xs" @click="showExportDialog = true">
+          <Icon name="i-lucide-calendar-arrow-down" class="mr-1.5 size-3.5" />
+          {{ t('timetable.exportCalendar') }}
+        </Button>
+
+        <Button variant="outline" size="sm" class="pressable h-8 px-2.5 text-xs" @click="openCreateAnnouncement">
+          <Icon name="i-lucide-megaphone" class="mr-1.5 size-3.5" />
+          {{ t('timetable.addAnnouncement') }}
+        </Button>
+
         <Button size="sm" class="pressable h-8 px-3 text-xs" @click="openCreateDialog()">
           <Icon name="i-lucide-plus" class="mr-1.5 size-3.5" />
-          {{ t('timetable.addBlock') }}
+          {{ t('timetable.privateBlockBtn') }}
         </Button>
       </div>
     </div>
 
-    <Alert v-if="migrationMissing" variant="destructive" class="shrink-0">
+    <Alert v-if="migrationMissing || overridesMigrationMissing" variant="destructive" class="shrink-0">
       <Icon name="i-lucide-database-zap" class="size-4" />
       <AlertTitle>Database setup required</AlertTitle>
-      <AlertDescription class="text-xs">
-        {{ t('timetable.migrationNeeded') }}
+      <AlertDescription class="space-y-0.5 text-xs">
+        <p v-if="migrationMissing">
+          {{ t('timetable.migrationNeeded') }}
+        </p>
+        <p v-if="overridesMigrationMissing">
+          {{ t('timetable.overridesMigrationNeeded') }}
+        </p>
       </AlertDescription>
     </Alert>
 
@@ -284,6 +393,9 @@ async function handleSaveClass(payload: {
       @edit-custom="handleEditCustom"
       @delete-custom="handleRequestDelete"
       @edit-class="handleEditClass"
+      @override-class="handleOverrideClass"
+      @restore-override="handleRestoreOverride"
+      @edit-announcement="handleEditAnnouncement"
     />
 
     <TimetableEventDialog
@@ -297,12 +409,84 @@ async function handleSaveClass(payload: {
       @submit="handleSaveEvent"
     />
 
+    <TimetableClassOverrideDialog
+      :open="showOverrideDialog"
+      :occurrence="overrideOccurrence"
+      :override-item="overrideItem"
+      :default-status="overrideDefaultStatus"
+      :saving="savingOverride"
+      @update:open="val => { showOverrideDialog = val; if (!val) { overrideOccurrence = null; overrideItem = null; overrideDefaultStatus = undefined } }"
+      @submit="handleSaveOverride"
+      @restore="handleRestoreOverride"
+    />
+
+    <ContentAnnouncementDialog
+      :open="showAnnouncementDialog"
+      :announcement="editingAnnouncement"
+      :classes="classes ?? []"
+      :initial-date="draftDate"
+      :initial-start-time="draftStartTime"
+      :initial-end-time="draftEndTime"
+      :default-pin-to-timetable="true"
+      @update:open="val => { showAnnouncementDialog = val; if (!val) editingAnnouncement = null }"
+      @saved="handleAnnouncementSaved"
+    />
+
     <ClassesClassFormDialog
       :open="showClassDialog"
       :class-item="editingClass"
       :saving="savingClass"
       @update:open="handleClassDialogOpenChange"
       @submit="handleSaveClass"
+    />
+
+    <!-- Pending Make-ups Dialog -->
+    <Dialog v-model:open="showPendingMakeups">
+      <DialogContent class="sm:max-w-md max-h-[85vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>{{ t('timetable.pendingMakeups') }}</DialogTitle>
+          <DialogDescription>
+            {{ t('timetable.pendingMakeupsDesc') }}
+          </DialogDescription>
+        </DialogHeader>
+        <div class="space-y-2.5">
+          <div
+            v-for="item in pendingMakeups"
+            :key="item.id"
+            class="flex flex-col gap-2 rounded-lg border bg-muted/25 p-3 text-xs sm:flex-row sm:items-center sm:justify-between"
+          >
+            <div class="space-y-0.5 min-w-0">
+              <p class="font-semibold text-foreground truncate">
+                {{ item.classInfo ? formatClassLabel(item.classInfo) : item.class_id }}
+              </p>
+              <p class="text-muted-foreground">
+                {{ t('timetable.originalDate') }}: {{ item.original_date }}
+              </p>
+              <p v-if="item.reason" class="text-foreground/80">
+                {{ item.reason }}
+              </p>
+            </div>
+            <div class="flex shrink-0 items-center gap-1.5">
+              <Button size="sm" variant="outline" class="h-7 px-2 text-xs" @click="handleRestoreOverride(item.id)">
+                {{ t('timetable.restoreClass') }}
+              </Button>
+              <Button size="sm" class="h-7 px-2.5 text-xs" @click="openOverrideFromPending(item)">
+                {{ t('timetable.scheduleMakeup') }}
+              </Button>
+            </div>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+
+    <TimetableCalendarExportDialog
+      v-model:open="showExportDialog"
+      :classes="classes ?? []"
+      :overrides="overrides ?? []"
+      :announcements="announcements ?? []"
+      :custom-events="customEvents ?? []"
+      :is-admin="true"
+      :reference-date="selectedDate"
     />
 
     <AlertDialog :open="Boolean(deletingOccurrence)" @update:open="val => { if (!val && !deletingEvent) deletingOccurrence = null }">

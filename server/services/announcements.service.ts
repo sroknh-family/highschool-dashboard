@@ -5,6 +5,32 @@ import { createError } from 'h3'
 import { listClassSummariesMap } from './classes.service'
 
 const CLASS_MIGRATION_HINT = 'Assigning an announcement to a class requires running supabase/migrations/0005_class_grade_and_student_class.sql in Supabase SQL Editor first.'
+const SCHEDULE_MIGRATION_HINT = 'Scheduling an announcement or targeting multiple classes requires running supabase/migrations/0016_class_overrides_and_announcement_schedule.sql in Supabase SQL Editor first.'
+
+interface AnnouncementRow {
+  id: string
+  title: string
+  body: string
+  category?: string | null
+  class_id?: string | null
+  target_class_ids?: string[] | null
+  pinned: boolean
+  published: boolean
+  event_date?: string | null
+  start_time?: string | null
+  end_time?: string | null
+  created_at: string
+  updated_at?: string | null
+}
+
+const FULL_ANNOUNCEMENT_COLUMNS = 'id, title, body, category, class_id, target_class_ids, pinned, published, event_date, start_time, end_time, created_at, updated_at'
+const ANNOUNCEMENT_SELECT_LADDER = [
+  FULL_ANNOUNCEMENT_COLUMNS,
+  'id, title, body, category, class_id, pinned, published, event_date, start_time, end_time, created_at, updated_at',
+  'id, title, body, category, class_id, pinned, published, created_at, updated_at',
+  'id, title, body, category, pinned, published, created_at, updated_at',
+  'id, title, body, pinned, published, created_at',
+] as const
 
 function isMissingColumnError(err: { code?: string, message?: string } | null): boolean {
   if (!err)
@@ -14,30 +40,63 @@ function isMissingColumnError(err: { code?: string, message?: string } | null): 
     || /does not exist|schema cache/i.test(err.message || '')
 }
 
+function resolveTargetClassFields(
+  targetClassIds: string[] | null | undefined,
+  classId: string | null | undefined,
+): { class_id: string | null, target_class_ids: string[] | null } | null {
+  if (targetClassIds !== undefined) {
+    const unique = [...new Set((targetClassIds ?? []).filter(Boolean))]
+    return {
+      class_id: unique.length === 1 ? unique[0]! : null,
+      target_class_ids: unique.length > 0 ? unique : null,
+    }
+  }
+  if (classId !== undefined) {
+    return {
+      class_id: classId,
+      target_class_ids: classId ? [classId] : null,
+    }
+  }
+  return null
+}
+
+function getAnnouncementTargetIds(item: Pick<AnnouncementDTO, 'class_id' | 'target_class_ids'>): string[] {
+  if (item.target_class_ids?.length)
+    return item.target_class_ids
+  return item.class_id ? [item.class_id] : []
+}
+
 function normalizeAnnouncement(
-  row: {
-    id: string
-    title: string
-    body: string
-    category?: string | null
-    class_id?: string | null
-    pinned: boolean
-    published: boolean
-    created_at: string
-    updated_at?: string | null
-  },
+  row: AnnouncementRow,
   classMap?: Map<string, ClassSummaryDTO>,
 ): AnnouncementDTO {
-  const classId = row.class_id ?? null
+  const explicitTargets = Array.isArray(row.target_class_ids)
+    ? [...new Set(row.target_class_ids.filter(Boolean))]
+    : []
+  const targetIds = explicitTargets.length > 0
+    ? explicitTargets
+    : (row.class_id ? [row.class_id] : [])
+  const targetClasses = classMap
+    ? targetIds
+        .map(id => classMap.get(id))
+        .filter((cls): cls is ClassSummaryDTO => Boolean(cls))
+    : []
+  const primaryClassId = row.class_id ?? (targetIds.length === 1 ? targetIds[0]! : null)
+
   return {
     id: row.id,
     title: row.title,
     body: row.body,
     category: (row.category || 'general') as AnnouncementCategory,
-    class_id: classId,
-    classInfo: classId && classMap ? (classMap.get(classId) ?? null) : null,
+    class_id: primaryClassId,
+    classInfo: primaryClassId && classMap ? (classMap.get(primaryClassId) ?? null) : null,
+    target_class_ids: targetIds,
+    targetClasses,
     pinned: row.pinned,
     published: row.published,
+    event_date: row.event_date ? String(row.event_date).slice(0, 10) : null,
+    start_time: row.start_time ? String(row.start_time).slice(0, 5) : null,
+    end_time: row.end_time ? String(row.end_time).slice(0, 5) : null,
     created_at: row.created_at,
     updated_at: row.updated_at || row.created_at,
   }
@@ -47,78 +106,43 @@ export async function listAnnouncements(
   supabase: SupabaseClient,
   opts: { includeDrafts: boolean, q?: string, category?: string, classId?: string, allowedClassIds?: string[] | null },
 ): Promise<AnnouncementDTO[]> {
-  let query = supabase
-    .from('announcements')
-    .select('id, title, body, category, class_id, pinned, published, created_at, updated_at')
-    .order('pinned', { ascending: false })
-    .order('created_at', { ascending: false })
+  const classMap = await listClassSummariesMap(supabase)
+  let rawRows: AnnouncementRow[] = []
+  let resolved = false
 
-  if (!opts.includeDrafts)
-    query = query.eq('published', true)
-
-  const [primaryRes, classMap] = await Promise.all([
-    query,
-    listClassSummariesMap(supabase),
-  ])
-
-  let rawRows: Array<{
-    id: string
-    title: string
-    body: string
-    category?: string | null
-    class_id?: string | null
-    pinned: boolean
-    published: boolean
-    created_at: string
-    updated_at?: string | null
-  }>
-
-  if (isMissingColumnError(primaryRes.error)) {
-    let withCatQuery = supabase
+  for (const columns of ANNOUNCEMENT_SELECT_LADDER) {
+    let query = supabase
       .from('announcements')
-      .select('id, title, body, category, pinned, published, created_at, updated_at')
+      .select(columns)
       .order('pinned', { ascending: false })
       .order('created_at', { ascending: false })
 
     if (!opts.includeDrafts)
-      withCatQuery = withCatQuery.eq('published', true)
+      query = query.eq('published', true)
 
-    const withCatRes = await withCatQuery
-    if (!withCatRes.error) {
-      rawRows = withCatRes.data ?? []
+    const res = await query
+    if (!res.error) {
+      rawRows = (res.data ?? []) as unknown as AnnouncementRow[]
+      resolved = true
+      break
     }
-    else if (isMissingColumnError(withCatRes.error)) {
-      let fallbackQuery = supabase
-        .from('announcements')
-        .select('id, title, body, pinned, published, created_at')
-        .order('pinned', { ascending: false })
-        .order('created_at', { ascending: false })
-
-      if (!opts.includeDrafts)
-        fallbackQuery = fallbackQuery.eq('published', true)
-
-      const fallbackRes = await fallbackQuery
-      if (fallbackRes.error) {
-        throw createError({ statusCode: 500, message: fallbackRes.error.message })
-      }
-      rawRows = fallbackRes.data ?? []
-    }
-    else {
-      throw createError({ statusCode: 500, message: withCatRes.error.message })
+    if (!isMissingColumnError(res.error)) {
+      throw createError({ statusCode: 500, message: res.error.message })
     }
   }
-  else {
-    if (primaryRes.error) {
-      throw createError({ statusCode: 500, message: primaryRes.error.message })
-    }
-    rawRows = primaryRes.data ?? []
+
+  if (!resolved) {
+    throw createError({ statusCode: 500, message: 'Failed to load announcements' })
   }
 
   let items = rawRows.map(row => normalizeAnnouncement(row, classMap))
 
   if (opts.allowedClassIds !== undefined && opts.allowedClassIds !== null) {
     const allowed = new Set(opts.allowedClassIds)
-    items = items.filter(a => a.class_id === null || allowed.has(a.class_id))
+    items = items.filter((a) => {
+      const targets = getAnnouncementTargetIds(a)
+      return targets.length === 0 || targets.some(id => allowed.has(id))
+    })
   }
 
   const category = String(opts.category || '').trim()
@@ -128,10 +152,10 @@ export async function listAnnouncements(
 
   const classId = String(opts.classId || '').trim()
   if (classId === 'unassigned') {
-    items = items.filter(a => !a.class_id)
+    items = items.filter(a => getAnnouncementTargetIds(a).length === 0)
   }
   else if (classId && classId !== 'all') {
-    items = items.filter(a => a.class_id === classId)
+    items = items.filter(a => getAnnouncementTargetIds(a).includes(classId))
   }
 
   const q = String(opts.q || '').trim().toLowerCase()
@@ -140,7 +164,12 @@ export async function listAnnouncements(
       a.title.toLowerCase().includes(q)
       || a.body.toLowerCase().includes(q)
       || (a.classInfo?.subject || '').toLowerCase().includes(q)
-      || (a.classInfo?.grade || '').toLowerCase().includes(q),
+      || (a.classInfo?.grade || '').toLowerCase().includes(q)
+      || (a.targetClasses?.some(cls =>
+        (cls.group_name || '').toLowerCase().includes(q)
+        || cls.subject.toLowerCase().includes(q)
+        || (cls.grade || '').toLowerCase().includes(q),
+      ) ?? false),
     )
   }
 
@@ -152,22 +181,58 @@ export async function createAnnouncement(
   userId: string,
   input: CreateAnnouncementInput,
 ): Promise<AnnouncementDTO> {
+  const targetFields = resolveTargetClassFields(input.target_class_ids, input.class_id)
+  const resolvedClassId = targetFields?.class_id ?? null
+  const resolvedTargetIds = targetFields?.target_class_ids ?? null
+
   const primaryRes = await supabase
     .from('announcements')
     .insert({
       title: input.title,
       body: input.body,
       category: input.category,
-      class_id: input.class_id ?? null,
+      class_id: resolvedClassId,
+      target_class_ids: resolvedTargetIds,
       pinned: input.pinned,
       published: input.published,
+      event_date: input.event_date ?? null,
+      start_time: input.start_time ?? null,
+      end_time: input.end_time ?? null,
       created_by: userId,
     })
-    .select('id, title, body, category, class_id, pinned, published, created_at, updated_at')
+    .select(FULL_ANNOUNCEMENT_COLUMNS)
     .single()
 
   if (isMissingColumnError(primaryRes.error)) {
-    if (input.class_id) {
+    if (
+      input.event_date
+      || input.start_time
+      || input.end_time
+      || (resolvedTargetIds && resolvedTargetIds.length > 1)
+    ) {
+      throw createError({ statusCode: 400, message: SCHEDULE_MIGRATION_HINT })
+    }
+
+    const withClassRes = await supabase
+      .from('announcements')
+      .insert({
+        title: input.title,
+        body: input.body,
+        category: input.category,
+        class_id: resolvedClassId,
+        pinned: input.pinned,
+        published: input.published,
+        created_by: userId,
+      })
+      .select('id, title, body, category, class_id, pinned, published, created_at, updated_at')
+      .single()
+
+    if (!withClassRes.error && withClassRes.data) {
+      const classMap = withClassRes.data.class_id ? await listClassSummariesMap(supabase) : undefined
+      return normalizeAnnouncement(withClassRes.data, classMap)
+    }
+
+    if (resolvedClassId) {
       throw createError({ statusCode: 400, message: CLASS_MIGRATION_HINT })
     }
 
@@ -210,7 +275,8 @@ export async function createAnnouncement(
     throw createError({ statusCode: 500, message: primaryRes.error?.message || 'Failed to create announcement' })
   }
 
-  const classMap = primaryRes.data.class_id ? await listClassSummariesMap(supabase) : undefined
+  const hasTargets = Boolean(primaryRes.data.class_id || primaryRes.data.target_class_ids?.length)
+  const classMap = hasTargets ? await listClassSummariesMap(supabase) : undefined
   return normalizeAnnouncement(primaryRes.data, classMap)
 }
 
@@ -226,12 +292,23 @@ export async function updateAnnouncement(
     updateFields.body = input.body
   if (input.category !== undefined)
     updateFields.category = input.category
-  if (input.class_id !== undefined)
-    updateFields.class_id = input.class_id
+
+  const targetFields = resolveTargetClassFields(input.target_class_ids, input.class_id)
+  if (targetFields) {
+    updateFields.class_id = targetFields.class_id
+    updateFields.target_class_ids = targetFields.target_class_ids
+  }
+
   if (input.pinned !== undefined)
     updateFields.pinned = input.pinned
   if (input.published !== undefined)
     updateFields.published = input.published
+  if (input.event_date !== undefined)
+    updateFields.event_date = input.event_date
+  if (input.start_time !== undefined)
+    updateFields.start_time = input.start_time
+  if (input.end_time !== undefined)
+    updateFields.end_time = input.end_time
 
   if (Object.keys(updateFields).length === 0) {
     throw createError({ statusCode: 400, message: 'No fields to update' })
@@ -241,11 +318,45 @@ export async function updateAnnouncement(
     .from('announcements')
     .update({ ...updateFields, updated_at: new Date().toISOString() })
     .eq('id', id)
-    .select('id, title, body, category, class_id, pinned, published, created_at, updated_at')
+    .select(FULL_ANNOUNCEMENT_COLUMNS)
     .maybeSingle()
 
   if (isMissingColumnError(primaryRes.error)) {
-    if (input.class_id !== undefined && input.class_id !== null) {
+    if (
+      input.event_date
+      || input.start_time
+      || input.end_time
+      || (targetFields?.target_class_ids && targetFields.target_class_ids.length > 1)
+    ) {
+      throw createError({ statusCode: 400, message: SCHEDULE_MIGRATION_HINT })
+    }
+
+    const withClassFields = { ...updateFields }
+    delete withClassFields.event_date
+    delete withClassFields.start_time
+    delete withClassFields.end_time
+    delete withClassFields.target_class_ids
+
+    if (Object.keys(withClassFields).length > 0) {
+      const withClassRes = await supabase
+        .from('announcements')
+        .update({ ...withClassFields, updated_at: new Date().toISOString() })
+        .eq('id', id)
+        .select('id, title, body, category, class_id, pinned, published, created_at, updated_at')
+        .maybeSingle()
+
+      if (!withClassRes.error) {
+        if (!withClassRes.data)
+          throw createError({ statusCode: 404, message: 'Announcement not found' })
+        const classMap = withClassRes.data.class_id ? await listClassSummariesMap(supabase) : undefined
+        return normalizeAnnouncement(withClassRes.data, classMap)
+      }
+      if (!isMissingColumnError(withClassRes.error)) {
+        throw createError({ statusCode: 500, message: withClassRes.error.message })
+      }
+    }
+
+    if (targetFields?.class_id) {
       throw createError({ statusCode: 400, message: CLASS_MIGRATION_HINT })
     }
 
@@ -322,7 +433,8 @@ export async function updateAnnouncement(
   if (!primaryRes.data)
     throw createError({ statusCode: 404, message: 'Announcement not found' })
 
-  const classMap = primaryRes.data.class_id ? await listClassSummariesMap(supabase) : undefined
+  const hasTargets = Boolean(primaryRes.data.class_id || primaryRes.data.target_class_ids?.length)
+  const classMap = hasTargets ? await listClassSummariesMap(supabase) : undefined
   return normalizeAnnouncement(primaryRes.data, classMap)
 }
 

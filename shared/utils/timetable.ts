@@ -1,5 +1,7 @@
 import type {
+  AnnouncementDTO,
   ClassDTO,
+  ClassSessionOverrideDTO,
   TimetableColor,
   TimetableEventDTO,
   TimetableOccurrence,
@@ -87,6 +89,7 @@ export function expandClassOccurrencesForDates(
   classes: ReadonlyArray<ClassDTO>,
   dates: ReadonlyArray<string>,
   unpaidByClassId?: ReadonlyMap<string, number>,
+  overrides?: ReadonlyArray<ClassSessionOverrideDTO>,
 ): { occurrences: TimetableOccurrence[], unscheduledClasses: ClassDTO[] } {
   const occurrences: TimetableOccurrence[] = []
   const unscheduledClasses: ClassDTO[] = []
@@ -94,10 +97,19 @@ export function expandClassOccurrencesForDates(
   const parsedDates = dates
     .map(date => ({ date, dow: parseLocalIsoDate(date)?.getDay() ?? -1 }))
     .filter(item => item.dow >= 0)
+  const visibleDateSet = new Set(parsedDates.map(item => item.date))
+
+  const overrideByKey = new Map<string, ClassSessionOverrideDTO>()
+  const activeClassMap = new Map<string, ClassDTO>()
+  for (const ov of overrides ?? []) {
+    overrideByKey.set(`${ov.class_id}:${ov.original_date}`, ov)
+  }
 
   for (const cls of classes) {
     if (!cls.active)
       continue
+
+    activeClassMap.set(cls.id, cls)
 
     const parsed = tryParseClassSchedule(cls.schedule_time)
     if (!parsed) {
@@ -114,13 +126,15 @@ export function expandClassOccurrencesForDates(
       if (!dowSet.has(dow))
         continue
 
+      const ov = overrideByKey.get(`${cls.id}:${date}`) ?? null
+
       occurrences.push({
         id: `class:${cls.id}:${date}`,
         kind: 'class',
         sourceId: cls.id,
         title: displayName,
         subtitle: cls.teacher_name,
-        note: cls.description ?? null,
+        note: ov?.reason ?? cls.description ?? null,
         color,
         date,
         startTime: parsed.startTime,
@@ -135,12 +149,107 @@ export function expandClassOccurrencesForDates(
         studentCount: cls.studentCount,
         teacherName: cls.teacher_name,
         scheduleText: cls.schedule_time,
+        cancelled: Boolean(ov),
+        overrideStatus: ov?.status ?? null,
+        override: ov,
         classItem: cls,
       })
     }
   }
 
+  for (const ov of overrides ?? []) {
+    if (ov.status !== 'rescheduled' || !ov.makeup_date || !ov.makeup_start_time || !ov.makeup_end_time)
+      continue
+    if (!visibleDateSet.has(ov.makeup_date))
+      continue
+
+    const cls = activeClassMap.get(ov.class_id)
+    if (!cls)
+      continue
+
+    const color = getSubjectColorKey(cls.subject)
+    const displayName = formatClassDisplayName(cls)
+    const unpaidCount = unpaidByClassId?.get(cls.id) ?? 0
+
+    occurrences.push({
+      id: `makeup:${ov.id}:${ov.makeup_date}`,
+      kind: 'makeup',
+      sourceId: ov.id,
+      title: displayName,
+      subtitle: cls.teacher_name,
+      note: ov.reason ?? null,
+      color,
+      date: ov.makeup_date,
+      startTime: ov.makeup_start_time.slice(0, 5),
+      endTime: ov.makeup_end_time.slice(0, 5),
+      locked: true,
+      hasConflict: false,
+      isRecurring: false,
+      repeatDays: null,
+      grade: cls.grade,
+      subject: normalizeClassSubject(cls.subject),
+      unpaidCount,
+      studentCount: cls.studentCount,
+      teacherName: cls.teacher_name,
+      scheduleText: cls.schedule_time,
+      overrideStatus: 'rescheduled',
+      override: ov,
+      originalDate: ov.original_date,
+      classItem: cls,
+    })
+  }
+
   return { occurrences, unscheduledClasses }
+}
+
+export function expandAnnouncementOccurrencesForDates(
+  announcements: ReadonlyArray<AnnouncementDTO>,
+  dates: ReadonlyArray<string>,
+  opts: { includeDrafts?: boolean } = {},
+): TimetableOccurrence[] {
+  const dateSet = new Set(dates)
+  const occurrences: TimetableOccurrence[] = []
+
+  for (const ann of announcements) {
+    if (!opts.includeDrafts && !ann.published)
+      continue
+    if (!ann.event_date || !ann.start_time || !ann.end_time)
+      continue
+    if (!dateSet.has(ann.event_date))
+      continue
+
+    const targetNames = ann.targetClasses?.length
+      ? ann.targetClasses.map(cls => formatClassDisplayName(cls))
+      : ann.classInfo
+        ? [formatClassDisplayName(ann.classInfo)]
+        : []
+    const hasTargetedClasses = Boolean(ann.target_class_ids?.length || ann.class_id)
+    const audienceLabel = targetNames.length
+      ? targetNames.join(', ')
+      : (hasTargetedClasses ? 'Selected class' : null)
+    occurrences.push({
+      id: `announcement:${ann.id}:${ann.event_date}`,
+      kind: 'announcement',
+      sourceId: ann.id,
+      title: ann.title,
+      subtitle: audienceLabel,
+      note: ann.body,
+      color: hasTargetedClasses ? 'violet' : 'amber',
+      date: ann.event_date,
+      startTime: ann.start_time.slice(0, 5),
+      endTime: ann.end_time.slice(0, 5),
+      locked: true,
+      hasConflict: false,
+      isRecurring: false,
+      repeatDays: null,
+      grade: ann.classInfo?.grade ?? ann.targetClasses?.[0]?.grade ?? null,
+      subject: ann.classInfo?.subject ?? ann.targetClasses?.[0]?.subject ?? null,
+      audienceLabel,
+      announcement: ann,
+    })
+  }
+
+  return occurrences
 }
 
 export function expandCustomOccurrencesForDates(
@@ -216,6 +325,8 @@ export function markOverlappingOccurrences(
   const byDate = new Map<string, number[]>()
 
   result.forEach((item, index) => {
+    if (item.cancelled)
+      return
     const list = byDate.get(item.date) ?? []
     list.push(index)
     byDate.set(item.date, list)

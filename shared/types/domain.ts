@@ -215,8 +215,13 @@ export interface AnnouncementDTO {
   category: AnnouncementCategory
   class_id: string | null
   classInfo: ClassSummaryDTO | null
+  target_class_ids?: string[]
+  targetClasses?: ClassSummaryDTO[]
   pinned: boolean
   published: boolean
+  event_date?: string | null
+  start_time?: string | null
+  end_time?: string | null
   created_at: string
   updated_at?: string
 }
@@ -599,9 +604,30 @@ export interface TimetableListResponseDTO {
   migrationMissing?: boolean
 }
 
+export type ClassOverrideStatus = 'cancelled' | 'rescheduled'
+
+export interface ClassSessionOverrideDTO {
+  id: string
+  class_id: string
+  classInfo?: ClassSummaryDTO | null
+  original_date: string
+  status: ClassOverrideStatus
+  reason: string | null
+  makeup_date: string | null
+  makeup_start_time: string | null
+  makeup_end_time: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface ClassOverridesResponseDTO {
+  items: ClassSessionOverrideDTO[]
+  migrationMissing?: boolean
+}
+
 export interface TimetableOccurrence {
   id: string
-  kind: 'class' | 'custom'
+  kind: 'class' | 'custom' | 'announcement' | 'makeup'
   sourceId: string
   title: string
   subtitle: string | null
@@ -620,6 +646,12 @@ export interface TimetableOccurrence {
   studentCount?: number
   teacherName?: string | null
   scheduleText?: string | null
+  cancelled?: boolean
+  overrideStatus?: ClassOverrideStatus | null
+  override?: ClassSessionOverrideDTO | null
+  announcement?: AnnouncementDTO | null
+  audienceLabel?: string | null
+  originalDate?: string | null
   classItem?: ClassDTO
   customEvent?: TimetableEventDTO
 }
