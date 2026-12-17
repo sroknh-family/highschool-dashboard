@@ -15,6 +15,7 @@ export interface InstantFetchOptions<T> {
   query?: UseFetchOptions<T>['query']
   watch?: UseFetchOptions<T>['watch']
   staleMs?: number
+  hydrateFromPayload?: boolean
 }
 
 function getPrefetchTargets(path: string): Array<{ key: string, url: string }> {
@@ -145,6 +146,8 @@ export function useInstantFetch<T>(
     lazy: true,
     dedupe: 'cancel',
     getCachedData(key, nuxtApp, ctx) {
+      if (opts.hydrateFromPayload && nuxtApp.isHydrating)
+        return nuxtApp.payload.data[key]
       if (!import.meta.client)
         return undefined
       if (!shouldUseInstantCache(ctx?.cause, fetchedAtMap.has(key)))

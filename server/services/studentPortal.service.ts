@@ -132,6 +132,17 @@ export async function getStudentPortalMe(
     academicYear: settings.academic_year,
     currentPayment,
     receipts: detail.receipts,
+    otherInvoices: detail.payments
+      .filter(payment => payment.period !== currentPeriod)
+      .map(({ id, period, amount, paid_amount, currency, status, due_date }) => ({
+        id,
+        period,
+        amount,
+        paid_amount,
+        currency,
+        status,
+        due_date,
+      })),
     paymentQrUrl: settings.payment_qr_url,
     schoolName: settings.school_name,
     paywayEnabled: Boolean(opts.paywayEnabled),
