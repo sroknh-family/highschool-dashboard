@@ -1,6 +1,6 @@
 import { SignJWT } from 'jose'
 import { describe, expect, it } from 'vitest'
-import { assertUserAccess, canBypassOriginForBearer, extractBearerToken, isAllowedOrigin, verifySessionToken } from '../server/utils/authGuard'
+import { assertUserAccess, canBypassOriginForBearer, extractBearerToken, isAllowedOrigin, verifySessionToken } from '../../server/utils/authGuard'
 
 const SECRET = 'super-secret-test-key-at-least-32-bytes'
 

@@ -2,12 +2,12 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import { cancelClassEnrollmentRequest, createClassEnrollmentRequest, reviewClassEnrollmentRequest } from '../server/services/classRequests.service'
-import { generateMonthlyInvoices, getPaymentsByMonth } from '../server/services/payments.service'
-import { getFinancialReport } from '../server/services/reports.service'
-import { getStudentPortalMe } from '../server/services/studentPortal.service'
-import { getStudentAccessScopeForUser, getStudentDetail, listStudents, updateStudentSelfProfile } from '../server/services/students.service'
-import { convertCurrencyAmount, sumClassesTuition } from '../shared/utils/tuition'
+import { cancelClassEnrollmentRequest, createClassEnrollmentRequest, reviewClassEnrollmentRequest } from '../../server/services/classRequests.service'
+import { generateMonthlyInvoices, getPaymentsByMonth } from '../../server/services/payments.service'
+import { getFinancialReport } from '../../server/services/reports.service'
+import { getStudentPortalMe } from '../../server/services/studentPortal.service'
+import { getStudentAccessScopeForUser, getStudentDetail, listStudents, updateStudentSelfProfile } from '../../server/services/students.service'
+import { convertCurrencyAmount, sumClassesTuition } from '../../shared/utils/tuition'
 
 vi.mock('h3', () => ({
   createError: (input: { statusCode?: number, message?: string }) => {

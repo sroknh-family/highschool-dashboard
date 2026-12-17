@@ -20,7 +20,7 @@ const displayUser = computed(() => ({
   >
     <SidebarHeader>
       <LayoutSidebarNavHeader />
-      <Search />
+      <LayoutQuickSearch />
     </SidebarHeader>
     <SidebarContent>
       <SidebarGroup v-for="section in navMenu" :key="section.heading">

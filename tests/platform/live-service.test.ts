@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { describe, expect, it, vi } from 'vitest'
-import { getLivePulse } from '../server/services/live.service'
-import { computeRevisionHash } from '../server/utils/liveHash'
+import { getLivePulse } from '../../server/services/live.service'
+import { computeRevisionHash } from '../../server/utils/liveHash'
 
 vi.mock('h3', () => ({
   createError: (input: { statusCode?: number, message?: string }) => {

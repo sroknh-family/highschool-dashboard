@@ -5,34 +5,34 @@ const color = useColorMode()
 <template>
   <DropdownMenu>
     <DropdownMenuTrigger as-child>
-      <Button variant="ghost" size="icon" title="Toggle Color Scheme" aria-label="button dark toggle">
-        <div class="i-ph-sun-dim-duotone dark:i-ph-moon-stars-duotone" />
+      <Button variant="ghost" size="icon" title="Toggle Color Scheme" aria-label="Toggle color scheme">
+        <Icon :name="color.value === 'dark' ? 'i-lucide-moon' : 'i-lucide-sun'" class="size-4" />
       </Button>
     </DropdownMenuTrigger>
-    <DropdownMenuContent>
+    <DropdownMenuContent align="end">
       <DropdownMenuGroup>
         <DropdownMenuItem
-          flex="~ gap-2"
+          class="flex items-center gap-2"
           :class="{ 'bg-accent text-accent-foreground': color.preference === 'light' }"
           @click="color.preference = 'light'"
         >
-          <Icon name="i-ph-sun-dim-duotone" size="16" />
+          <Icon name="i-lucide-sun" class="size-4" />
           <span>Light</span>
         </DropdownMenuItem>
         <DropdownMenuItem
-          flex="~ gap-2"
+          class="flex items-center gap-2"
           :class="{ 'bg-accent text-accent-foreground': color.preference === 'dark' }"
           @click="color.preference = 'dark'"
         >
-          <Icon name="i-ph-moon-stars-duotone" size="16" />
+          <Icon name="i-lucide-moon" class="size-4" />
           <span>Dark</span>
         </DropdownMenuItem>
         <DropdownMenuItem
-          flex="~ gap-2"
+          class="flex items-center gap-2"
           :class="{ 'bg-accent text-accent-foreground': color.preference === 'system' }"
           @click="color.preference = 'system'"
         >
-          <Icon name="i-lucide-monitor" size="16" />
+          <Icon name="i-lucide-monitor" class="size-4" />
           <span>System</span>
         </DropdownMenuItem>
       </DropdownMenuGroup>

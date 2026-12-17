@@ -8,7 +8,7 @@ import {
   REALTIME_EVENT,
   registerLocalPeer,
   unregisterLocalPeer,
-} from '../server/utils/realtime'
+} from '../../server/utils/realtime'
 
 describe('realtime websocket utilities', () => {
   it('parses cookie values from multi-cookie headers', () => {

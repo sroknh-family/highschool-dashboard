@@ -6,14 +6,14 @@ import {
 } from '#shared/constants/content'
 import { createClassSchema } from '#shared/schemas/classes'
 import { describe, expect, it, vi } from 'vitest'
-import { createClass, listClasses, updateClass } from '../server/services/classes.service'
+import { createClass, listClasses, updateClass } from '../../server/services/classes.service'
 import {
   createDocumentDownloadUrl,
   listDocuments,
   updateDocument,
   uploadDocument,
-} from '../server/services/documents.service'
-import { getStudentAccessScopeForUser, updateStudent } from '../server/services/students.service'
+} from '../../server/services/documents.service'
+import { getStudentAccessScopeForUser, updateStudent } from '../../server/services/students.service'
 
 vi.mock('h3', () => ({
   createError: (input: { statusCode?: number, message?: string }) => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { resolveDownloadFilename } from '../server/utils/documentFilename'
+import { resolveDownloadFilename } from '../../server/utils/documentFilename'
 
 describe('document download filename resolution', () => {
   it('appends missing file extension from storagePath or mimeType', () => {

@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { describe, expect, it, vi } from 'vitest'
-import { getPaymentsByMonth, upsertPayment } from '../server/services/payments.service'
-import { getFinancialReport } from '../server/services/reports.service'
+import { getPaymentsByMonth, upsertPayment } from '../../server/services/payments.service'
+import { getFinancialReport } from '../../server/services/reports.service'
 
 vi.mock('h3', () => ({
   createError: (input: { statusCode?: number, message?: string }) => {

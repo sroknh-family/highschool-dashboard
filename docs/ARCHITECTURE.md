@@ -19,14 +19,22 @@ server/                     # Layer 2 & 3: Server-only business logic & HTTP han
 └── api/**/*.ts             # Thin H3 controllers: checkOrigin -> enforceRateLimit -> requireUser -> parseBody -> service
 
 app/                        # Layer 4: Frontend UI (Vue 3 + Tailwind CSS v4 + shadcn-vue)
-├── composables/            # useAuth(), useLocale(), useSchoolSettings(), useFormatters(), useLiveSync(), useInstantFetch()
-├── components/classes/     # ClassFormDialog, ClassCard, ClassStudentsDialog
+├── composables/            # useAuth(), useLocale(), useSchoolSettings(), useFormatters(), useLiveSync(), useInstantFetch(), useAppearance(), useKeyboardShortcuts()
+├── components/base/        # BreadcrumbCustom, DarkToggle, DateRangePicker
+├── components/classes/     # ClassFormDialog, ClassCard, ClassListTable, ClassStudentsDialog
 ├── components/content/     # DocumentUploadDialog, DocumentEditDialog, DocumentFolderDialog, AnnouncementDialog
+├── components/layout/      # AppSidebar, Header, HeaderControls, QuickSearch, AppearanceSettings, SidebarNav*
 ├── components/payments/    # PaymentDialog, PaymentCardMobile, PayWayCheckoutDialog, ReceiptModal
-├── components/students/    # StudentFormDialog (multi-class, custom fee/discount/free waiver)
+├── components/students/    # StudentFormDialog
 ├── layouts/                # default (admin shell + live badges/toasts), student (mobile portal), blank (login/library/docs)
 ├── middleware/auth.ts      # UX route redirects (authoritative enforcement happens server-side on every /api/** call)
 └── pages/                  # Thin route views (/admin/**, /student, /library, /docs, /login, /pending, /403)
+
+tests/                      # Vitest test suites
+├── auth/                   # Auth guard, Telegram OIDC/webhook, OAuth state crypto, mobile codes
+├── domains/                # Classes, enrollments, tuition, ABA PayWay, documents, reports
+├── platform/               # Shared schemas, realtime, live pulse, health & backups, cache
+└── e2e/                    # Cross-domain teacher/student flows & regression suites
 ```
 
 ---

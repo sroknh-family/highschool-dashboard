@@ -1,11 +1,11 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { describe, expect, it, vi } from 'vitest'
-import { listClasses } from '../server/services/classes.service'
-import { createClassEnrollmentRequest, reviewClassEnrollmentRequest } from '../server/services/classRequests.service'
-import { generateMonthlyInvoices, getPaymentsByMonth, upsertPayment } from '../server/services/payments.service'
-import { removeStudentFromClass } from '../server/services/studentClasses.service'
-import { getStudentPortalMe } from '../server/services/studentPortal.service'
-import { createStudent, getStudentAccessScopeForUser, getStudentClassIdsForUser, listStudents, updateStudent } from '../server/services/students.service'
+import { listClasses } from '../../server/services/classes.service'
+import { createClassEnrollmentRequest, reviewClassEnrollmentRequest } from '../../server/services/classRequests.service'
+import { generateMonthlyInvoices, getPaymentsByMonth, upsertPayment } from '../../server/services/payments.service'
+import { removeStudentFromClass } from '../../server/services/studentClasses.service'
+import { getStudentPortalMe } from '../../server/services/studentPortal.service'
+import { createStudent, getStudentAccessScopeForUser, getStudentClassIdsForUser, listStudents, updateStudent } from '../../server/services/students.service'
 
 vi.mock('h3', () => ({
   createError: (input: { statusCode?: number, message?: string }) => {

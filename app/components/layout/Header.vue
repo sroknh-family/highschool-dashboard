@@ -28,25 +28,7 @@ const breadcrumbs = computed(() => {
     <div class="flex h-4 min-w-0 flex-1 items-center gap-4">
       <SidebarTrigger />
       <Separator orientation="vertical" />
-      <Breadcrumb>
-        <BreadcrumbList>
-          <template v-for="(crumb, index) in breadcrumbs" :key="crumb.href">
-            <BreadcrumbItem>
-              <BreadcrumbLink v-if="index < breadcrumbs.length - 1" as-child>
-                <NuxtLink :to="crumb.href">
-                  {{ crumb.title }}
-                </NuxtLink>
-              </BreadcrumbLink>
-              <BreadcrumbPage v-else>
-                {{ crumb.title }}
-              </BreadcrumbPage>
-            </BreadcrumbItem>
-            <BreadcrumbSeparator v-if="index < breadcrumbs.length - 1">
-              <Icon name="i-lucide-chevron-right" mode="svg" />
-            </BreadcrumbSeparator>
-          </template>
-        </BreadcrumbList>
-      </Breadcrumb>
+      <BaseBreadcrumbCustom :links="breadcrumbs" />
     </div>
     <div class="ml-auto shrink-0">
       <slot />

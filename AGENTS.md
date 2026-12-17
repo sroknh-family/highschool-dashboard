@@ -12,7 +12,7 @@ Guidance for AI coding agents working in `sroknh-highschool-dashboard` (Sroknh F
 
 ```text
 .
-├── .github/workflows/       # CI (lint, test, build)
+├── .github/workflows/       # CI (lint, typecheck, test, build)
 ├── app/
 │   ├── app.config.ts        # Nuxt icon runtime config
 │   ├── app.vue              # Root layout wrapper, SEO meta, appearance classes, G-H shortcut
@@ -21,11 +21,11 @@ Guidance for AI coding agents working in `sroknh-highschool-dashboard` (Sroknh F
 │   ├── components/
 │   │   ├── ui/              # shadcn-vue primitives library (Accordion, Dialog, Table, Chart, AutoForm, etc.)
 │   │   ├── approvals/       # FillApproveDialog, MobileCodeDialog
-│   │   ├── base/            # BreadcrumbCustom, DateRangePicker
-│   │   ├── classes/         # ClassCard, ClassFormDialog, ClassStudentsDialog
+│   │   ├── base/            # BreadcrumbCustom, DarkToggle, DateRangePicker
+│   │   ├── classes/         # ClassCard, ClassFormDialog, ClassListTable, ClassStudentsDialog
 │   │   ├── content/         # Document & announcement dialogs
 │   │   ├── dashboard/       # ClassLeaderboardCard, TodayScheduleCard
-│   │   ├── layout/          # AppSidebar, Header, HeaderControls, AppearanceSettings, SidebarNav*
+│   │   ├── layout/          # AppSidebar, Header, HeaderControls, QuickSearch, AppearanceSettings, SidebarNav*
 │   │   ├── motion/          # AnimatedNumber, CardSkeleton, EmptyState, LiveClock, Reveal, StatCard, etc.
 │   │   ├── payments/        # PaymentDialog, PaymentCardMobile, PayWayCheckoutDialog, ReceiptModal
 │   │   └── students/        # StudentFormDialog
@@ -47,7 +47,7 @@ Guidance for AI coding agents working in `sroknh-highschool-dashboard` (Sroknh F
 │   └── utils/               # Auth, JWT/OIDC, PKCE, rate limit, PayWay HMAC, realtime, upload safety
 ├── shared/                  # Shared constants, Zod schemas, domain types, pure utils
 ├── supabase/migrations/     # Ordered SQL migrations (0001..0014) + seed.sql
-├── tests/                   # Vitest unit & regression test suite
+├── tests/                   # Vitest suites organized by domain (auth, domains, platform, e2e)
 ├── eslint.config.js         # @antfu/eslint-config + @nuxt/eslint
 ├── nuxt.config.ts           # Nuxt configuration
 └── components.json          # shadcn-vue CLI configuration

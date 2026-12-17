@@ -1,6 +1,6 @@
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { TELEGRAM_ISSUER, verifyTelegramIdToken } from '../server/utils/telegramOidc'
+import { TELEGRAM_ISSUER, verifyTelegramIdToken } from '../../server/utils/telegramOidc'
 
 let privateKey: CryptoKey
 let otherPrivateKey: CryptoKey

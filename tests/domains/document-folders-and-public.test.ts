@@ -5,12 +5,12 @@ import {
   deleteDocumentFolder,
   listDocumentFolders,
   updateDocumentFolder,
-} from '../server/services/documentFolders.service'
+} from '../../server/services/documentFolders.service'
 import {
   createDocumentDownloadUrl,
   listDocuments,
   uploadDocument,
-} from '../server/services/documents.service'
+} from '../../server/services/documents.service'
 
 vi.mock('h3', () => ({
   createError: (input: { statusCode?: number, message?: string }) => {

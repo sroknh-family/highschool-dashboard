@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { generateMobileLoginCode, MOBILE_CODE_STEP_MS, normalizeMobileCode, verifyMobileLoginCode } from '../server/utils/mobileCode'
-import { patchApprovalSchema } from '../shared/schemas/approvals'
+import { generateMobileLoginCode, MOBILE_CODE_STEP_MS, normalizeMobileCode, verifyMobileLoginCode } from '../../server/utils/mobileCode'
+import { patchApprovalSchema } from '../../shared/schemas/approvals'
 
 const SECRET = 'mobile-code-test-secret-at-least-32-bytes'
 const USER_ID = '839e607c-0609-472b-86f5-04193cfdd237'

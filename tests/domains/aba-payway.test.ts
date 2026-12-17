@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   createStudentPayWayCheckout,
   verifyAndSettlePayWayTransaction,
-} from '../server/services/payway.service'
+} from '../../server/services/payway.service'
 import {
   buildPayWayCheckHashInput,
   buildPayWayPurchaseHashInput,
@@ -15,7 +15,7 @@ import {
   resolvePayWayEndpoints,
   utf8ToBase64,
   verifyPayWayWebhookSignature,
-} from '../server/utils/abaPayway'
+} from '../../server/utils/abaPayway'
 
 vi.mock('h3', () => ({
   createError: (input: { statusCode?: number, message?: string }) => {

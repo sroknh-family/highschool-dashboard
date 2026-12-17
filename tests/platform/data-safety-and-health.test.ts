@@ -1,10 +1,10 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { verifyBackupPayload } from '#shared/utils/backupIntegrity'
 import { describe, expect, it, vi } from 'vitest'
-import { deleteDocument } from '../server/services/documents.service'
-import { getSystemHealth } from '../server/services/health.service'
-import { deletePayment } from '../server/services/payments.service'
-import { exportFullBackup } from '../server/services/settings.service'
+import { deleteDocument } from '../../server/services/documents.service'
+import { getSystemHealth } from '../../server/services/health.service'
+import { deletePayment } from '../../server/services/payments.service'
+import { exportFullBackup } from '../../server/services/settings.service'
 
 vi.mock('h3', () => ({
   createError: (input: { statusCode?: number, message?: string }) => {

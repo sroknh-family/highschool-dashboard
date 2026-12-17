@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { sealOAuthState, unsealOAuthState } from '../server/utils/oauthStateCrypto'
+import { sealOAuthState, unsealOAuthState } from '../../server/utils/oauthStateCrypto'
 
 const SECRET = 'oauth-state-secret-key-at-least-32-bytes!'
 

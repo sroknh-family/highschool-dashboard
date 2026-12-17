@@ -5,7 +5,7 @@ import {
   constantTimeEqual,
   parseApprovalCallbackData,
   parseClassRequestCallbackData,
-} from '../server/utils/telegramBot'
+} from '../../server/utils/telegramBot'
 
 describe('telegram bot webhook helpers', () => {
   it('compares webhook secret tokens in constant time', () => {
