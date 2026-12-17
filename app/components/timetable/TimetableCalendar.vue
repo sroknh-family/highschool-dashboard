@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { TimetableColor, TimetableOccurrence } from '#shared/types/domain'
-import type { CalendarOptions, DateSelectArg, EventClickArg, EventDropArg, EventInput } from '@fullcalendar/core'
+import type { CalendarOptions, DateSelectArg, DayHeaderContentArg, EventClickArg, EventDropArg, EventInput } from '@fullcalendar/core'
 import type { EventResizeDoneArg } from '@fullcalendar/interaction'
 import type { TimetableViewMode } from '~/composables/useTimetable'
 import { formatClockTime } from '#shared/utils/classSchedule'
@@ -16,9 +16,11 @@ const props = withDefaults(defineProps<{
   view: TimetableViewMode
   readonly?: boolean
   showUnpaidBadges?: boolean
+  fillHeight?: boolean
 }>(), {
   readonly: false,
   showUnpaidBadges: true,
+  fillHeight: true,
 })
 
 const emit = defineEmits<{
@@ -87,8 +89,8 @@ function handleSelect(info: DateSelectArg) {
   if (toLocalIsoDate(info.end) !== date) {
     endMins = 22 * 60
   }
-  // Single-slot click defaults to a clean 60-minute block
-  if (endMins - startMins <= 15) {
+  // Single-slot click (<= 30m) defaults to a clean 60-minute block
+  if (endMins - startMins <= 30) {
     endMins = Math.min(22 * 60, startMins + 60)
   }
   calendarRef.value?.getApi().unselect()
@@ -150,8 +152,8 @@ const calendarOptions = computed<CalendarOptions>(() => ({
   allDaySlot: false,
   slotMinTime: '06:00:00',
   slotMaxTime: '22:00:00',
-  scrollTime: '07:30:00',
-  slotDuration: '00:15:00',
+  scrollTime: '07:00:00',
+  slotDuration: '00:30:00',
   snapDuration: '00:15:00',
   slotLabelInterval: '01:00:00',
   slotLabelFormat: {
@@ -168,7 +170,7 @@ const calendarOptions = computed<CalendarOptions>(() => ({
     weekday: 'short',
     day: 'numeric',
   },
-  height: 'auto',
+  height: props.fillHeight ? '100%' : 'auto',
   expandRows: true,
   nowIndicator: true,
   eventOverlap: true,
@@ -210,18 +212,49 @@ function eventOcc(arg: { event: { extendedProps: Record<string, any> } }): Timet
 function durationMinutes(occ: TimetableOccurrence): number {
   return Math.max(15, timeToMinutes(occ.endTime) - timeToMinutes(occ.startTime))
 }
+
+function headerWeekdayLabel(arg: DayHeaderContentArg): string {
+  const loc = locale.value === 'km' ? 'km-KH' : 'en-US'
+  return arg.date.toLocaleDateString(loc, { weekday: 'short' })
+}
+
+function headerDayNumber(arg: DayHeaderContentArg): number {
+  return arg.date.getDate()
+}
 </script>
 
 <template>
-  <div class="timetable-shell rounded-xl border bg-card shadow-xs overflow-hidden">
+  <div class="timetable-shell flex h-full min-h-0 flex-col overflow-hidden rounded-xl border bg-card shadow-xs">
     <ClientOnly>
-      <div class="max-h-[72vh] min-h-[460px] overflow-x-auto overflow-y-auto">
-        <div :class="view === 'week' ? 'min-w-[680px]' : 'w-full'">
+      <div class="flex-1 min-h-0 w-full overflow-x-auto">
+        <div
+          class="h-full"
+          :class="view === 'week' ? 'max-sm:min-w-[640px] sm:min-w-0 w-full' : 'w-full'"
+        >
           <FullCalendar ref="calendarRef" :options="calendarOptions">
+            <template #dayHeaderContent="arg">
+              <div class="flex flex-col items-center justify-center gap-0.5 py-0.5">
+                <span
+                  class="text-[10px] font-semibold tracking-wider uppercase"
+                  :class="arg.isToday ? 'text-primary' : 'text-muted-foreground'"
+                >
+                  {{ headerWeekdayLabel(arg) }}
+                </span>
+                <span
+                  class="inline-flex size-7 items-center justify-center rounded-full text-xs font-semibold tabular-nums transition-colors"
+                  :class="arg.isToday
+                    ? 'bg-primary text-primary-foreground shadow-xs'
+                    : 'text-foreground hover:bg-muted'"
+                >
+                  {{ headerDayNumber(arg) }}
+                </span>
+              </div>
+            </template>
+
             <template #eventContent="arg">
               <div
                 v-if="eventOcc(arg)"
-                class="flex h-full w-full flex-col justify-between gap-0.5 overflow-hidden rounded-md border px-2 py-1 text-[11px] leading-snug transition-shadow hover:shadow-xs"
+                class="flex h-full w-full flex-col justify-between gap-0.5 overflow-hidden rounded-lg border px-2 py-1 text-[11px] leading-snug transition-shadow hover:shadow-xs"
                 :class="[
                   COLOR_CARD_STYLES[eventOcc(arg)!.color],
                   eventOcc(arg)!.hasConflict ? 'ring-1 ring-amber-500/70' : '',
@@ -291,11 +324,11 @@ function durationMinutes(occ: TimetableOccurrence): number {
       </div>
 
       <template #fallback>
-        <div class="space-y-3 p-4">
+        <div class="flex h-full min-h-[420px] flex-col gap-3 p-4">
           <div class="grid grid-cols-7 gap-2">
-            <Skeleton v-for="i in 7" :key="i" class="h-8 w-full rounded-md" />
+            <Skeleton v-for="i in 7" :key="i" class="h-10 w-full rounded-md" />
           </div>
-          <div class="space-y-2">
+          <div class="flex-1 space-y-2 overflow-hidden">
             <Skeleton v-for="r in 8" :key="r" class="h-12 w-full rounded-md" />
           </div>
         </div>
@@ -306,58 +339,52 @@ function durationMinutes(occ: TimetableOccurrence): number {
 
 <style>
 .timetable-shell .fc {
-  --fc-border-color: var(--border);
+  --fc-border-color: color-mix(in oklab, var(--border) 75%, transparent);
   --fc-page-bg-color: var(--card);
   --fc-neutral-bg-color: var(--muted);
-  --fc-today-bg-color: color-mix(in oklab, var(--primary) 6%, transparent);
+  --fc-today-bg-color: color-mix(in oklab, var(--primary) 5%, transparent);
   --fc-now-indicator-color: var(--destructive);
   --fc-event-bg-color: transparent;
   --fc-event-border-color: transparent;
   --fc-event-text-color: var(--foreground);
   --fc-highlight-color: color-mix(in oklab, var(--primary) 14%, transparent);
   font-family: var(--font-sans);
+  height: 100%;
 }
 
 .timetable-shell .fc .fc-scrollgrid {
   border: none;
 }
 
-.timetable-shell .fc .fc-col-header {
-  position: sticky;
-  top: 0;
-  z-index: 4;
-  background-color: var(--card);
-}
-
 .timetable-shell .fc .fc-col-header-cell {
-  padding: 0.5rem 0.25rem;
-  background-color: color-mix(in oklab, var(--muted) 45%, var(--card));
+  padding: 0.35rem 0.25rem;
+  background-color: color-mix(in oklab, var(--muted) 35%, var(--card));
 }
 
 .timetable-shell .fc .fc-col-header-cell-cushion {
-  font-size: 0.75rem;
-  font-weight: 600;
-  color: var(--foreground);
   text-decoration: none;
+  display: block;
+  width: 100%;
 }
 
-.timetable-shell .fc .fc-day-today .fc-col-header-cell-cushion {
-  color: var(--primary);
+.timetable-shell .fc .fc-timegrid-axis {
+  width: 64px;
 }
 
 .timetable-shell .fc .fc-timegrid-slot {
-  height: 1.45rem;
+  height: 1.75rem;
 }
 
 .timetable-shell .fc .fc-timegrid-slot-minor {
-  border-top-style: dashed;
-  border-top-color: color-mix(in oklab, var(--border) 55%, transparent);
+  border-top-style: solid;
+  border-top-color: color-mix(in oklab, var(--border) 32%, transparent);
 }
 
 .timetable-shell .fc .fc-timegrid-slot-label-cushion {
-  font-size: 0.7rem;
+  font-size: 0.6875rem;
   color: var(--muted-foreground);
   font-variant-numeric: tabular-nums;
+  padding-right: 0.5rem;
 }
 
 .timetable-shell .fc .fc-timegrid-event {

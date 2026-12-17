@@ -142,64 +142,35 @@ async function handleSaveClass(payload: {
 </script>
 
 <template>
-  <div class="space-y-4">
-    <MotionReveal>
-      <div class="flex flex-wrap items-start justify-between gap-3">
-        <div class="space-y-1">
-          <h1 class="text-2xl font-bold tracking-tight">
-            {{ t('timetable.title') }}
-          </h1>
-          <p class="text-sm text-muted-foreground">
-            {{ t('timetable.description') }}
-          </p>
+  <div class="flex h-[calc(100dvh-var(--header-height)-2rem)] min-h-[540px] flex-col gap-3 lg:h-[calc(100dvh-var(--header-height)-3rem)]">
+    <!-- Single Unified Toolbar -->
+    <div class="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-xl border bg-card px-3.5 py-2.5 shadow-xs">
+      <div class="flex flex-wrap items-center gap-2 sm:gap-3">
+        <h1 class="text-base font-semibold tracking-tight sm:text-lg">
+          {{ t('timetable.title') }}
+        </h1>
+
+        <div class="flex items-center gap-1">
+          <Button variant="outline" size="sm" class="h-8 w-8 p-0" @click="goPrev">
+            <Icon name="i-lucide-chevron-left" class="size-4" />
+            <span class="sr-only">{{ t('timetable.prev') }}</span>
+          </Button>
+          <Button variant="outline" size="sm" class="h-8 px-2.5 text-xs font-medium" @click="goToday">
+            {{ t('timetable.today') }}
+          </Button>
+          <Button variant="outline" size="sm" class="h-8 w-8 p-0" @click="goNext">
+            <Icon name="i-lucide-chevron-right" class="size-4" />
+            <span class="sr-only">{{ t('timetable.next') }}</span>
+          </Button>
         </div>
 
-        <Button class="pressable" @click="openCreateDialog()">
-          <Icon name="i-lucide-plus" class="mr-1.5 size-4" />
-          {{ t('timetable.addBlock') }}
-        </Button>
-      </div>
-    </MotionReveal>
-
-    <Alert v-if="migrationMissing" variant="destructive">
-      <Icon name="i-lucide-database-zap" class="size-4" />
-      <AlertTitle>Database setup required</AlertTitle>
-      <AlertDescription class="text-xs">
-        {{ t('timetable.migrationNeeded') }}
-      </AlertDescription>
-    </Alert>
-
-    <Alert v-else-if="loadError" variant="destructive">
-      <Icon name="i-lucide-alert-circle" class="size-4" />
-      <AlertTitle>Unable to load timetable</AlertTitle>
-      <AlertDescription class="flex flex-wrap items-center justify-between gap-2 text-xs">
-        <span>{{ loadError.message }}</span>
-        <Button size="sm" variant="outline" @click="refreshAll">
-          {{ t('common.retry') }}
-        </Button>
-      </AlertDescription>
-    </Alert>
-
-    <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card px-3 py-2.5">
-      <div class="flex flex-wrap items-center gap-1.5">
-        <Button variant="outline" size="sm" class="h-8 px-2.5" @click="goPrev">
-          <Icon name="i-lucide-chevron-left" class="size-4" />
-          <span class="sr-only">{{ t('timetable.prev') }}</span>
-        </Button>
-        <Button variant="outline" size="sm" class="h-8 px-3 text-xs" @click="goToday">
-          {{ t('timetable.today') }}
-        </Button>
-        <Button variant="outline" size="sm" class="h-8 px-2.5" @click="goNext">
-          <Icon name="i-lucide-chevron-right" class="size-4" />
-          <span class="sr-only">{{ t('timetable.next') }}</span>
-        </Button>
-        <span class="ml-1.5 text-sm font-semibold text-foreground">
+        <span class="text-xs font-semibold text-foreground sm:text-sm">
           {{ dateRangeLabel }}
         </span>
       </div>
 
-      <div class="flex flex-wrap items-center gap-3">
-        <div class="hidden items-center gap-3 text-xs text-muted-foreground lg:flex">
+      <div class="flex flex-wrap items-center gap-2 sm:gap-3">
+        <div class="hidden items-center gap-3 text-xs text-muted-foreground xl:flex">
           <span class="inline-flex items-center gap-1">
             <Icon name="i-lucide-lock" class="size-3.5" />
             {{ t('timetable.legendClasses') }}
@@ -232,46 +203,75 @@ async function handleSaveClass(payload: {
             {{ t('timetable.dayView') }}
           </button>
         </div>
+
+        <Button size="sm" class="pressable h-8 px-3 text-xs" @click="openCreateDialog()">
+          <Icon name="i-lucide-plus" class="mr-1.5 size-3.5" />
+          {{ t('timetable.addBlock') }}
+        </Button>
       </div>
     </div>
 
-    <div v-if="pending && !hasAnyItems" class="space-y-3 rounded-xl border bg-card p-4">
+    <Alert v-if="migrationMissing" variant="destructive" class="shrink-0">
+      <Icon name="i-lucide-database-zap" class="size-4" />
+      <AlertTitle>Database setup required</AlertTitle>
+      <AlertDescription class="text-xs">
+        {{ t('timetable.migrationNeeded') }}
+      </AlertDescription>
+    </Alert>
+
+    <Alert v-else-if="loadError" variant="destructive" class="shrink-0">
+      <Icon name="i-lucide-alert-circle" class="size-4" />
+      <AlertTitle>Unable to load timetable</AlertTitle>
+      <AlertDescription class="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span>{{ loadError.message }}</span>
+        <Button size="sm" variant="outline" @click="refreshAll">
+          {{ t('common.retry') }}
+        </Button>
+      </AlertDescription>
+    </Alert>
+
+    <div v-if="pending && !hasAnyItems" class="flex flex-1 min-h-0 flex-col gap-3 rounded-xl border bg-card p-4">
       <div class="grid grid-cols-7 gap-2">
-        <Skeleton v-for="i in 7" :key="i" class="h-8 w-full rounded-md" />
+        <Skeleton v-for="i in 7" :key="i" class="h-10 w-full rounded-md" />
       </div>
-      <div class="space-y-2">
-        <Skeleton v-for="r in 8" :key="r" class="h-11 w-full rounded-md" />
+      <div class="flex-1 space-y-2 overflow-hidden">
+        <Skeleton v-for="r in 8" :key="r" class="h-12 w-full rounded-md" />
       </div>
     </div>
 
     <template v-else>
-      <MotionEmptyState
+      <div
         v-if="!hasAnyItems"
-        illustration="empty-docs"
-        :title="t('timetable.emptyTitle')"
-        :description="t('timetable.emptyDesc')"
+        class="flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed bg-muted/30 px-4 py-2.5"
       >
-        <template #action>
-          <Button class="pressable" @click="openCreateDialog()">
-            <Icon name="i-lucide-plus" class="mr-1.5 size-4" />
-            {{ t('timetable.addFirstBlock') }}
-          </Button>
-        </template>
-      </MotionEmptyState>
+        <div class="flex items-center gap-2.5">
+          <Icon name="i-lucide-calendar-plus" class="size-4 shrink-0 text-primary" />
+          <div class="text-xs">
+            <span class="font-medium text-foreground">{{ t('timetable.emptyTitle') }}</span>
+            <span class="ml-1.5 text-muted-foreground">{{ t('timetable.emptyDesc') }}</span>
+          </div>
+        </div>
+        <Button size="sm" variant="outline" class="pressable h-7 px-2.5 text-xs" @click="openCreateDialog()">
+          <Icon name="i-lucide-plus" class="mr-1 size-3.5" />
+          {{ t('timetable.addFirstBlock') }}
+        </Button>
+      </div>
 
-      <TimetableCalendar
-        :occurrences="occurrences"
-        :selected-date="selectedDate"
-        :view="calendarView"
-        @slot-select="openCreateDialog"
-        @event-click="occ => { selectedOccurrence = occ }"
-        @event-move="payload => moveOrResizeEvent({ ...payload, kind: 'move' })"
-        @event-resize="payload => moveOrResizeEvent({ ...payload, kind: 'resize' })"
-      />
+      <div class="relative flex-1 min-h-0">
+        <TimetableCalendar
+          :occurrences="occurrences"
+          :selected-date="selectedDate"
+          :view="calendarView"
+          @slot-select="openCreateDialog"
+          @event-click="occ => { selectedOccurrence = occ }"
+          @event-move="payload => moveOrResizeEvent({ ...payload, kind: 'move' })"
+          @event-resize="payload => moveOrResizeEvent({ ...payload, kind: 'resize' })"
+        />
+      </div>
 
       <p
         v-if="unscheduledClasses.length > 0"
-        class="flex items-center gap-1.5 text-xs text-muted-foreground"
+        class="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground"
       >
         <Icon name="i-lucide-info" class="size-3.5 shrink-0" />
         <span>{{ t('timetable.unscheduledHint', { count: unscheduledClasses.length }) }}</span>

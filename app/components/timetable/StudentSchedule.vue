@@ -115,16 +115,7 @@ function handleViewMaterials(classId: string) {
 </script>
 
 <template>
-  <div class="space-y-4">
-    <div class="space-y-0.5">
-      <h2 class="text-base font-semibold tracking-tight">
-        {{ t('timetable.studentScheduleTitle') }}
-      </h2>
-      <p class="text-xs text-muted-foreground">
-        {{ t('timetable.studentScheduleDesc') }}
-      </p>
-    </div>
-
+  <div class="space-y-3">
     <MotionCardSkeleton v-if="loading && classes.length === 0" :count="2" />
 
     <MotionEmptyState
@@ -135,20 +126,25 @@ function handleViewMaterials(classId: string) {
     />
 
     <template v-else>
-      <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card px-3 py-2.5">
-        <div class="flex flex-wrap items-center gap-1.5">
-          <Button variant="outline" size="sm" class="h-8 px-2.5" @click="goPrev">
-            <Icon name="i-lucide-chevron-left" class="size-4" />
-            <span class="sr-only">{{ t('timetable.prev') }}</span>
-          </Button>
-          <Button variant="outline" size="sm" class="h-8 px-3 text-xs" @click="goToday">
-            {{ t('timetable.today') }}
-          </Button>
-          <Button variant="outline" size="sm" class="h-8 px-2.5" @click="goNext">
-            <Icon name="i-lucide-chevron-right" class="size-4" />
-            <span class="sr-only">{{ t('timetable.next') }}</span>
-          </Button>
-          <span class="ml-1 text-xs font-semibold text-foreground sm:text-sm">
+      <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card px-3 py-2 shadow-xs">
+        <div class="flex flex-wrap items-center gap-2">
+          <h2 class="text-sm font-semibold tracking-tight sm:text-base">
+            {{ t('timetable.studentScheduleTitle') }}
+          </h2>
+          <div class="flex items-center gap-1">
+            <Button variant="outline" size="sm" class="h-8 w-8 p-0" @click="goPrev">
+              <Icon name="i-lucide-chevron-left" class="size-4" />
+              <span class="sr-only">{{ t('timetable.prev') }}</span>
+            </Button>
+            <Button variant="outline" size="sm" class="h-8 px-2.5 text-xs" @click="goToday">
+              {{ t('timetable.today') }}
+            </Button>
+            <Button variant="outline" size="sm" class="h-8 w-8 p-0" @click="goNext">
+              <Icon name="i-lucide-chevron-right" class="size-4" />
+              <span class="sr-only">{{ t('timetable.next') }}</span>
+            </Button>
+          </div>
+          <span class="text-xs font-semibold text-foreground sm:text-sm">
             {{ dateRangeLabel }}
           </span>
         </div>
@@ -173,14 +169,16 @@ function handleViewMaterials(classId: string) {
         </div>
       </div>
 
-      <TimetableCalendar
-        :occurrences="occurrences"
-        :selected-date="selectedDate"
-        :view="calendarView"
-        :readonly="true"
-        :show-unpaid-badges="false"
-        @event-click="occ => { selectedOccurrence = occ }"
-      />
+      <div class="h-[calc(100dvh-18rem)] min-h-[460px] max-h-[760px]">
+        <TimetableCalendar
+          :occurrences="occurrences"
+          :selected-date="selectedDate"
+          :view="calendarView"
+          :readonly="true"
+          :show-unpaid-badges="false"
+          @event-click="occ => { selectedOccurrence = occ }"
+        />
+      </div>
     </template>
 
     <TimetablePopover
