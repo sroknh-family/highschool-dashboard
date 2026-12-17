@@ -1,6 +1,6 @@
-import type { NavMenu, NavMenuItems } from '~/types/nav'
+import type { AdminNavSection } from '~/types/nav'
 
-export const navMenu: NavMenu[] = [
+export const navMenu: AdminNavSection[] = [
   {
     heading: 'Overview',
     headingKey: 'nav.overview',
@@ -88,5 +88,3 @@ export const navMenu: NavMenu[] = [
     ],
   },
 ]
-
-export const navMenuBottom: NavMenuItems = []

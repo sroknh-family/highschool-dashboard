@@ -51,7 +51,6 @@ export default defineNuxtConfig({
     '@vueuse/nuxt',
     '@nuxt/eslint',
     '@nuxt/icon',
-    '@pinia/nuxt',
     '@nuxtjs/color-mode',
     '@nuxt/fonts',
   ],

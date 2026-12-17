@@ -1,16 +1,15 @@
 import type { I18nKey } from '~/constants/i18n'
 
-export interface NavLink {
+export interface AdminNavItem {
   title: string
   labelKey?: I18nKey
   link: string
   icon?: string
-  new?: boolean
   badgeKey?: 'pendingApprovals' | 'unpaidAlerts'
 }
 
-export interface NavSectionTitle {
-  heading: string
+export type NavLink = AdminNavItem & {
+  new?: boolean
 }
 
 export interface NavGroup {
@@ -21,10 +20,8 @@ export interface NavGroup {
   children: NavLink[]
 }
 
-export interface NavMenu {
+export interface AdminNavSection {
   heading: string
   headingKey?: I18nKey
-  items: NavMenuItems
+  items: AdminNavItem[]
 }
-
-export declare type NavMenuItems = (NavLink | NavGroup | NavSectionTitle)[]

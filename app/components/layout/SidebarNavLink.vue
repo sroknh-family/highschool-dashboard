@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import type { AdminSummaryDTO } from '#shared/types/domain'
 import type { SidebarMenuButtonVariants } from '~/components/ui/sidebar'
-import type { NavLink } from '~/types/nav'
+import type { AdminNavItem } from '~/types/nav'
 import { useSidebar } from '~/components/ui/sidebar'
 
 const props = withDefaults(defineProps<{
-  item: NavLink
+  item: AdminNavItem
   size?: SidebarMenuButtonVariants['size']
 }>(), {
   size: 'default',
@@ -52,9 +52,6 @@ const isActive = computed(() => {
           >
             {{ unpaidAlertsCount }}
           </Badge>
-          <span v-else-if="item.new" class="ml-auto rounded-md bg-primary/15 px-1.5 py-0.5 text-[11px] font-medium text-primary leading-none">
-            New
-          </span>
         </NuxtLink>
       </SidebarMenuButton>
     </SidebarMenuItem>

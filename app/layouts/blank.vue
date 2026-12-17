@@ -1,12 +1,5 @@
-<script setup lang="ts">
-</script>
-
 <template>
-  <div>
+  <div class="min-h-svh">
     <slot />
   </div>
 </template>
-
-<style scoped>
-
-</style>

@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import type { AdminSummaryDTO, ClassDTO, StudentDTO } from '#shared/types/domain'
-import type { NavLink } from '~/types/nav'
+import type { AdminNavItem } from '~/types/nav'
 import { navMenu } from '~/constants/menus'
 
-const { metaSymbol } = useShortcuts()
+const { modifierLabel } = useShortcutModifier()
 const { t } = useLocale()
 const { formatClassLabel } = useFormatters()
 
@@ -49,15 +49,15 @@ watch(openCommand, async (isOpen) => {
     await Promise.all(tasks)
 })
 
-defineShortcuts({
-  Meta_K: () => openCommand.value = true,
+useCommandShortcut('k', () => {
+  openCommand.value = !openCommand.value
 })
 
-const navItems = computed<NavLink[]>(() => {
-  return navMenu.flatMap(group => group.items) as NavLink[]
+const navItems = computed<AdminNavItem[]>(() => {
+  return navMenu.flatMap(group => group.items)
 })
 
-function getLabel(item: NavLink): string {
+function getLabel(item: AdminNavItem): string {
   return item.labelKey ? t(item.labelKey) : item.title
 }
 
@@ -73,7 +73,7 @@ function handleSelectLink(link: string) {
       <Icon name="i-lucide-search" />
       <span class="font-normal group-data-[collapsible=icon]:hidden">{{ t('nav.quickJump') }}</span>
       <div class="ml-auto flex items-center space-x-0.5 group-data-[collapsible=icon]:hidden">
-        <Kbd>{{ metaSymbol }}</Kbd>
+        <Kbd>{{ modifierLabel }}</Kbd>
         <Kbd>K</Kbd>
       </div>
     </Button>

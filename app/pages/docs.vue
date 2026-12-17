@@ -479,6 +479,10 @@ function selectSection(id: string) {
             </Table>
           </Card>
         </section>
+
+        <footer class="border-t pt-4 text-center text-xs text-muted-foreground">
+          © {{ new Date().getFullYear() }} Sroknh Family. All rights reserved.
+        </footer>
       </main>
     </div>
   </div>

@@ -8,12 +8,12 @@ const props = defineProps<{
   }
 }>()
 
-const { theme } = useAppSettings()
+const { bodyAppearanceClass } = useAppearance()
 const route = useRoute()
 
 useHead({
   bodyAttrs: {
-    class: computed(() => `color-${theme.value?.color || 'default'} theme-${theme.value?.type || 'default'}`),
+    class: bodyAppearanceClass,
   },
 })
 

@@ -95,6 +95,9 @@ const errorMsg = computed(() => {
           <NuxtLink to="/docs" class="text-xs text-primary hover:underline">
             Read Feature Docs
           </NuxtLink>
+          <p class="pt-1 text-[11px] text-muted-foreground/80">
+            © {{ new Date().getFullYear() }} Sroknh Family
+          </p>
         </CardFooter>
       </Card>
     </MotionReveal>

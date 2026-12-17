@@ -1,6 +1,6 @@
-# Class Manager — Documentation
+# Class Manager — Sroknh Family
 
-> A production-ready web app for high school teachers managing extra-school classes (Grades 7–12), student tuition payments, KHQR / ABA PayWay online checkout, study materials organized by grade & academic year, and bilingual English / Khmer (`EN / ខ្មែរ`) workflows.
+> A production-ready web app built by **Sroknh Family** for high school teachers managing extra-school classes (Grades 7–12), student tuition payments, KHQR / ABA PayWay online checkout, study materials organized by grade & academic year, and bilingual English / Khmer (`EN / ខ្មែរ`) workflows.
 
 ---
 
@@ -9,7 +9,6 @@
 - **In-App Docs**: Visit `/docs` on your deployed domain (publicly readable without login)
 - **Architecture Reference**: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
 - **Troubleshooting Playbook**: [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md)
-- **License & Attributions**: [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)
 
 ### Jump to a Feature
 
@@ -214,3 +213,9 @@ pnpm build        # Build Cloudflare Workers bundle (cloudflare_module preset)
 | Unexpected 500 error or bug report needed | Server/network/configuration issue | Copy the `ERR-...` code or click **Copy Support Report** in `/admin/settings` → System Health |
 
 For deep step-by-step debugging procedures, see [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md).
+
+---
+
+## License
+
+Copyright © 2026 Sroknh Family. All rights reserved. Proprietary software — see [`LICENSE`](LICENSE).

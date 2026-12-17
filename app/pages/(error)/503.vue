@@ -1,4 +1,4 @@
-<script setup>
+<script setup lang="ts">
 definePageMeta({
   layout: 'blank',
 })
@@ -7,28 +7,32 @@ const router = useRouter()
 </script>
 
 <template>
-  <div class="h-svh">
-    <div class="m-auto h-full w-full flex flex-col items-center justify-center gap-2">
-      <h1 class="text-[7rem] font-bold leading-tight">
-        503
-      </h1>
-      <span class="font-medium">Website is under maintenance!</span>
-      <p class="text-center text-muted-foreground">
-        The site is not available at the moment. <br>
-        We'll be back online shortly.
-      </p>
-      <div class="mt-6 flex gap-4">
-        <Button variant="outline" @click="router.back()">
-          Go Back
-        </Button>
-        <Button @click="router.push('/')">
-          Back to Home
-        </Button>
-      </div>
-    </div>
+  <div class="flex min-h-svh items-center justify-center bg-muted/30 p-4">
+    <MotionReveal class="w-full max-w-md">
+      <Card class="motion-card text-center">
+        <CardHeader class="space-y-3">
+          <div class="mx-auto flex size-12 items-center justify-center rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400">
+            <Icon name="i-lucide-wrench" class="size-6" />
+          </div>
+          <p class="text-sm font-semibold tracking-widest text-muted-foreground uppercase">
+            Error 503
+          </p>
+          <CardTitle class="text-2xl">
+            Service unavailable
+          </CardTitle>
+          <CardDescription>
+            The site is temporarily under maintenance. Please check back in a few moments.
+          </CardDescription>
+        </CardHeader>
+        <CardFooter class="flex justify-center gap-3">
+          <Button variant="outline" class="pressable" @click="router.back()">
+            Go Back
+          </Button>
+          <Button class="pressable" @click="navigateTo('/')">
+            Back to Home
+          </Button>
+        </CardFooter>
+      </Card>
+    </MotionReveal>
   </div>
 </template>
-
-<style scoped>
-
-</style>
