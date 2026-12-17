@@ -16,6 +16,7 @@ const MONITORED_TABLES: Array<{ table: string, migrationHint: string }> = [
   { table: 'document_folders', migrationHint: '0011_document_folders_and_public.sql' },
   { table: 'class_enrollment_requests', migrationHint: '0012_class_enrollment_requests.sql' },
   { table: 'payway_transactions', migrationHint: '0014_payway_transactions.sql' },
+  { table: 'timetable_events', migrationHint: '0015_timetable_events.sql' },
 ]
 
 function isMissingTableError(err: { code?: string, message?: string } | null): boolean {

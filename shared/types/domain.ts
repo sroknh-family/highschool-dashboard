@@ -577,3 +577,49 @@ export interface SystemHealthDTO {
     daysSinceBackup: number | null
   }
 }
+
+export type TimetableColor = 'blue' | 'emerald' | 'amber' | 'rose' | 'violet' | 'slate'
+
+export interface TimetableEventDTO {
+  id: string
+  teacher_id: string
+  title: string
+  note: string | null
+  color: TimetableColor
+  start_time: string
+  end_time: string
+  event_date: string | null
+  repeat_days: number[] | null
+  created_at: string
+  updated_at: string
+}
+
+export interface TimetableListResponseDTO {
+  items: TimetableEventDTO[]
+  migrationMissing?: boolean
+}
+
+export interface TimetableOccurrence {
+  id: string
+  kind: 'class' | 'custom'
+  sourceId: string
+  title: string
+  subtitle: string | null
+  note: string | null
+  color: TimetableColor
+  date: string
+  startTime: string
+  endTime: string
+  locked: boolean
+  hasConflict: boolean
+  isRecurring: boolean
+  repeatDays?: number[] | null
+  grade?: string | null
+  subject?: string | null
+  unpaidCount?: number
+  studentCount?: number
+  teacherName?: string | null
+  scheduleText?: string | null
+  classItem?: ClassDTO
+  customEvent?: TimetableEventDTO
+}

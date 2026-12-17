@@ -36,6 +36,12 @@ export const navMenu: AdminNavSection[] = [
         icon: 'i-lucide-book-open',
         link: '/admin/classes',
       },
+      {
+        title: 'Timetable',
+        labelKey: 'nav.timetable',
+        icon: 'i-lucide-calendar-days',
+        link: '/admin/timetable',
+      },
     ],
   },
   {

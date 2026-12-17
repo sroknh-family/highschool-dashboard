@@ -23,6 +23,10 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@fullcalendar/core": "^6.1.22",
+    "@fullcalendar/interaction": "^6.1.22",
+    "@fullcalendar/timegrid": "^6.1.22",
+    "@fullcalendar/vue3": "^6.1.22",
     "@iconify-json/lucide": "^1.2.68",
     "@internationalized/date": "^3.10.0",
     "@number-flow/vue": "^0.4.8",

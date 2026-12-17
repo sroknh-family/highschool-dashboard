@@ -24,6 +24,12 @@ function getPrefetchTargets(path: string): Array<{ key: string, url: string }> {
       return [{ key: 'admin-summary', url: '/api/admin/summary' }]
     case '/admin/classes':
       return [{ key: 'admin-classes', url: '/api/classes' }]
+    case '/admin/timetable':
+      return [
+        { key: 'admin-timetable', url: '/api/timetable' },
+        { key: 'admin-classes', url: '/api/classes' },
+        { key: 'admin-summary', url: '/api/admin/summary' },
+      ]
     case '/admin/students':
       return [
         { key: 'admin-students', url: '/api/students' },

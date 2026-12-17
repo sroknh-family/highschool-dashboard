@@ -48,6 +48,26 @@ const DEFAULT_SCHEDULE: { days: ClassDayKey[], startTime: string, endTime: strin
   endTime: '17:00',
 }
 
+export const CLASS_DAY_TO_JS_DOW: Record<ClassDayKey, number> = {
+  Sun: 0,
+  Mon: 1,
+  Tue: 2,
+  Wed: 3,
+  Thu: 4,
+  Fri: 5,
+  Sat: 6,
+}
+
+export const JS_DOW_TO_CLASS_DAY: Record<number, ClassDayKey> = {
+  0: 'Sun',
+  1: 'Mon',
+  2: 'Tue',
+  3: 'Wed',
+  4: 'Thu',
+  5: 'Fri',
+  6: 'Sat',
+}
+
 export function sortClassDays(days: Iterable<ClassDayKey>): ClassDayKey[] {
   const picked = new Set(days)
   return DAY_ORDER.filter(day => picked.has(day))
@@ -126,14 +146,14 @@ function minutesToHhmm(totalMinutes: number): string {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
 }
 
-export function parseClassSchedule(raw: string | null | undefined): {
-  days: ClassDayKey[]
-  startTime: string
-  endTime: string
+function parseScheduleParts(raw: string | null | undefined): {
+  days: ClassDayKey[] | null
+  startTime: string | null
+  endTime: string | null
 } {
   const text = String(raw || '').trim()
   if (!text)
-    return { days: [...DEFAULT_SCHEDULE.days], startTime: DEFAULT_SCHEDULE.startTime, endTime: DEFAULT_SCHEDULE.endTime }
+    return { days: null, startTime: null, endTime: null }
 
   const pickedDays = new Set<ClassDayKey>()
 
@@ -165,8 +185,8 @@ export function parseClassSchedule(raw: string | null | undefined): {
     }
   }
 
-  let startTime = DEFAULT_SCHEDULE.startTime
-  let endTime = DEFAULT_SCHEDULE.endTime
+  let startTime: string | null = null
+  let endTime: string | null = null
 
   const timeRangeRegex = /(\d{1,2})(?::(\d{2}))?\s*(?:(am|pm)\s*)?(?:[\-–—]|to)\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i
   const timeMatch = timeRangeRegex.exec(text)
@@ -208,8 +228,36 @@ export function parseClassSchedule(raw: string | null | undefined): {
   }
 
   return {
-    days: pickedDays.size > 0 ? sortClassDays(pickedDays) : [...DEFAULT_SCHEDULE.days],
+    days: pickedDays.size > 0 ? sortClassDays(pickedDays) : null,
     startTime,
     endTime,
+  }
+}
+
+export function tryParseClassSchedule(raw: string | null | undefined): {
+  days: ClassDayKey[]
+  startTime: string
+  endTime: string
+} | null {
+  const parts = parseScheduleParts(raw)
+  if (!parts.days || !parts.startTime || !parts.endTime)
+    return null
+  return {
+    days: parts.days,
+    startTime: parts.startTime,
+    endTime: parts.endTime,
+  }
+}
+
+export function parseClassSchedule(raw: string | null | undefined): {
+  days: ClassDayKey[]
+  startTime: string
+  endTime: string
+} {
+  const parts = parseScheduleParts(raw)
+  return {
+    days: parts.days ?? [...DEFAULT_SCHEDULE.days],
+    startTime: parts.startTime ?? DEFAULT_SCHEDULE.startTime,
+    endTime: parts.endTime ?? DEFAULT_SCHEDULE.endTime,
   }
 }

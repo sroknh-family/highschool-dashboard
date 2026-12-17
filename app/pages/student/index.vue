@@ -135,7 +135,7 @@ watch(() => portalMe.value?.receipts, (receipts) => {
   knownReceiptIdsSet = nextIds
 }, { immediate: true })
 
-const activeTab = ref<'classes' | 'documents' | 'tuition'>('classes')
+const activeTab = ref<'classes' | 'schedule' | 'documents' | 'tuition'>('classes')
 const showAllAnnouncements = ref(false)
 const showKhqrDialog = ref(false)
 const showPayWayDialog = ref(false)
@@ -494,9 +494,19 @@ async function saveProfile() {
 }
 
 const route = useRoute()
+const router = useRouter()
+
+function selectStudentTab(tab: 'classes' | 'schedule' | 'documents' | 'tuition') {
+  activeTab.value = tab
+  const nextQuery: Record<string, string> = {}
+  if (tab !== 'classes') {
+    nextQuery.tab = tab
+  }
+  void router.replace({ query: nextQuery })
+}
 
 function syncRouteState() {
-  if (route.query.tab === 'tuition' || route.query.tab === 'documents' || route.query.tab === 'classes') {
+  if (route.query.tab === 'tuition' || route.query.tab === 'documents' || route.query.tab === 'classes' || route.query.tab === 'schedule') {
     activeTab.value = route.query.tab
   }
   const returnTran = typeof route.query.payway_tran === 'string' ? route.query.payway_tran.trim() : ''
@@ -627,13 +637,13 @@ function handlePayWayOpenChange(val: boolean) {
       </AlertDescription>
     </Alert>
 
-    <!-- 3-Tab Segmented Navigation -->
-    <div class="grid grid-cols-3 gap-1 rounded-xl bg-muted/60 p-1">
+    <!-- 4-Tab Segmented Navigation -->
+    <div class="grid grid-cols-2 gap-1 rounded-xl bg-muted/60 p-1 sm:grid-cols-4">
       <button
         type="button"
         class="flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-colors"
         :class="activeTab === 'classes' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'"
-        @click="activeTab = 'classes'"
+        @click="selectStudentTab('classes')"
       >
         <Icon name="i-lucide-book-open" class="size-4" />
         <span>{{ t('nav.classes') }}</span>
@@ -641,8 +651,17 @@ function handlePayWayOpenChange(val: boolean) {
       <button
         type="button"
         class="flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-colors"
+        :class="activeTab === 'schedule' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'"
+        @click="selectStudentTab('schedule')"
+      >
+        <Icon name="i-lucide-calendar-days" class="size-4" />
+        <span>{{ t('portal.schedule') }}</span>
+      </button>
+      <button
+        type="button"
+        class="flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-colors"
         :class="activeTab === 'documents' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'"
-        @click="activeTab = 'documents'"
+        @click="selectStudentTab('documents')"
       >
         <Icon name="i-lucide-folder-open" class="size-4" />
         <span>{{ t('nav.documents') }}</span>
@@ -651,7 +670,7 @@ function handlePayWayOpenChange(val: boolean) {
         type="button"
         class="flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-colors"
         :class="activeTab === 'tuition' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'"
-        @click="activeTab = 'tuition'"
+        @click="selectStudentTab('tuition')"
       >
         <Icon name="i-lucide-credit-card" class="size-4" />
         <span>Tuition</span>
@@ -889,7 +908,16 @@ function handlePayWayOpenChange(val: boolean) {
       </section>
     </div>
 
-    <!-- TAB 2: DOCUMENTS & FOLDERS -->
+    <!-- TAB 2: WEEKLY CLASS SCHEDULE (READ-ONLY) -->
+    <div v-else-if="activeTab === 'schedule'">
+      <TimetableStudentSchedule
+        :classes="classes ?? []"
+        :loading="!classes && !portalMe"
+        @open-materials="openClassMaterials"
+      />
+    </div>
+
+    <!-- TAB 3: DOCUMENTS & FOLDERS -->
     <div v-else-if="activeTab === 'documents'" class="space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="space-y-0.5">
