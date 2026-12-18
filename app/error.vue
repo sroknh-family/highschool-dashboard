@@ -39,6 +39,8 @@ function handleClear() {
   clearError({ redirect: '/' })
 }
 
+const copied = ref(false)
+
 async function copyDiagnostics() {
   const lines = [
     `Reference: ${errorRef.value}`,
@@ -50,7 +52,11 @@ async function copyDiagnostics() {
   ]
   try {
     await navigator.clipboard.writeText(lines.join('\n'))
+    copied.value = true
     toast.success('Diagnostic details copied')
+    setTimeout(() => {
+      copied.value = false
+    }, 2000)
   }
   catch {
     toast.info(`Reference: ${errorRef.value}`)
@@ -60,37 +66,51 @@ async function copyDiagnostics() {
 
 <template>
   <div class="flex min-h-svh items-center justify-center bg-muted/30 p-4">
-    <MotionReveal class="w-full max-w-md">
+    <MotionReveal variant="scale" class="w-full max-w-md">
       <Card class="motion-card text-center">
         <CardHeader class="space-y-3">
-          <div class="mx-auto flex size-12 items-center justify-center rounded-full bg-destructive/10 text-destructive">
-            <Icon name="i-lucide-alert-triangle" class="size-6" />
-          </div>
-          <p class="text-sm font-semibold tracking-widest text-muted-foreground uppercase">
-            Error {{ statusCode }}
-          </p>
-          <CardTitle class="text-2xl">
-            {{ statusCode === 404 ? 'Page not found' : 'Something went wrong' }}
-          </CardTitle>
-          <CardDescription>
-            {{ safeMessage }}
-          </CardDescription>
-          <p class="font-mono text-xs text-muted-foreground">
-            Ref: {{ errorRef }}
-          </p>
+          <MotionReveal variant="scale" :delay="40">
+            <div class="mx-auto flex size-12 items-center justify-center rounded-full bg-destructive/10 text-destructive">
+              <Icon name="i-lucide-alert-triangle" class="size-6" />
+            </div>
+          </MotionReveal>
+          <MotionReveal :delay="90">
+            <Transition name="fade-swap" mode="out-in">
+              <div :key="statusCode" class="space-y-2">
+                <p class="text-sm font-semibold tracking-widest text-muted-foreground uppercase">
+                  Error {{ statusCode }}
+                </p>
+                <CardTitle class="text-2xl">
+                  {{ statusCode === 404 ? 'Page not found' : 'Something went wrong' }}
+                </CardTitle>
+                <CardDescription>
+                  {{ safeMessage }}
+                </CardDescription>
+                <p class="font-mono text-xs text-muted-foreground">
+                  Ref: {{ errorRef }}
+                </p>
+              </div>
+            </Transition>
+          </MotionReveal>
         </CardHeader>
-        <CardFooter class="flex flex-wrap justify-center gap-2">
-          <Button variant="outline" class="pressable" @click="copyDiagnostics">
-            <Icon name="i-lucide-copy" class="mr-1.5 size-4" />
-            Copy Diagnostic Info
-          </Button>
-          <Button variant="outline" class="pressable" @click="handleReload">
-            Reload
-          </Button>
-          <Button class="pressable" @click="handleClear">
-            Back to Home
-          </Button>
-        </CardFooter>
+        <MotionReveal :delay="140">
+          <CardFooter class="flex flex-wrap justify-center gap-2">
+            <Button variant="outline" class="motion-pill pressable" @click="copyDiagnostics">
+              <Transition name="fade-swap" mode="out-in">
+                <span :key="copied ? 'copied' : 'copy'" class="inline-flex items-center">
+                  <Icon :name="copied ? 'i-lucide-check' : 'i-lucide-copy'" class="mr-1.5 size-4" />
+                  {{ copied ? 'Copied' : 'Copy Diagnostic Info' }}
+                </span>
+              </Transition>
+            </Button>
+            <Button variant="outline" class="motion-pill pressable" @click="handleReload">
+              Reload
+            </Button>
+            <Button class="motion-pill pressable" @click="handleClear">
+              Back to Home
+            </Button>
+          </CardFooter>
+        </MotionReveal>
       </Card>
     </MotionReveal>
   </div>

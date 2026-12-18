@@ -649,10 +649,10 @@ async function confirmRemoveStudent() {
     <MotionReveal :delay="160">
       <Tabs v-model="activeTab" class="space-y-4">
         <TabsList>
-          <TabsTrigger value="all">
+          <TabsTrigger value="all" class="motion-pill pressable">
             {{ t('common.all') }}
           </TabsTrigger>
-          <TabsTrigger value="alerts" class="gap-2">
+          <TabsTrigger value="alerts" class="motion-pill pressable gap-2">
             <span>{{ t('dashboard.unpaidAlerts') }}</span>
             <Transition name="fade-swap">
               <Badge v-if="alertItems.length > 0" variant="destructive" class="h-5 px-1.5 text-xs tabular-nums">
@@ -691,39 +691,47 @@ async function confirmRemoveStudent() {
           </div>
 
           <!-- Mobile cards -->
-          <MotionCardSkeleton v-if="pending && !data" :count="3" class="md:hidden" />
-
-          <TransitionGroup
-            v-else
-            name="list"
-            tag="div"
-            class="flex flex-col gap-3 md:hidden"
-          >
-            <PaymentsPaymentCardMobile
-              v-for="item in filteredItems"
-              :key="item.studentId"
-              :item="item"
-              mode="all"
-              :busy="busyStudentId === item.studentId"
-              :highlighted="recentlyUpdatedId === item.studentId"
-              @pay-full="markFullPaid"
-              @partial-pay="editingItem = $event"
-              @mark-unpaid="markUnpaid"
-              @delete="requestClearPayment"
-              @remove="requestRemoveStudent"
-              @edit-class="openAssignClass"
-              @view-receipt="id => openReceiptModal(id)"
+          <Transition name="fade-swap" mode="out-in">
+            <MotionCardSkeleton
+              v-if="pending && !data"
+              :key="`all-mobile-loading-${selectedMonth}`"
+              :count="3"
+              class="md:hidden"
             />
 
-            <MotionEmptyState
-              v-if="filteredItems.length === 0"
-              key="empty-all-mobile"
-              illustration="empty-students"
-              size="md"
-              card
-              :description="search || statusFilter !== 'all' || classFilter !== 'all' ? 'No students match your filter.' : 'No active students found.'"
-            />
-          </TransitionGroup>
+            <TransitionGroup
+              v-else
+              :key="`all-mobile-list-${selectedMonth}`"
+              name="list"
+              tag="div"
+              class="flex flex-col gap-3 md:hidden"
+            >
+              <PaymentsPaymentCardMobile
+                v-for="item in filteredItems"
+                :key="item.studentId"
+                :item="item"
+                mode="all"
+                :busy="busyStudentId === item.studentId"
+                :highlighted="recentlyUpdatedId === item.studentId"
+                @pay-full="markFullPaid"
+                @partial-pay="editingItem = $event"
+                @mark-unpaid="markUnpaid"
+                @delete="requestClearPayment"
+                @remove="requestRemoveStudent"
+                @edit-class="openAssignClass"
+                @view-receipt="id => openReceiptModal(id)"
+              />
+
+              <MotionEmptyState
+                v-if="filteredItems.length === 0"
+                key="empty-all-mobile"
+                illustration="empty-students"
+                size="md"
+                card
+                :description="search || statusFilter !== 'all' || classFilter !== 'all' ? 'No students match your filter.' : 'No active students found.'"
+              />
+            </TransitionGroup>
+          </Transition>
 
           <!-- Desktop table -->
           <Card class="hidden overflow-hidden md:block">
@@ -740,178 +748,187 @@ async function confirmRemoveStudent() {
                   </TableHead>
                 </TableRow>
               </TableHeader>
-              <MotionTableSkeleton v-if="pending && !data" :columns="6" :rows="4" />
-              <TransitionGroup
-                v-else
-                tag="tbody"
-                name="list"
-                data-slot="table-body"
-                class="[&_tr:last-child]:border-0"
-              >
-                <TableRow
-                  v-for="item in filteredItems"
-                  :key="item.studentId"
-                  :class="recentlyUpdatedId === item.studentId ? 'row-updated' : ''"
+              <Transition name="fade-swap" mode="out-in">
+                <MotionTableSkeleton
+                  v-if="pending && !data"
+                  :key="`all-table-loading-${selectedMonth}`"
+                  :columns="6"
+                  :rows="4"
+                />
+                <TransitionGroup
+                  v-else
+                  :key="`all-table-body-${selectedMonth}`"
+                  tag="tbody"
+                  name="list"
+                  data-slot="table-body"
+                  class="[&_tr:last-child]:border-0"
                 >
-                  <TableCell class="font-medium">
-                    <NuxtLink :to="`/admin/students/${item.studentId}`" class="hover:underline">
-                      {{ item.fullName }}
-                    </NuxtLink>
-                    <p v-if="item.studentCode" class="font-mono text-[11px] text-muted-foreground">
-                      {{ item.studentCode }}
-                    </p>
-                    <p v-if="item.note" class="max-w-[220px] truncate text-[11px] text-muted-foreground">
-                      {{ item.note }}
-                    </p>
-                  </TableCell>
-                  <TableCell>
-                    <button
-                      type="button"
-                      class="inline-flex flex-wrap items-center gap-1 rounded-md border px-2 py-0.5 text-left text-xs transition-colors hover:bg-muted"
-                      :class="item.classes.length > 0 ? 'border-border text-foreground' : 'border-dashed border-muted-foreground/40 text-muted-foreground'"
-                      @click="openAssignClass(item)"
-                    >
-                      <span v-if="item.classes.length > 0">
-                        {{ item.classes.map(c => formatClassLabel(c)).join(' + ') }}
-                      </span>
-                      <span v-else>Set class</span>
-                    </button>
-                  </TableCell>
-                  <TableCell class="min-w-[140px] space-y-1.5 tabular-nums">
-                    <div class="text-xs">
-                      <span class="font-semibold text-foreground">{{ formatMoney(item.paidAmount, item.currency) }}</span>
-                      <span class="text-muted-foreground"> / {{ formatMoney(item.amount, item.currency) }}</span>
-                    </div>
-                    <MotionProgressBar
-                      :value="item.paidAmount"
-                      :max="item.amount"
-                      :tone="item.status === 'paid' || item.status === 'waived' ? 'emerald' : item.status === 'partial' ? 'amber' : 'destructive'"
-                    />
-                  </TableCell>
-                  <TableCell class="font-semibold tabular-nums" :class="item.remaining > 0 ? 'text-destructive' : 'text-muted-foreground'">
-                    {{ formatMoney(item.remaining, item.currency) }}
-                  </TableCell>
-                  <TableCell>
-                    <div class="space-y-1">
-                      <Badge :variant="statusBadgeVariant(item.status)" class="capitalize">
-                        {{ t(`status.${item.status}` as any) }}
-                      </Badge>
-                      <p v-if="item.paidAmount > 0" class="text-[11px] text-muted-foreground">
-                        {{ formatPaymentMethod(item.paymentMethod) }}
-                        <span v-if="item.referenceNo" class="font-mono text-foreground/80"> · {{ item.referenceNo }}</span>
+                  <TableRow
+                    v-for="item in filteredItems"
+                    :key="item.studentId"
+                    class="motion-row"
+                    :class="recentlyUpdatedId === item.studentId ? 'row-updated' : ''"
+                  >
+                    <TableCell class="font-medium">
+                      <NuxtLink :to="`/admin/students/${item.studentId}`" class="hover:underline">
+                        {{ item.fullName }}
+                      </NuxtLink>
+                      <p v-if="item.studentCode" class="font-mono text-[11px] text-muted-foreground">
+                        {{ item.studentCode }}
                       </p>
-                      <p v-else-if="item.dueDate" class="text-[11px] text-muted-foreground tabular-nums">
-                        {{ t('payments.dueDate') }}: {{ item.dueDate }}
+                      <p v-if="item.note" class="max-w-[220px] truncate text-[11px] text-muted-foreground">
+                        {{ item.note }}
                       </p>
-                    </div>
-                  </TableCell>
-                  <TableCell class="text-right">
-                    <div class="flex items-center justify-end gap-1.5">
-                      <Button
-                        v-if="item.status !== 'paid' && item.status !== 'waived'"
-                        size="sm"
-                        class="pressable"
-                        :disabled="busyStudentId === item.studentId"
-                        @click="markFullPaid(item)"
-                      >
-                        {{ t('payments.payFull') }}
-                      </Button>
-                      <Button
-                        v-else-if="item.latestReceiptId"
-                        size="sm"
-                        variant="outline"
-                        class="pressable"
-                        @click="openReceiptModal(item.latestReceiptId)"
-                      >
-                        <Icon name="i-lucide-receipt" class="mr-1.5 size-3.5" />
-                        {{ t('dashboard.viewReceipt') }}
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        class="pressable"
-                        :disabled="busyStudentId === item.studentId"
-                        @click="editingItem = item"
-                      >
-                        {{ item.status === 'paid' ? t('common.edit') : t('payments.partialPay') }}
-                      </Button>
-                      <Button
-                        v-if="item.latestReceiptId && item.status !== 'paid' && item.status !== 'waived'"
+                    </TableCell>
+                    <TableCell>
+                      <button
                         type="button"
-                        size="icon"
-                        variant="ghost"
-                        class="size-8 text-muted-foreground"
-                        :title="t('dashboard.viewReceipt')"
-                        @click="openReceiptModal(item.latestReceiptId)"
+                        class="motion-pill pressable inline-flex flex-wrap items-center gap-1 rounded-md border px-2 py-0.5 text-left text-xs transition-colors hover:bg-muted"
+                        :class="item.classes.length > 0 ? 'border-border text-foreground' : 'border-dashed border-muted-foreground/40 text-muted-foreground'"
+                        @click="openAssignClass(item)"
                       >
-                        <Icon name="i-lucide-receipt" class="size-3.5" />
-                      </Button>
-                      <DropdownMenu>
-                        <DropdownMenuTrigger as-child>
-                          <Button
-                            type="button"
-                            size="icon"
-                            variant="ghost"
-                            class="size-8 text-muted-foreground"
-                            :disabled="busyStudentId === item.studentId"
-                            aria-label="More actions"
-                          >
-                            <Icon name="i-lucide-more-horizontal" class="size-4" />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                          <DropdownMenuItem @click="editingItem = item">
-                            <Icon name="i-lucide-pencil" class="mr-2 size-4" />
-                            {{ t('payments.partialPay') }}
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            v-if="item.latestReceiptId"
-                            @click="openReceiptModal(item.latestReceiptId)"
-                          >
-                            <Icon name="i-lucide-receipt" class="mr-2 size-4" />
-                            {{ t('dashboard.viewReceipt') }}
-                          </DropdownMenuItem>
-                          <DropdownMenuItem @click="openAssignClass(item)">
-                            <Icon name="i-lucide-book-open" class="mr-2 size-4" />
-                            Assign Class
-                          </DropdownMenuItem>
-                          <DropdownMenuItem @click="navigateTo(`/admin/students/${item.studentId}`)">
-                            <Icon name="i-lucide-user" class="mr-2 size-4" />
-                            Student Profile
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            v-if="item.status !== 'unpaid' && item.status !== 'waived'"
-                            @click="markUnpaid(item)"
-                          >
-                            <Icon name="i-lucide-rotate-ccw" class="mr-2 size-4" />
-                            {{ t('payments.markUnpaid') }}
-                          </DropdownMenuItem>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem
-                            v-if="item.paymentId"
-                            @click="requestClearPayment(item)"
-                          >
-                            <Icon name="i-lucide-eraser" class="mr-2 size-4" />
-                            Clear Payment
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            class="text-destructive focus:text-destructive"
-                            @click="requestRemoveStudent(item)"
-                          >
-                            <Icon name="i-lucide-trash-2" class="mr-2 size-4" />
-                            Remove Student
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </div>
-                  </TableCell>
-                </TableRow>
-                <TableRow v-if="filteredItems.length === 0" key="empty-all-desktop">
-                  <TableCell colspan="6" class="py-10 text-center text-muted-foreground">
-                    {{ search || statusFilter !== 'all' || classFilter !== 'all' ? 'No students match your filter.' : 'No active students found.' }}
-                  </TableCell>
-                </TableRow>
-              </TransitionGroup>
+                        <span v-if="item.classes.length > 0">
+                          {{ item.classes.map(c => formatClassLabel(c)).join(' + ') }}
+                        </span>
+                        <span v-else>Set class</span>
+                      </button>
+                    </TableCell>
+                    <TableCell class="min-w-[140px] space-y-1.5 tabular-nums">
+                      <div class="text-xs">
+                        <span class="font-semibold text-foreground">{{ formatMoney(item.paidAmount, item.currency) }}</span>
+                        <span class="text-muted-foreground"> / {{ formatMoney(item.amount, item.currency) }}</span>
+                      </div>
+                      <MotionProgressBar
+                        :value="item.paidAmount"
+                        :max="item.amount"
+                        :tone="item.status === 'paid' || item.status === 'waived' ? 'emerald' : item.status === 'partial' ? 'amber' : 'destructive'"
+                      />
+                    </TableCell>
+                    <TableCell class="font-semibold tabular-nums" :class="item.remaining > 0 ? 'text-destructive' : 'text-muted-foreground'">
+                      {{ formatMoney(item.remaining, item.currency) }}
+                    </TableCell>
+                    <TableCell>
+                      <div class="space-y-1">
+                        <Badge :variant="statusBadgeVariant(item.status)" class="capitalize">
+                          {{ t(`status.${item.status}` as any) }}
+                        </Badge>
+                        <p v-if="item.paidAmount > 0" class="text-[11px] text-muted-foreground">
+                          {{ formatPaymentMethod(item.paymentMethod) }}
+                          <span v-if="item.referenceNo" class="font-mono text-foreground/80"> · {{ item.referenceNo }}</span>
+                        </p>
+                        <p v-else-if="item.dueDate" class="text-[11px] text-muted-foreground tabular-nums">
+                          {{ t('payments.dueDate') }}: {{ item.dueDate }}
+                        </p>
+                      </div>
+                    </TableCell>
+                    <TableCell class="text-right">
+                      <div class="flex items-center justify-end gap-1.5">
+                        <Button
+                          v-if="item.status !== 'paid' && item.status !== 'waived'"
+                          size="sm"
+                          class="pressable"
+                          :disabled="busyStudentId === item.studentId"
+                          @click="markFullPaid(item)"
+                        >
+                          {{ t('payments.payFull') }}
+                        </Button>
+                        <Button
+                          v-else-if="item.latestReceiptId"
+                          size="sm"
+                          variant="outline"
+                          class="pressable"
+                          @click="openReceiptModal(item.latestReceiptId)"
+                        >
+                          <Icon name="i-lucide-receipt" class="mr-1.5 size-3.5" />
+                          {{ t('dashboard.viewReceipt') }}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          class="pressable"
+                          :disabled="busyStudentId === item.studentId"
+                          @click="editingItem = item"
+                        >
+                          {{ item.status === 'paid' ? t('common.edit') : t('payments.partialPay') }}
+                        </Button>
+                        <Button
+                          v-if="item.latestReceiptId && item.status !== 'paid' && item.status !== 'waived'"
+                          type="button"
+                          size="icon"
+                          variant="ghost"
+                          class="pressable size-8 text-muted-foreground"
+                          :title="t('dashboard.viewReceipt')"
+                          @click="openReceiptModal(item.latestReceiptId)"
+                        >
+                          <Icon name="i-lucide-receipt" class="size-3.5" />
+                        </Button>
+                        <DropdownMenu>
+                          <DropdownMenuTrigger as-child>
+                            <Button
+                              type="button"
+                              size="icon"
+                              variant="ghost"
+                              class="pressable size-8 text-muted-foreground"
+                              :disabled="busyStudentId === item.studentId"
+                              aria-label="More actions"
+                            >
+                              <Icon name="i-lucide-more-horizontal" class="size-4" />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end">
+                            <DropdownMenuItem @click="editingItem = item">
+                              <Icon name="i-lucide-pencil" class="mr-2 size-4" />
+                              {{ t('payments.partialPay') }}
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              v-if="item.latestReceiptId"
+                              @click="openReceiptModal(item.latestReceiptId)"
+                            >
+                              <Icon name="i-lucide-receipt" class="mr-2 size-4" />
+                              {{ t('dashboard.viewReceipt') }}
+                            </DropdownMenuItem>
+                            <DropdownMenuItem @click="openAssignClass(item)">
+                              <Icon name="i-lucide-book-open" class="mr-2 size-4" />
+                              Assign Class
+                            </DropdownMenuItem>
+                            <DropdownMenuItem @click="navigateTo(`/admin/students/${item.studentId}`)">
+                              <Icon name="i-lucide-user" class="mr-2 size-4" />
+                              Student Profile
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              v-if="item.status !== 'unpaid' && item.status !== 'waived'"
+                              @click="markUnpaid(item)"
+                            >
+                              <Icon name="i-lucide-rotate-ccw" class="mr-2 size-4" />
+                              {{ t('payments.markUnpaid') }}
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem
+                              v-if="item.paymentId"
+                              @click="requestClearPayment(item)"
+                            >
+                              <Icon name="i-lucide-eraser" class="mr-2 size-4" />
+                              Clear Payment
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              class="text-destructive focus:text-destructive"
+                              @click="requestRemoveStudent(item)"
+                            >
+                              <Icon name="i-lucide-trash-2" class="mr-2 size-4" />
+                              Remove Student
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                  <TableRow v-if="filteredItems.length === 0" key="empty-all-desktop">
+                    <TableCell colspan="6" class="py-10 text-center text-muted-foreground">
+                      {{ search || statusFilter !== 'all' || classFilter !== 'all' ? 'No students match your filter.' : 'No active students found.' }}
+                    </TableCell>
+                  </TableRow>
+                </TransitionGroup>
+              </Transition>
             </Table>
           </Card>
         </TabsContent>
@@ -920,7 +937,7 @@ async function confirmRemoveStudent() {
           <Transition name="fade-swap" mode="out-in">
             <div
               v-if="(!pending || Boolean(data)) && alertItems.length > 0"
-              key="alerts-banner"
+              :key="`alerts-banner-${selectedMonth}`"
               role="status"
               class="flex items-start gap-3 rounded-lg border border-destructive/40 bg-destructive/5 px-4 py-3 text-sm"
             >
@@ -939,36 +956,44 @@ async function confirmRemoveStudent() {
           <Transition name="fade-swap" mode="out-in">
             <MotionEmptyState
               v-if="(!pending || Boolean(data)) && alertItems.length === 0"
-              key="alerts-clear"
+              :key="`alerts-clear-${selectedMonth}`"
               illustration="all-paid"
               card
               :title="t('dashboard.allPaidTitle', { month: selectedMonth })"
               :description="t('dashboard.allPaidDesc')"
             />
 
-            <div v-else key="alerts-list" class="space-y-4">
-              <MotionCardSkeleton v-if="pending && !data" :count="3" class="md:hidden" />
-
-              <TransitionGroup
-                v-else
-                name="list"
-                tag="div"
-                class="flex flex-col gap-3 md:hidden"
-              >
-                <PaymentsPaymentCardMobile
-                  v-for="item in alertItems"
-                  :key="item.studentId"
-                  :item="item"
-                  mode="alerts"
-                  :busy="busyStudentId === item.studentId"
-                  :highlighted="recentlyUpdatedId === item.studentId"
-                  @pay-full="markFullPaid"
-                  @partial-pay="editingItem = $event"
-                  @remove="requestRemoveStudent"
-                  @edit-class="openAssignClass"
-                  @view-receipt="id => openReceiptModal(id)"
+            <div v-else :key="`alerts-list-${selectedMonth}`" class="space-y-4">
+              <Transition name="fade-swap" mode="out-in">
+                <MotionCardSkeleton
+                  v-if="pending && !data"
+                  :key="`alerts-mobile-loading-${selectedMonth}`"
+                  :count="3"
+                  class="md:hidden"
                 />
-              </TransitionGroup>
+
+                <TransitionGroup
+                  v-else
+                  :key="`alerts-mobile-list-${selectedMonth}`"
+                  name="list"
+                  tag="div"
+                  class="flex flex-col gap-3 md:hidden"
+                >
+                  <PaymentsPaymentCardMobile
+                    v-for="item in alertItems"
+                    :key="item.studentId"
+                    :item="item"
+                    mode="alerts"
+                    :busy="busyStudentId === item.studentId"
+                    :highlighted="recentlyUpdatedId === item.studentId"
+                    @pay-full="markFullPaid"
+                    @partial-pay="editingItem = $event"
+                    @remove="requestRemoveStudent"
+                    @edit-class="openAssignClass"
+                    @view-receipt="id => openReceiptModal(id)"
+                  />
+                </TransitionGroup>
+              </Transition>
 
               <Card class="hidden overflow-hidden md:block">
                 <Table>
@@ -985,104 +1010,113 @@ async function confirmRemoveStudent() {
                       </TableHead>
                     </TableRow>
                   </TableHeader>
-                  <MotionTableSkeleton v-if="pending && !data" :columns="7" :rows="4" />
-                  <TransitionGroup
-                    v-else
-                    tag="tbody"
-                    name="list"
-                    data-slot="table-body"
-                    class="[&_tr:last-child]:border-0"
-                  >
-                    <TableRow
-                      v-for="item in alertItems"
-                      :key="item.studentId"
-                      :class="recentlyUpdatedId === item.studentId ? 'row-updated' : ''"
+                  <Transition name="fade-swap" mode="out-in">
+                    <MotionTableSkeleton
+                      v-if="pending && !data"
+                      :key="`alerts-table-loading-${selectedMonth}`"
+                      :columns="7"
+                      :rows="4"
+                    />
+                    <TransitionGroup
+                      v-else
+                      :key="`alerts-table-body-${selectedMonth}`"
+                      tag="tbody"
+                      name="list"
+                      data-slot="table-body"
+                      class="[&_tr:last-child]:border-0"
                     >
-                      <TableCell class="font-medium">
-                        <div>{{ item.fullName }}</div>
-                        <div v-if="item.classes.length > 0" class="mt-1 flex flex-wrap gap-1">
-                          <Badge
-                            v-for="cls in item.classes"
-                            :key="cls.id"
-                            variant="outline"
-                            class="text-[11px] font-normal"
-                          >
-                            {{ formatClassLabel(cls) }}
+                      <TableRow
+                        v-for="item in alertItems"
+                        :key="item.studentId"
+                        class="motion-row"
+                        :class="recentlyUpdatedId === item.studentId ? 'row-updated' : ''"
+                      >
+                        <TableCell class="font-medium">
+                          <div>{{ item.fullName }}</div>
+                          <div v-if="item.classes.length > 0" class="mt-1 flex flex-wrap gap-1">
+                            <Badge
+                              v-for="cls in item.classes"
+                              :key="cls.id"
+                              variant="outline"
+                              class="text-[11px] font-normal"
+                            >
+                              {{ formatClassLabel(cls) }}
+                            </Badge>
+                          </div>
+                        </TableCell>
+                        <TableCell class="text-muted-foreground">
+                          {{ item.contact || '—' }}
+                        </TableCell>
+                        <TableCell class="tabular-nums">
+                          {{ formatMoney(item.paidAmount, item.currency) }} / {{ formatMoney(item.amount, item.currency) }}
+                        </TableCell>
+                        <TableCell class="font-semibold text-destructive tabular-nums">
+                          {{ formatMoney(item.remaining, item.currency) }}
+                        </TableCell>
+                        <TableCell>
+                          <Badge :variant="statusBadgeVariant(item.status)" class="capitalize">
+                            {{ t(`status.${item.status}` as any) }}
                           </Badge>
-                        </div>
-                      </TableCell>
-                      <TableCell class="text-muted-foreground">
-                        {{ item.contact || '—' }}
-                      </TableCell>
-                      <TableCell class="tabular-nums">
-                        {{ formatMoney(item.paidAmount, item.currency) }} / {{ formatMoney(item.amount, item.currency) }}
-                      </TableCell>
-                      <TableCell class="font-semibold text-destructive tabular-nums">
-                        {{ formatMoney(item.remaining, item.currency) }}
-                      </TableCell>
-                      <TableCell>
-                        <Badge :variant="statusBadgeVariant(item.status)" class="capitalize">
-                          {{ t(`status.${item.status}` as any) }}
-                        </Badge>
-                      </TableCell>
-                      <TableCell class="text-xs text-muted-foreground tabular-nums">
-                        {{ item.dueDate || '—' }}
-                      </TableCell>
-                      <TableCell class="text-right">
-                        <div class="flex items-center justify-end gap-1.5">
-                          <Button
-                            size="sm"
-                            class="pressable"
-                            :disabled="busyStudentId === item.studentId"
-                            @click="markFullPaid(item)"
-                          >
-                            {{ t('payments.payFull') }}
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            class="pressable"
-                            :disabled="busyStudentId === item.studentId"
-                            @click="editingItem = item"
-                          >
-                            {{ t('payments.partialPay') }}
-                          </Button>
-                          <DropdownMenu>
-                            <DropdownMenuTrigger as-child>
-                              <Button
-                                type="button"
-                                size="icon"
-                                variant="ghost"
-                                class="size-8 text-muted-foreground"
-                                :disabled="busyStudentId === item.studentId"
-                                aria-label="More actions"
-                              >
-                                <Icon name="i-lucide-more-horizontal" class="size-4" />
-                              </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end">
-                              <DropdownMenuItem @click="openAssignClass(item)">
-                                <Icon name="i-lucide-book-open" class="mr-2 size-4" />
-                                Assign Class
-                              </DropdownMenuItem>
-                              <DropdownMenuItem @click="navigateTo(`/admin/students/${item.studentId}`)">
-                                <Icon name="i-lucide-user" class="mr-2 size-4" />
-                                Student Profile
-                              </DropdownMenuItem>
-                              <DropdownMenuSeparator />
-                              <DropdownMenuItem
-                                class="text-destructive focus:text-destructive"
-                                @click="requestRemoveStudent(item)"
-                              >
-                                <Icon name="i-lucide-trash-2" class="mr-2 size-4" />
-                                Remove Student
-                              </DropdownMenuItem>
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  </TransitionGroup>
+                        </TableCell>
+                        <TableCell class="text-xs text-muted-foreground tabular-nums">
+                          {{ item.dueDate || '—' }}
+                        </TableCell>
+                        <TableCell class="text-right">
+                          <div class="flex items-center justify-end gap-1.5">
+                            <Button
+                              size="sm"
+                              class="pressable"
+                              :disabled="busyStudentId === item.studentId"
+                              @click="markFullPaid(item)"
+                            >
+                              {{ t('payments.payFull') }}
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              class="pressable"
+                              :disabled="busyStudentId === item.studentId"
+                              @click="editingItem = item"
+                            >
+                              {{ t('payments.partialPay') }}
+                            </Button>
+                            <DropdownMenu>
+                              <DropdownMenuTrigger as-child>
+                                <Button
+                                  type="button"
+                                  size="icon"
+                                  variant="ghost"
+                                  class="pressable size-8 text-muted-foreground"
+                                  :disabled="busyStudentId === item.studentId"
+                                  aria-label="More actions"
+                                >
+                                  <Icon name="i-lucide-more-horizontal" class="size-4" />
+                                </Button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end">
+                                <DropdownMenuItem @click="openAssignClass(item)">
+                                  <Icon name="i-lucide-book-open" class="mr-2 size-4" />
+                                  Assign Class
+                                </DropdownMenuItem>
+                                <DropdownMenuItem @click="navigateTo(`/admin/students/${item.studentId}`)">
+                                  <Icon name="i-lucide-user" class="mr-2 size-4" />
+                                  Student Profile
+                                </DropdownMenuItem>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem
+                                  class="text-destructive focus:text-destructive"
+                                  @click="requestRemoveStudent(item)"
+                                >
+                                  <Icon name="i-lucide-trash-2" class="mr-2 size-4" />
+                                  Remove Student
+                                </DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    </TransitionGroup>
+                  </Transition>
                 </Table>
               </Card>
             </div>

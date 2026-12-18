@@ -455,7 +455,7 @@ async function confirmDeleteClass() {
 
       <button
         type="button"
-        class="block h-full w-full rounded-xl text-left transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        class="pressable block h-full w-full rounded-xl text-left transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         :class="[
           totalPendingRequests > 0 || pendingOnlyFilter ? 'cursor-pointer hover:-translate-y-0.5' : 'cursor-default',
           pendingOnlyFilter ? 'ring-2 ring-amber-500/60' : '',
@@ -530,7 +530,7 @@ async function confirmDeleteClass() {
               type="button"
               size="sm"
               :variant="viewMode === 'cards' ? 'secondary' : 'ghost'"
-              class="h-7 px-2 text-xs"
+              class="motion-pill pressable h-7 px-2 text-xs"
               title="Card view"
               aria-label="Card view"
               @click="viewMode = 'cards'"
@@ -541,7 +541,7 @@ async function confirmDeleteClass() {
               type="button"
               size="sm"
               :variant="viewMode === 'list' ? 'secondary' : 'ghost'"
-              class="h-7 px-2 text-xs"
+              class="motion-pill pressable h-7 px-2 text-xs"
               title="List view"
               aria-label="List view"
               @click="viewMode = 'list'"
@@ -554,7 +554,7 @@ async function confirmDeleteClass() {
             type="button"
             variant="ghost"
             size="sm"
-            class="h-8 px-2.5 text-xs text-muted-foreground hover:text-foreground"
+            class="pressable h-8 px-2.5 text-xs text-muted-foreground hover:text-foreground"
             @click="clearFilters"
           >
             <Icon name="i-lucide-x" class="mr-1 size-3.5" />
@@ -569,95 +569,110 @@ async function confirmDeleteClass() {
     </MotionReveal>
 
     <MotionReveal :delay="190">
-      <MotionCardSkeleton
-        v-if="pending && !classes"
-        :count="3"
-        grid-class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
-      />
+      <Transition name="fade-swap" mode="out-in">
+        <MotionCardSkeleton
+          v-if="pending && !classes"
+          key="classes-loading"
+          :count="3"
+          grid-class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
+        />
 
-      <ClassesClassListTable
-        v-else-if="filteredClasses.length > 0 && viewMode === 'list'"
-        :items="filteredClasses"
-        :busy-id="busyId"
-        :pending-count-by-class-id="pendingCountByClassId"
-        :performance-by-class-id="performanceByClassId"
-        @edit="openEdit"
-        @duplicate="openDuplicate"
-        @manage-students="cls => managingStudentsClassId = cls.id"
-        @toggle-active="toggleActive"
-        @delete="requestDeleteClass"
-      />
+        <MotionEmptyState
+          v-else-if="filteredClasses.length === 0"
+          key="classes-empty"
+          illustration="empty-docs"
+          card
+          :title="hasActiveFilter ? 'No matching classes' : 'No classes created yet'"
+          :description="hasActiveFilter ? 'Try clearing your search, subject, grade, or status filter.' : 'Create your first Chemistry or Mathematic class with grade, teacher, schedule time, and price.'"
+        >
+          <template #action>
+            <Button v-if="hasActiveFilter" variant="outline" class="pressable" @click="clearFilters">
+              <Icon name="i-lucide-rotate-ccw" class="mr-2 size-4" />
+              Clear Filters
+            </Button>
+            <Button v-else class="pressable" @click="openCreate">
+              <Icon name="i-lucide-plus" class="mr-2 size-4" />
+              Create First Class
+            </Button>
+          </template>
+        </MotionEmptyState>
 
-      <div v-else-if="filteredClasses.length > 0 && showGradeHeaders" class="space-y-6">
-        <section v-for="group in groupedClasses" :key="group.key" class="space-y-3">
-          <div class="flex items-center justify-between border-b pb-1.5">
-            <h2
-              class="text-sm font-semibold tracking-tight"
-              :class="group.isArchivedGroup ? 'text-muted-foreground' : 'text-foreground'"
-            >
-              {{ group.label }}
-            </h2>
-            <span class="text-xs text-muted-foreground tabular-nums">
-              {{ group.items.length }} {{ group.items.length === 1 ? 'class' : 'classes' }} · {{ groupStudentTotal(group.items) }} {{ groupStudentTotal(group.items) === 1 ? 'student' : 'students' }}
-            </span>
-          </div>
-          <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <ClassesClassCard
-              v-for="item in group.items"
-              :key="item.id"
-              :item="item"
-              :busy="busyId === item.id"
-              :pending-request-count="pendingCountByClassId.get(item.id) ?? 0"
-              :performance="performanceByClassId.get(item.id) ?? null"
+        <div v-else key="classes-loaded">
+          <Transition name="tab-swap" mode="out-in">
+            <ClassesClassListTable
+              v-if="viewMode === 'list'"
+              key="classes-table"
+              :items="filteredClasses"
+              :busy-id="busyId"
+              :pending-count-by-class-id="pendingCountByClassId"
+              :performance-by-class-id="performanceByClassId"
               @edit="openEdit"
               @duplicate="openDuplicate"
               @manage-students="cls => managingStudentsClassId = cls.id"
               @toggle-active="toggleActive"
               @delete="requestDeleteClass"
             />
-          </div>
-        </section>
-      </div>
 
-      <TransitionGroup
-        v-else-if="filteredClasses.length > 0"
-        name="list"
-        tag="div"
-        class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
-      >
-        <ClassesClassCard
-          v-for="item in filteredClasses"
-          :key="item.id"
-          :item="item"
-          :busy="busyId === item.id"
-          :pending-request-count="pendingCountByClassId.get(item.id) ?? 0"
-          :performance="performanceByClassId.get(item.id) ?? null"
-          @edit="openEdit"
-          @duplicate="openDuplicate"
-          @manage-students="cls => managingStudentsClassId = cls.id"
-          @toggle-active="toggleActive"
-          @delete="requestDeleteClass"
-        />
-      </TransitionGroup>
+            <div v-else key="classes-grid">
+              <div v-if="showGradeHeaders" class="space-y-6">
+                <section v-for="group in groupedClasses" :key="group.key" class="space-y-3">
+                  <div class="flex items-center justify-between border-b pb-1.5">
+                    <h2
+                      class="text-sm font-semibold tracking-tight"
+                      :class="group.isArchivedGroup ? 'text-muted-foreground' : 'text-foreground'"
+                    >
+                      {{ group.label }}
+                    </h2>
+                    <span class="text-xs text-muted-foreground tabular-nums">
+                      {{ group.items.length }} {{ group.items.length === 1 ? 'class' : 'classes' }} · {{ groupStudentTotal(group.items) }} {{ groupStudentTotal(group.items) === 1 ? 'student' : 'students' }}
+                    </span>
+                  </div>
+                  <TransitionGroup
+                    name="list"
+                    tag="div"
+                    class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
+                  >
+                    <ClassesClassCard
+                      v-for="item in group.items"
+                      :key="item.id"
+                      :item="item"
+                      :busy="busyId === item.id"
+                      :pending-request-count="pendingCountByClassId.get(item.id) ?? 0"
+                      :performance="performanceByClassId.get(item.id) ?? null"
+                      @edit="openEdit"
+                      @duplicate="openDuplicate"
+                      @manage-students="cls => managingStudentsClassId = cls.id"
+                      @toggle-active="toggleActive"
+                      @delete="requestDeleteClass"
+                    />
+                  </TransitionGroup>
+                </section>
+              </div>
 
-      <MotionEmptyState
-        v-else
-        illustration="empty-docs"
-        card
-        :title="hasActiveFilter ? 'No matching classes' : 'No classes created yet'"
-        :description="hasActiveFilter ? 'Try clearing your search, subject, grade, or status filter.' : 'Create your first Chemistry or Mathematic class with grade, teacher, schedule time, and price.'"
-      >
-        <template #action>
-          <Button v-if="hasActiveFilter" variant="outline" class="pressable" @click="clearFilters">
-            <Icon name="i-lucide-rotate-ccw" class="mr-2 size-4" />
-            Clear Filters
-          </Button>
-          <Button v-else class="pressable" @click="openCreate">
-            <Icon name="i-lucide-plus" class="mr-2 size-4" />
-            Create First Class
-          </Button>
-        </template>
-      </MotionEmptyState>
+              <TransitionGroup
+                v-else
+                name="list"
+                tag="div"
+                class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
+              >
+                <ClassesClassCard
+                  v-for="item in filteredClasses"
+                  :key="item.id"
+                  :item="item"
+                  :busy="busyId === item.id"
+                  :pending-request-count="pendingCountByClassId.get(item.id) ?? 0"
+                  :performance="performanceByClassId.get(item.id) ?? null"
+                  @edit="openEdit"
+                  @duplicate="openDuplicate"
+                  @manage-students="cls => managingStudentsClassId = cls.id"
+                  @toggle-active="toggleActive"
+                  @delete="requestDeleteClass"
+                />
+              </TransitionGroup>
+            </div>
+          </Transition>
+        </div>
+      </Transition>
     </MotionReveal>
 
     <ClassesClassFormDialog

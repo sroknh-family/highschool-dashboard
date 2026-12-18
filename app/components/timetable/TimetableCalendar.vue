@@ -33,6 +33,16 @@ const emit = defineEmits<{
 const { t, locale } = useLocale()
 
 const calendarRef = ref<InstanceType<typeof FullCalendar> | null>(null)
+const navAnimClass = ref<'tt-nav-left' | 'tt-nav-right' | 'tt-nav-fade' | ''>('')
+
+function triggerNavAnimation(nextClass: 'tt-nav-left' | 'tt-nav-right' | 'tt-nav-fade') {
+  navAnimClass.value = ''
+  if (import.meta.client) {
+    requestAnimationFrame(() => {
+      navAnimClass.value = nextClass
+    })
+  }
+}
 
 const COLOR_CARD_STYLES: Record<TimetableColor, string> = {
   blue: 'border-l-[3px] border-l-blue-500 border-blue-500/30 bg-blue-500/12 text-blue-950 dark:bg-blue-500/18 dark:text-blue-100',
@@ -191,20 +201,26 @@ const calendarOptions = computed<CalendarOptions>(() => ({
   eventResize: handleEventResize,
 }))
 
-watch(() => props.selectedDate, (nextDate) => {
+watch(() => props.selectedDate, (nextDate, prevDate) => {
   const api = calendarRef.value?.getApi()
   if (api) {
     api.gotoDate(nextDate)
   }
+  if (prevDate && nextDate !== prevDate) {
+    triggerNavAnimation(nextDate > prevDate ? 'tt-nav-left' : 'tt-nav-right')
+  }
 })
 
-watch(() => props.view, (nextView) => {
+watch(() => props.view, (nextView, prevView) => {
   const api = calendarRef.value?.getApi()
   if (!api)
     return
   const targetView = nextView === 'day' ? 'timeGridDay' : 'timeGridWeek'
   if (api.view.type !== targetView) {
     api.changeView(targetView, props.selectedDate)
+  }
+  if (prevView && nextView !== prevView) {
+    triggerNavAnimation('tt-nav-fade')
   }
 })
 
@@ -231,8 +247,12 @@ function headerDayNumber(arg: DayHeaderContentArg): number {
     <ClientOnly>
       <div class="flex-1 min-h-0 w-full overflow-x-auto">
         <div
-          class="h-full"
-          :class="view === 'week' ? 'max-sm:min-w-[640px] sm:min-w-0 w-full' : 'w-full'"
+          class="motion-reveal-fade h-full"
+          :class="[
+            view === 'week' ? 'max-sm:min-w-[640px] sm:min-w-0 w-full' : 'w-full',
+            navAnimClass,
+          ]"
+          @animationend="navAnimClass = ''"
         >
           <FullCalendar ref="calendarRef" :options="calendarOptions">
             <template #dayHeaderContent="arg">
@@ -244,7 +264,7 @@ function headerDayNumber(arg: DayHeaderContentArg): number {
                   {{ headerWeekdayLabel(arg) }}
                 </span>
                 <span
-                  class="inline-flex size-7 items-center justify-center rounded-full text-xs font-semibold tabular-nums transition-colors"
+                  class="motion-pill inline-flex size-7 items-center justify-center rounded-full text-xs font-semibold tabular-nums"
                   :class="arg.isToday
                     ? 'bg-primary text-primary-foreground shadow-xs'
                     : 'text-foreground hover:bg-muted'"
@@ -257,7 +277,7 @@ function headerDayNumber(arg: DayHeaderContentArg): number {
             <template #eventContent="arg">
               <div
                 v-if="eventOcc(arg)"
-                class="flex h-full w-full flex-col justify-between gap-0.5 overflow-hidden rounded-lg border px-2 py-1 text-[11px] leading-snug transition-shadow hover:shadow-xs"
+                class="pressable flex h-full w-full flex-col justify-between gap-0.5 overflow-hidden rounded-lg border px-2 py-1 text-[11px] leading-snug transition-[transform,box-shadow] duration-150 hover:shadow-sm"
                 :class="[
                   eventOcc(arg)!.cancelled
                     ? 'border-dashed border-muted-foreground/45 bg-muted/65 text-muted-foreground opacity-75'
@@ -449,5 +469,61 @@ function headerDayNumber(arg: DayHeaderContentArg): number {
   border-color: var(--destructive);
   border-top-color: transparent;
   border-bottom-color: transparent;
+}
+
+@keyframes tt-nav-left {
+  from {
+    opacity: 0.55;
+    transform: translate3d(14px, 0, 0);
+  }
+
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes tt-nav-right {
+  from {
+    opacity: 0.55;
+    transform: translate3d(-14px, 0, 0);
+  }
+
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes tt-nav-fade {
+  from {
+    opacity: 0.55;
+    transform: translate3d(0, 6px, 0);
+  }
+
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.tt-nav-left {
+  animation: tt-nav-left 220ms var(--ease-smooth) both;
+}
+
+.tt-nav-right {
+  animation: tt-nav-right 220ms var(--ease-smooth) both;
+}
+
+.tt-nav-fade {
+  animation: tt-nav-fade 220ms var(--ease-smooth) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tt-nav-left,
+  .tt-nav-right,
+  .tt-nav-fade {
+    animation: none !important;
+  }
 }
 </style>

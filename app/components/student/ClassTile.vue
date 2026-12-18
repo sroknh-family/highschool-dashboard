@@ -8,7 +8,7 @@ const { formatMoney } = useFormatters()
 </script>
 
 <template>
-  <article class="student-surface flex min-w-0 flex-col gap-3 p-4">
+  <article class="student-surface motion-card flex min-w-0 flex-col gap-3 p-4">
     <div class="flex min-w-0 items-start gap-3">
       <span :data-tone="studentSubjectTone(classroom.subject)" class="student-tone grid size-10 shrink-0 place-items-center rounded-xl">
         <Icon name="i-lucide-book-open" class="size-[18px]" />

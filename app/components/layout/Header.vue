@@ -29,9 +29,11 @@ const breadcrumbs = computed(() => {
 <template>
   <header class="sticky top-0 z-10 flex h-(--header-height) shrink-0 items-center gap-4 border-b bg-background px-4 md:static md:rounded-tl-xl md:rounded-tr-xl md:px-6">
     <div class="flex h-4 min-w-0 flex-1 items-center gap-4">
-      <SidebarTrigger />
+      <SidebarTrigger class="pressable" />
       <Separator orientation="vertical" />
-      <BaseBreadcrumbCustom :links="breadcrumbs" />
+      <Transition name="fade-swap" mode="out-in">
+        <BaseBreadcrumbCustom :key="route.path" :links="breadcrumbs" />
+      </Transition>
     </div>
     <div class="ml-auto shrink-0">
       <slot />

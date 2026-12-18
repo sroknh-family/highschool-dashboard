@@ -21,7 +21,7 @@ defineEmits<{
       v-for="opt in options"
       :key="opt.value"
       size="sm"
-      class="pressable"
+      class="pressable motion-pill"
       :class="buttonClass"
       :variant="modelValue === opt.value ? 'default' : 'outline'"
       @click="$emit('update:modelValue', opt.value)"

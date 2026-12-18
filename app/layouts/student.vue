@@ -53,13 +53,13 @@ useLiveAuthChanged(async () => {
 </script>
 
 <template>
-  <div class="student-shell min-h-svh bg-background text-foreground" :lang="locale">
+  <div class="student-shell min-h-svh overflow-x-clip bg-background text-foreground" :lang="locale">
     <a href="#student-content" class="sr-only focus:not-sr-only focus:fixed focus:z-50 focus:bg-card focus:p-3">
       {{ s('skip') }}
     </a>
     <div class="mx-auto grid min-h-svh w-full max-w-[1440px] lg:grid-cols-[224px_minmax(0,1fr)]">
       <aside class="sticky top-0 hidden h-svh flex-col border-r bg-card px-4 py-7 lg:flex">
-        <NuxtLink :to="studentLink('home')" class="mb-9 flex min-w-0 items-center gap-3 px-2 font-semibold">
+        <NuxtLink :to="studentLink('home')" class="pressable mb-9 flex min-w-0 items-center gap-3 px-2 font-semibold">
           <img v-if="settings.logo_url" :src="settings.logo_url" alt="" class="size-10 shrink-0 rounded-xl border object-cover">
           <span v-else class="grid size-10 shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground">
             <Icon name="i-lucide-graduation-cap" class="size-5" />
@@ -73,7 +73,7 @@ useLiveAuthChanged(async () => {
             :key="link.view"
             :to="studentLink(link.view)"
             :aria-current="current === link.view ? 'page' : undefined"
-            class="flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors hover:bg-accent"
+            class="motion-pill pressable flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-medium hover:bg-accent"
             :class="current === link.view ? 'bg-accent font-semibold text-accent-foreground' : 'text-muted-foreground'"
           >
             <Icon :name="`i-lucide-${link.icon}`" class="size-[18px] shrink-0" />
@@ -85,14 +85,16 @@ useLiveAuthChanged(async () => {
       <div class="min-w-0">
         <header class="sticky top-0 z-20 border-b bg-card">
           <div class="mx-auto flex min-h-16 max-w-[1100px] items-center justify-between gap-2 px-4 sm:px-7 xl:px-10">
-            <NuxtLink :to="studentLink('home')" class="flex min-w-0 items-center gap-2.5 font-semibold lg:hidden">
+            <NuxtLink :to="studentLink('home')" class="pressable flex min-w-0 items-center gap-2.5 font-semibold lg:hidden">
               <img v-if="settings.logo_url" :src="settings.logo_url" alt="" class="size-8 shrink-0 rounded-lg border object-cover">
               <span v-else class="grid size-8 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground">
                 <Icon name="i-lucide-graduation-cap" class="size-[18px]" />
               </span>
               <span class="truncate">{{ settings.school_name }}</span>
             </NuxtLink>
-            <span class="hidden text-sm font-medium text-muted-foreground lg:block">{{ s(current) }}</span>
+            <Transition name="fade-swap" mode="out-in">
+              <span :key="current" class="hidden text-sm font-medium text-muted-foreground lg:block">{{ s(current) }}</span>
+            </Transition>
             <div class="flex shrink-0 gap-1">
               <NuxtLink
                 v-for="link in shortcuts"
@@ -101,7 +103,7 @@ useLiveAuthChanged(async () => {
                 :aria-label="s(link.view)"
                 :aria-current="current === link.view ? 'page' : undefined"
                 :title="s(link.view)"
-                class="grid size-11 place-items-center rounded-xl text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+                class="motion-pill pressable grid size-11 place-items-center rounded-xl text-muted-foreground hover:bg-accent hover:text-accent-foreground"
                 :class="{ 'bg-accent text-accent-foreground': current === link.view }"
               >
                 <Icon :name="`i-lucide-${link.icon}`" class="size-5" />
@@ -123,7 +125,7 @@ useLiveAuthChanged(async () => {
           :key="link.view"
           :to="studentLink(link.view)"
           :aria-current="current === link.view ? 'page' : undefined"
-          class="flex min-h-[56px] min-w-0 flex-col items-center justify-center gap-1 rounded-xl px-0.5 text-center text-[11px] leading-tight font-medium text-muted-foreground hover:bg-accent"
+          class="motion-pill pressable flex min-h-[56px] min-w-0 flex-col items-center justify-center gap-1 rounded-xl px-0.5 text-center text-[11px] leading-tight font-medium text-muted-foreground hover:bg-accent"
           :class="{ 'bg-accent font-semibold text-accent-foreground': current === link.view }"
         >
           <Icon :name="`i-lucide-${link.icon}`" class="size-5 shrink-0" />

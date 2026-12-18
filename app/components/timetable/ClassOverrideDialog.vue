@@ -115,7 +115,7 @@ function handleSubmit() {
         <div class="grid grid-cols-2 gap-1.5 rounded-lg bg-muted p-1">
           <button
             type="button"
-            class="rounded-md px-2.5 py-2 text-xs font-medium transition-colors"
+            class="motion-pill pressable rounded-md px-2.5 py-2 text-xs font-medium"
             :class="status === 'cancelled' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'"
             @click="status = 'cancelled'"
           >
@@ -123,7 +123,7 @@ function handleSubmit() {
           </button>
           <button
             type="button"
-            class="rounded-md px-2.5 py-2 text-xs font-medium transition-colors"
+            class="motion-pill pressable rounded-md px-2.5 py-2 text-xs font-medium"
             :class="status === 'rescheduled' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'"
             @click="status = 'rescheduled'"
           >
@@ -131,22 +131,26 @@ function handleSubmit() {
           </button>
         </div>
 
-        <div v-if="status === 'rescheduled'" class="space-y-3 rounded-lg border bg-muted/25 p-3">
-          <div class="space-y-1.5">
-            <Label for="ov-date">{{ t('timetable.makeupDate') }}</Label>
-            <Input id="ov-date" v-model="makeupDate" type="date" required />
-          </div>
-          <div class="grid grid-cols-2 gap-3">
-            <div class="space-y-1.5">
-              <Label for="ov-start">{{ t('timetable.startTime') }}</Label>
-              <Input id="ov-start" v-model="makeupStartTime" type="time" step="60" required />
+        <MotionSmoothCollapse :open="status === 'rescheduled'" class="!mt-0">
+          <div class="pt-4">
+            <div class="space-y-3 rounded-lg border bg-muted/25 p-3">
+              <div class="space-y-1.5">
+                <Label for="ov-date">{{ t('timetable.makeupDate') }}</Label>
+                <Input id="ov-date" v-model="makeupDate" type="date" :disabled="status !== 'rescheduled'" :required="status === 'rescheduled'" />
+              </div>
+              <div class="grid grid-cols-2 gap-3">
+                <div class="space-y-1.5">
+                  <Label for="ov-start">{{ t('timetable.startTime') }}</Label>
+                  <Input id="ov-start" v-model="makeupStartTime" type="time" step="60" :disabled="status !== 'rescheduled'" :required="status === 'rescheduled'" />
+                </div>
+                <div class="space-y-1.5">
+                  <Label for="ov-end">{{ t('timetable.endTime') }}</Label>
+                  <Input id="ov-end" v-model="makeupEndTime" type="time" step="60" :disabled="status !== 'rescheduled'" :required="status === 'rescheduled'" />
+                </div>
+              </div>
             </div>
-            <div class="space-y-1.5">
-              <Label for="ov-end">{{ t('timetable.endTime') }}</Label>
-              <Input id="ov-end" v-model="makeupEndTime" type="time" step="60" required />
-            </div>
           </div>
-        </div>
+        </MotionSmoothCollapse>
 
         <div class="space-y-1.5">
           <Label for="ov-reason">{{ t('timetable.reasonLabel') }}</Label>
@@ -159,14 +163,16 @@ function handleSubmit() {
           />
         </div>
 
-        <label class="flex items-center gap-2 text-xs font-medium">
+        <label class="motion-row -mx-2 flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-xs font-medium">
           <Checkbox v-model="notifyAnnouncement" />
           <span>{{ t('timetable.notifyStudentsToggle') }}</span>
         </label>
 
-        <p v-if="formError" class="text-xs font-medium text-destructive">
-          {{ formError }}
-        </p>
+        <Transition name="fade-swap" mode="out-in">
+          <p v-if="formError" key="error" class="text-xs font-medium text-destructive">
+            {{ formError }}
+          </p>
+        </Transition>
 
         <DialogFooter class="flex-wrap gap-2 pt-1">
           <Button

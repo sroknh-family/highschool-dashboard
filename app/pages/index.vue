@@ -14,8 +14,9 @@ definePageMeta({
 
 <template>
   <div class="flex min-h-svh items-center justify-center p-4">
-    <p class="text-sm text-muted-foreground">
-      Redirecting…
-    </p>
+    <MotionReveal variant="scale" class="inline-flex items-center gap-2 text-sm text-muted-foreground">
+      <Icon name="i-lucide-loader-2" class="size-4 animate-spin text-primary" />
+      <span>Redirecting…</span>
+    </MotionReveal>
   </div>
 </template>

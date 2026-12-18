@@ -78,15 +78,17 @@ function handleDownloadIcs() {
 
       <div class="space-y-3 py-1">
         <div class="flex items-center justify-between rounded-lg border bg-muted/25 px-3 py-2 text-xs">
-          <span class="font-medium text-foreground">
-            {{ t('timetable.exportSummary', { count: icsResult.eventCount }) }}
-          </span>
+          <Transition name="fade-swap" mode="out-in">
+            <span :key="icsResult.eventCount" class="font-medium text-foreground">
+              {{ t('timetable.exportSummary', { count: icsResult.eventCount }) }}
+            </span>
+          </Transition>
           <Badge variant="secondary" class="font-mono text-[11px]">
             .ICS
           </Badge>
         </div>
 
-        <label v-if="isAdmin && customEvents.length > 0" class="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2.5 text-sm">
+        <label v-if="isAdmin && customEvents.length > 0" class="motion-row flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2.5 text-sm">
           <Checkbox v-model="includePrivateBlocks" />
           <span>{{ t('timetable.includePrivateBlocks') }}</span>
           <Badge variant="outline" class="ml-auto text-[11px]">
@@ -94,7 +96,7 @@ function handleDownloadIcs() {
           </Badge>
         </label>
 
-        <div class="rounded-lg border bg-card p-3 space-y-2">
+        <MotionReveal :delay="40" variant="up" class="rounded-lg border bg-card p-3 space-y-2">
           <div class="flex items-center gap-2 text-sm font-medium">
             <Icon name="i-lucide-smartphone" class="size-4 text-primary" />
             <span>{{ t('timetable.exportAppleTitle') }}</span>
@@ -102,9 +104,9 @@ function handleDownloadIcs() {
           <p class="text-xs leading-relaxed text-muted-foreground">
             {{ t('timetable.exportAppleHint') }}
           </p>
-        </div>
+        </MotionReveal>
 
-        <div class="rounded-lg border bg-card p-3 space-y-2">
+        <MotionReveal :delay="80" variant="up" class="rounded-lg border bg-card p-3 space-y-2">
           <div class="flex items-center gap-2 text-sm font-medium">
             <Icon name="i-lucide-calendar-plus" class="size-4 text-emerald-600 dark:text-emerald-400" />
             <span>{{ t('timetable.exportGoogleTitle') }}</span>
@@ -112,14 +114,14 @@ function handleDownloadIcs() {
           <p class="text-xs leading-relaxed text-muted-foreground">
             {{ t('timetable.exportGoogleHint') }}
           </p>
-        </div>
+        </MotionReveal>
       </div>
 
       <DialogFooter class="gap-2 sm:justify-between">
-        <Button type="button" variant="outline" @click="emit('update:open', false)">
+        <Button type="button" variant="outline" class="pressable" @click="emit('update:open', false)">
           {{ t('common.close') }}
         </Button>
-        <Button type="button" :disabled="icsResult.eventCount === 0" @click="handleDownloadIcs">
+        <Button type="button" class="pressable" :disabled="icsResult.eventCount === 0" @click="handleDownloadIcs">
           <Icon name="i-lucide-download" class="mr-1.5 size-4" />
           {{ t('timetable.exportAppleBtn') }}
         </Button>

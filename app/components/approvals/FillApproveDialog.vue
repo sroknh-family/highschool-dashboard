@@ -60,28 +60,32 @@ function handleSubmit() {
           <Label for="fill-student-contact">Contact (optional)</Label>
           <Input id="fill-student-contact" v-model="contact" placeholder="Phone number or @username" />
         </div>
-        <div class="space-y-2">
-          <Label for="fill-student-class">Class (sets monthly fee)</Label>
-          <Select v-model="classId">
-            <SelectTrigger id="fill-student-class" class="w-full">
-              <SelectValue placeholder="No class (assign later)" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="__none__">
-                No class (assign later)
-              </SelectItem>
-              <SelectItem
-                v-for="cls in activeClasses"
-                :key="cls.id"
-                :value="cls.id"
-              >
-                {{ formatClassLabel(cls) }} · {{ formatPrice(cls.price, cls.currency) }} ({{ cls.schedule_time }})
-              </SelectItem>
-            </SelectContent>
-          </Select>
-          <p v-if="activeClasses.length === 0" class="text-xs text-muted-foreground">
-            No classes yet — create a class in Classes to set monthly fees automatically.
-          </p>
+        <div>
+          <div class="space-y-2">
+            <Label for="fill-student-class">Class (sets monthly fee)</Label>
+            <Select v-model="classId">
+              <SelectTrigger id="fill-student-class" class="w-full">
+                <SelectValue placeholder="No class (assign later)" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__none__">
+                  No class (assign later)
+                </SelectItem>
+                <SelectItem
+                  v-for="cls in activeClasses"
+                  :key="cls.id"
+                  :value="cls.id"
+                >
+                  {{ formatClassLabel(cls) }} · {{ formatPrice(cls.price, cls.currency) }} ({{ cls.schedule_time }})
+                </SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <MotionSmoothCollapse :open="activeClasses.length === 0" :inert="activeClasses.length > 0">
+            <p class="pt-1.5 text-xs text-muted-foreground">
+              No classes yet — create a class in Classes to set monthly fees automatically.
+            </p>
+          </MotionSmoothCollapse>
         </div>
         <DialogFooter>
           <Button type="button" variant="outline" class="pressable" @click="$emit('close')">

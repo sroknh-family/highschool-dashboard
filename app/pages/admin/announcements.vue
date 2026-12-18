@@ -332,65 +332,67 @@ function handleAnnouncementSaved() {
           </div>
         </div>
 
-        <MotionCardSkeleton v-if="loadingAnn && !announcements" :count="2" />
+        <Transition name="tab-swap" mode="out-in">
+          <MotionCardSkeleton v-if="loadingAnn && !announcements" key="loading" :count="2" />
 
-        <TransitionGroup v-else name="list" tag="div" class="space-y-4">
-          <Card v-for="item in filteredAnnouncements" :key="item.id" class="motion-card">
-            <CardHeader class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-              <div class="space-y-1">
-                <div class="flex flex-wrap items-center gap-2">
-                  <Badge v-if="item.pinned" variant="default">
-                    Pinned
-                  </Badge>
-                  <Badge v-for="cls in getTargetClasses(item)" :key="cls.id" variant="outline">
-                    {{ formatClassLabel(cls) }}
-                  </Badge>
-                  <Badge variant="secondary">
-                    {{ announcementCategoryLabel(item.category) }}
-                  </Badge>
-                  <Badge v-if="!item.published" variant="outline">
-                    Draft
-                  </Badge>
-                  <Badge v-if="item.event_date && item.start_time && item.end_time" variant="outline" class="gap-1">
-                    <Icon name="i-lucide-calendar-clock" class="size-3" />
-                    {{ item.event_date }} · {{ formatClockTime(item.start_time) }} – {{ formatClockTime(item.end_time) }}
-                  </Badge>
-                  <span class="text-xs text-muted-foreground">{{ formatDate(item.created_at) }}</span>
+          <TransitionGroup v-else :key="statusFilter" name="list" tag="div" class="space-y-4">
+            <Card v-for="item in filteredAnnouncements" :key="item.id" class="motion-card">
+              <CardHeader class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <div class="space-y-1">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <Badge v-if="item.pinned" variant="default">
+                      Pinned
+                    </Badge>
+                    <Badge v-for="cls in getTargetClasses(item)" :key="cls.id" variant="outline">
+                      {{ formatClassLabel(cls) }}
+                    </Badge>
+                    <Badge variant="secondary">
+                      {{ announcementCategoryLabel(item.category) }}
+                    </Badge>
+                    <Badge v-if="!item.published" variant="outline">
+                      Draft
+                    </Badge>
+                    <Badge v-if="item.event_date && item.start_time && item.end_time" variant="outline" class="gap-1">
+                      <Icon name="i-lucide-calendar-clock" class="size-3" />
+                      {{ item.event_date }} · {{ formatClockTime(item.start_time) }} – {{ formatClockTime(item.end_time) }}
+                    </Badge>
+                    <span class="text-xs text-muted-foreground">{{ formatDate(item.created_at) }}</span>
+                  </div>
+                  <CardTitle class="text-lg">
+                    {{ item.title }}
+                  </CardTitle>
                 </div>
-                <CardTitle class="text-lg">
-                  {{ item.title }}
-                </CardTitle>
-              </div>
-              <div class="flex flex-wrap gap-1">
-                <Button variant="outline" size="sm" class="pressable" @click="togglePin(item)">
-                  {{ item.pinned ? 'Unpin' : 'Pin' }}
-                </Button>
-                <Button variant="outline" size="sm" class="pressable" @click="togglePublished(item)">
-                  {{ item.published ? 'Hide' : 'Publish' }}
-                </Button>
-                <Button variant="ghost" size="sm" class="pressable" @click="openEdit(item)">
-                  Edit
-                </Button>
-                <Button variant="ghost" size="sm" class="pressable text-destructive" @click="requestDeleteAnnouncement(item)">
-                  Delete
-                </Button>
-              </div>
-            </CardHeader>
-            <CardContent>
-              <p class="whitespace-pre-line text-sm text-muted-foreground">
-                {{ item.body }}
-              </p>
-            </CardContent>
-          </Card>
+                <div class="flex flex-wrap gap-1">
+                  <Button variant="outline" size="sm" class="pressable" @click="togglePin(item)">
+                    {{ item.pinned ? 'Unpin' : 'Pin' }}
+                  </Button>
+                  <Button variant="outline" size="sm" class="pressable" @click="togglePublished(item)">
+                    {{ item.published ? 'Hide' : 'Publish' }}
+                  </Button>
+                  <Button variant="ghost" size="sm" class="pressable" @click="openEdit(item)">
+                    Edit
+                  </Button>
+                  <Button variant="ghost" size="sm" class="pressable text-destructive" @click="requestDeleteAnnouncement(item)">
+                    Delete
+                  </Button>
+                </div>
+              </CardHeader>
+              <CardContent>
+                <p class="whitespace-pre-line text-sm text-muted-foreground">
+                  {{ item.body }}
+                </p>
+              </CardContent>
+            </Card>
 
-          <MotionEmptyState
-            v-if="filteredAnnouncements.length === 0"
-            key="empty-announcements"
-            illustration="empty-announcements"
-            card
-            :description="search || statusFilter !== 'all' || categoryFilter !== 'all' || classFilter !== 'all' ? 'No announcements match your filter.' : 'No announcements yet.'"
-          />
-        </TransitionGroup>
+            <MotionEmptyState
+              v-if="filteredAnnouncements.length === 0"
+              key="empty-announcements"
+              illustration="empty-announcements"
+              card
+              :description="search || statusFilter !== 'all' || categoryFilter !== 'all' || classFilter !== 'all' ? 'No announcements match your filter.' : 'No announcements yet.'"
+            />
+          </TransitionGroup>
+        </Transition>
       </MotionReveal>
 
       <MotionReveal :delay="120" class="h-fit">
@@ -400,37 +402,39 @@ function handleAnnouncementSaved() {
             <CardDescription>Regular meeting times</CardDescription>
           </CardHeader>
           <CardContent class="space-y-4">
-            <div v-if="loadingSched && !schedule" class="space-y-2">
-              <Skeleton class="h-14 w-full rounded-lg" />
-              <Skeleton class="h-14 w-full rounded-lg" />
-            </div>
-            <TransitionGroup v-else name="list" tag="div" class="space-y-2">
-              <div
-                v-for="slot in (schedule ?? [])"
-                :key="slot.id"
-                class="flex items-center justify-between gap-2 rounded-lg border p-3"
-              >
-                <div>
-                  <p class="font-medium">
-                    {{ WEEKDAYS[slot.weekday] || 'Day' }}
-                  </p>
-                  <p class="text-xs text-muted-foreground">
-                    {{ formatTime(slot.start_time) }} – {{ formatTime(slot.end_time) }}
-                  </p>
-                </div>
-                <div class="flex items-center gap-2">
-                  <Badge v-if="slot.room" variant="outline">
-                    {{ slot.room }}
-                  </Badge>
-                  <Button variant="ghost" size="icon" class="pressable size-8 text-destructive" @click="requestDeleteScheduleSlot(slot)">
-                    <Icon name="i-lucide-trash-2" class="size-4" />
-                  </Button>
-                </div>
+            <Transition name="fade-swap" mode="out-in">
+              <div v-if="loadingSched && !schedule" key="sched-loading" class="space-y-2">
+                <Skeleton class="h-14 w-full rounded-lg" />
+                <Skeleton class="h-14 w-full rounded-lg" />
               </div>
-              <p v-if="(schedule?.length ?? 0) === 0" key="empty-schedule" class="text-sm text-muted-foreground">
-                No schedule slots yet.
-              </p>
-            </TransitionGroup>
+              <TransitionGroup v-else key="sched-list" name="list" tag="div" class="space-y-2">
+                <div
+                  v-for="slot in (schedule ?? [])"
+                  :key="slot.id"
+                  class="motion-card flex items-center justify-between gap-2 rounded-lg border p-3"
+                >
+                  <div>
+                    <p class="font-medium">
+                      {{ WEEKDAYS[slot.weekday] || 'Day' }}
+                    </p>
+                    <p class="text-xs text-muted-foreground">
+                      {{ formatTime(slot.start_time) }} – {{ formatTime(slot.end_time) }}
+                    </p>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <Badge v-if="slot.room" variant="outline">
+                      {{ slot.room }}
+                    </Badge>
+                    <Button variant="ghost" size="icon" class="pressable size-8 text-destructive" @click="requestDeleteScheduleSlot(slot)">
+                      <Icon name="i-lucide-trash-2" class="size-4" />
+                    </Button>
+                  </div>
+                </div>
+                <p v-if="(schedule?.length ?? 0) === 0" key="empty-schedule" class="text-sm text-muted-foreground">
+                  No schedule slots yet.
+                </p>
+              </TransitionGroup>
+            </Transition>
 
             <Separator />
 

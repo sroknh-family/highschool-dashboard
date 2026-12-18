@@ -1,14 +1,31 @@
 <script setup lang="ts">
 import type { AnimationItem } from 'lottie-web'
-import animationData from '~/assets/lottie/welcome-hero-ribbon.json'
+import animationData from '~/assets/lottie/welcome-hero-art.json'
+
+const props = withDefaults(defineProps<{
+  parallaxX?: number
+  parallaxY?: number
+}>(), {
+  parallaxX: 0,
+  parallaxY: 0,
+})
 
 const containerRef = ref<HTMLElement | null>(null)
+const reduceMotion = ref(false)
 let anim: AnimationItem | null = null
 let disposed = false
-let reduceMotion = false
+
+const parallaxStyle = computed(() => {
+  if (reduceMotion.value)
+    return undefined
+  return {
+    transform: `translate3d(${props.parallaxX.toFixed(1)}px, ${props.parallaxY.toFixed(1)}px, 0) scale(1.03)`,
+    transition: 'transform 420ms var(--ease-smooth)',
+  }
+})
 
 function handleVisibilityChange() {
-  if (!anim || reduceMotion)
+  if (!anim || reduceMotion.value)
     return
   if (document.hidden)
     anim.pause()
@@ -20,7 +37,7 @@ onMounted(async () => {
   if (!containerRef.value)
     return
 
-  reduceMotion = typeof window !== 'undefined'
+  reduceMotion.value = typeof window !== 'undefined'
     && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
   try {
@@ -33,21 +50,21 @@ onMounted(async () => {
       container: containerRef.value,
       renderer: 'svg',
       loop: true,
-      autoplay: !reduceMotion,
+      autoplay: !reduceMotion.value,
       animationData,
       rendererSettings: {
         preserveAspectRatio: 'xMidYMid slice',
       },
     })
 
-    if (reduceMotion) {
-      anim.goToAndStop(60, true)
+    if (reduceMotion.value) {
+      anim.goToAndStop(90, true)
     }
 
     document.addEventListener('visibilitychange', handleVisibilityChange)
   }
   catch {
-    // Non-fatal fallback: ambient radial glow still renders cleanly
+    // Non-fatal fallback: ambient radial gradient glow still renders cleanly
   }
 })
 
@@ -66,12 +83,16 @@ onBeforeUnmount(() => {
     <div
       class="absolute inset-0"
       :style="{
-        background: 'radial-gradient(62% 98% at 72% 45%, color-mix(in oklab, var(--primary) 16%, transparent) 0%, color-mix(in oklab, var(--chart-2) 10%, transparent) 48%, transparent 82%)',
+        background: [
+          'radial-gradient(56% 96% at 76% 42%, color-mix(in oklab, var(--primary) 15%, transparent) 0%, color-mix(in oklab, var(--chart-2) 9%, transparent) 46%, transparent 80%)',
+          'radial-gradient(42% 72% at 88% 78%, color-mix(in oklab, var(--chart-3) 10%, transparent) 0%, transparent 72%)',
+        ].join(', '),
       }"
     />
     <div
       ref="containerRef"
-      class="absolute inset-0 opacity-90 dark:opacity-75"
+      class="absolute inset-0 opacity-95 will-change-transform dark:opacity-80"
+      :style="parallaxStyle"
     />
   </div>
 </template>

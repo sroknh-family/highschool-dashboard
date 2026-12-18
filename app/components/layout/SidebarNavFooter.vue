@@ -32,9 +32,9 @@ const initials = computed(() =>
         <DropdownMenuTrigger as-child>
           <SidebarMenuButton
             size="lg"
-            class="data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
+            class="motion-pill pressable group data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground"
           >
-            <Avatar class="size-8 rounded-lg">
+            <Avatar class="size-8 rounded-lg motion-safe:transition-transform motion-safe:duration-200 group-hover:scale-105">
               <AvatarImage v-if="props.user.avatar" :src="props.user.avatar" :alt="props.user.name" />
               <AvatarFallback class="rounded-lg">
                 {{ initials }}
@@ -44,7 +44,7 @@ const initials = computed(() =>
               <span class="truncate font-semibold">{{ props.user.name }}</span>
               <span class="truncate text-xs text-muted-foreground">{{ props.user.email }}</span>
             </div>
-            <Icon name="i-lucide-chevrons-up-down" class="ml-auto size-4" />
+            <Icon name="i-lucide-chevrons-up-down" class="ml-auto size-4 motion-safe:transition-transform motion-safe:duration-200 group-data-[state=open]:scale-110" />
           </SidebarMenuButton>
         </DropdownMenuTrigger>
         <DropdownMenuContent
@@ -67,12 +67,12 @@ const initials = computed(() =>
             </div>
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
-          <DropdownMenuItem @click="showAppearance = true">
+          <DropdownMenuItem class="motion-row pressable" @click="showAppearance = true">
             <Icon name="i-lucide-paintbrush" />
             Appearance
           </DropdownMenuItem>
           <DropdownMenuSeparator />
-          <DropdownMenuItem @click="emit('logout')">
+          <DropdownMenuItem class="motion-row pressable" @click="emit('logout')">
             <Icon name="i-lucide-log-out" />
             Log out
           </DropdownMenuItem>

@@ -274,267 +274,291 @@ function handleOpenChange(val: boolean) {
         </DialogDescription>
       </DialogHeader>
 
-      <div class="space-y-4">
-        <div
-          v-if="classPendingRequests.length > 0"
-          class="space-y-2 rounded-lg border border-amber-500/40 bg-amber-500/5 p-3"
-        >
-          <div class="flex items-center justify-between gap-2">
-            <div class="flex items-center gap-2 text-xs font-semibold text-amber-700 dark:text-amber-400">
-              <Icon name="i-lucide-user-check" class="size-4" />
-              <span>Pending Applications ({{ classPendingRequests.length }})</span>
-            </div>
-            <NuxtLink to="/admin/approvals#class-requests" class="text-[11px] text-muted-foreground hover:text-foreground hover:underline">
-              Open Approvals
-            </NuxtLink>
-          </div>
-
-          <div class="divide-y rounded-md border bg-background">
-            <div
-              v-for="req in classPendingRequests"
-              :key="req.id"
-              class="flex flex-col gap-2 p-2.5 sm:flex-row sm:items-center sm:justify-between"
-            >
-              <div class="min-w-0 space-y-0.5">
-                <div class="flex flex-wrap items-center gap-1.5 text-sm font-medium">
-                  <span class="truncate">{{ req.studentName || req.telegramName || 'Student' }}</span>
-                  <span v-if="req.studentCode" class="font-mono text-xs font-normal text-muted-foreground">
-                    {{ req.studentCode }}
-                  </span>
-                  <span v-if="req.telegramUsername" class="text-xs font-normal text-muted-foreground">
-                    @{{ req.telegramUsername }}
-                  </span>
-                </div>
-                <p class="text-[11px] text-muted-foreground">
-                  Requested {{ formatDate(req.created_at) }}
-                  <span v-if="req.note"> · "{{ req.note }}"</span>
-                </p>
+      <div>
+        <MotionSmoothCollapse :open="classPendingRequests.length > 0" :inert="classPendingRequests.length === 0">
+          <div class="mb-4 space-y-2 rounded-lg border border-amber-500/40 bg-amber-500/5 p-3">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 text-xs font-semibold text-amber-700 dark:text-amber-400">
+                <Icon name="i-lucide-user-check" class="size-4" />
+                <span>Pending Applications ({{ classPendingRequests.length }})</span>
               </div>
-              <div class="flex shrink-0 items-center gap-1.5">
-                <Button
-                  type="button"
-                  size="sm"
-                  class="h-7 px-2.5 text-xs"
-                  :disabled="Boolean(busyRequestId)"
-                  @click="reviewRequest(req, 'approved')"
-                >
-                  {{ busyRequestId === req.id ? 'Saving...' : 'Approve' }}
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  class="h-7 px-2.5 text-xs text-destructive hover:text-destructive"
-                  :disabled="Boolean(busyRequestId)"
-                  @click="reviewRequest(req, 'rejected')"
-                >
-                  Reject
-                </Button>
-              </div>
+              <NuxtLink to="/admin/approvals#class-requests" class="text-[11px] text-muted-foreground hover:text-foreground hover:underline">
+                Open Approvals
+              </NuxtLink>
             </div>
-          </div>
-        </div>
 
-        <div class="space-y-2 rounded-lg border bg-muted/30 p-3">
-          <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <div class="relative flex-1">
-              <Icon name="i-lucide-search" class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                v-model="assignSearch"
-                placeholder="Search active student to add to this class..."
-                class="h-9 bg-background pl-8 pr-8 text-sm"
-                :disabled="assignableStudents.length === 0"
-              />
-              <button
-                v-if="assignSearch"
-                type="button"
-                class="absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                aria-label="Clear search"
-                @click="assignSearch = ''"
+            <TransitionGroup name="list" tag="div" class="relative divide-y rounded-md border bg-background">
+              <div
+                v-for="req in classPendingRequests"
+                :key="req.id"
+                class="motion-row flex flex-col gap-2 p-2.5 sm:flex-row sm:items-center sm:justify-between"
               >
-                <Icon name="i-lucide-x" class="size-3.5" />
-              </button>
-            </div>
-            <Button
-              v-if="assignableStudents.length > 0 && !assignSearch.trim()"
-              type="button"
-              variant="outline"
-              size="sm"
-              class="h-9 shrink-0"
-              @click="showAllAssignable = !showAllAssignable"
-            >
-              <Icon :name="showAllAssignable ? 'i-lucide-chevron-up' : 'i-lucide-user-plus'" class="mr-1.5 size-3.5" />
-              {{ showAllAssignable ? 'Hide list' : `Browse (${assignableStudents.length})` }}
-            </Button>
-          </div>
-
-          <p v-if="assignableStudents.length === 0" class="text-xs text-muted-foreground">
-            All active students are already enrolled in this class.
-          </p>
-
-          <div
-            v-else-if="showAssignableList"
-            class="max-h-44 divide-y overflow-y-auto rounded-md border bg-background"
-          >
-            <p v-if="filteredAssignableStudents.length === 0" class="p-3 text-center text-xs text-muted-foreground">
-              No active students match "{{ assignSearch }}".
-            </p>
-            <div
-              v-for="stu in filteredAssignableStudents"
-              :key="stu.id"
-              class="flex items-center justify-between gap-2 px-3 py-2"
-            >
-              <div class="min-w-0">
-                <div class="flex items-center gap-1.5 text-sm font-medium">
-                  <span class="truncate">{{ stu.full_name }}</span>
-                  <span v-if="stu.student_code" class="shrink-0 font-mono text-[11px] font-normal text-muted-foreground">
-                    {{ stu.student_code }}
-                  </span>
+                <div class="min-w-0 space-y-0.5">
+                  <div class="flex flex-wrap items-center gap-1.5 text-sm font-medium">
+                    <span class="truncate">{{ req.studentName || req.telegramName || 'Student' }}</span>
+                    <span v-if="req.studentCode" class="font-mono text-xs font-normal text-muted-foreground">
+                      {{ req.studentCode }}
+                    </span>
+                    <span v-if="req.telegramUsername" class="text-xs font-normal text-muted-foreground">
+                      @{{ req.telegramUsername }}
+                    </span>
+                  </div>
+                  <p class="text-[11px] text-muted-foreground">
+                    Requested {{ formatDate(req.created_at) }}
+                    <span v-if="req.note"> · "{{ req.note }}"</span>
+                  </p>
                 </div>
-                <p v-if="stu.classes.length > 0" class="truncate text-[11px] text-muted-foreground">
-                  Also in {{ stu.classes.map(c => formatClassLabel(c)).join(', ') }}
-                </p>
+                <div class="flex shrink-0 items-center gap-1.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    class="pressable h-7 px-2.5 text-xs"
+                    :disabled="Boolean(busyRequestId)"
+                    @click="reviewRequest(req, 'approved')"
+                  >
+                    {{ busyRequestId === req.id ? 'Saving...' : 'Approve' }}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    class="pressable h-7 px-2.5 text-xs text-destructive hover:text-destructive"
+                    :disabled="Boolean(busyRequestId)"
+                    @click="reviewRequest(req, 'rejected')"
+                  >
+                    Reject
+                  </Button>
+                </div>
+              </div>
+            </TransitionGroup>
+          </div>
+        </MotionSmoothCollapse>
+
+        <div class="space-y-4">
+          <div class="rounded-lg border bg-muted/30 p-3">
+            <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <div class="relative flex-1">
+                <Icon name="i-lucide-search" class="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  v-model="assignSearch"
+                  placeholder="Search active student to add to this class..."
+                  class="h-9 bg-background pl-8 pr-8 text-sm"
+                  :disabled="assignableStudents.length === 0"
+                />
+                <button
+                  v-if="assignSearch"
+                  type="button"
+                  class="pressable absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  aria-label="Clear search"
+                  @click="assignSearch = ''"
+                >
+                  <Icon name="i-lucide-x" class="size-3.5" />
+                </button>
               </div>
               <Button
+                v-if="assignableStudents.length > 0 && !assignSearch.trim()"
                 type="button"
-                size="sm"
                 variant="outline"
-                class="h-7 shrink-0 px-2.5 text-xs"
-                :disabled="Boolean(busyId)"
-                @click="assignStudent(stu)"
+                size="sm"
+                class="motion-pill pressable h-9 shrink-0"
+                @click="showAllAssignable = !showAllAssignable"
               >
-                <Icon name="i-lucide-plus" class="mr-1 size-3.5" />
-                {{ busyId === stu.id ? 'Adding...' : 'Add' }}
+                <Icon :name="showAllAssignable ? 'i-lucide-chevron-up' : 'i-lucide-user-plus'" class="mr-1.5 size-3.5" />
+                {{ showAllAssignable ? 'Hide list' : `Browse (${assignableStudents.length})` }}
               </Button>
             </div>
-          </div>
-        </div>
 
-        <div class="space-y-2">
-          <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <p class="text-xs font-medium text-muted-foreground tabular-nums">
-              Enrolled ({{ activeEnrolledCount }} active<span v-if="inactiveEnrolledCount > 0">, {{ inactiveEnrolledCount }} inactive</span>)
-            </p>
-            <Input
-              v-if="enrolledStudents.length > 5"
-              v-model="rosterSearch"
-              placeholder="Filter enrolled roster..."
-              class="h-8 text-xs sm:w-52"
-            />
-          </div>
-
-          <div v-if="enrolledStudents.length === 0" class="rounded-lg border border-dashed py-8 text-center text-sm text-muted-foreground">
-            No students enrolled in this class yet.
-          </div>
-
-          <div v-else-if="filteredEnrolledStudents.length === 0" class="rounded-lg border border-dashed py-6 text-center text-xs text-muted-foreground">
-            No enrolled students match "{{ rosterSearch }}".
-          </div>
-
-          <div v-else class="divide-y rounded-lg border">
-            <div
-              v-for="stu in filteredEnrolledStudents"
-              :key="stu.id"
-              class="flex flex-col gap-2.5 p-3 sm:flex-row sm:items-center sm:justify-between"
+            <MotionSmoothCollapse
+              :open="assignableStudents.length === 0 || showAssignableList"
+              :inert="!(assignableStudents.length === 0 || showAssignableList)"
             >
-              <div class="min-w-0 space-y-0.5">
-                <div class="flex flex-wrap items-center gap-2">
-                  <NuxtLink :to="`/admin/students/${stu.id}`" class="font-medium hover:underline">
-                    {{ stu.full_name }}
-                  </NuxtLink>
-                  <span v-if="stu.student_code" class="font-mono text-xs text-muted-foreground">
-                    {{ stu.student_code }}
-                  </span>
-                  <Badge v-if="!stu.active" variant="secondary" class="text-[10px]">
-                    {{ t('common.inactive') }}
-                  </Badge>
-                </div>
-                <p class="text-xs text-muted-foreground tabular-nums">
-                  {{ t('students.effectiveFee') }}:
-                  <strong class="text-foreground">{{ stu.is_free_tuition ? t('status.waived') : formatMoney(stu.effectiveMonthlyFee, classItem?.currency || 'USD') }}</strong>
-                  <span v-if="stu.classes.length > 1" class="text-muted-foreground">
-                    (total across {{ stu.classes.length }} classes)
-                  </span>
-                </p>
-              </div>
+              <div class="pt-2">
+                <Transition name="fade-swap" mode="out-in">
+                  <p v-if="assignableStudents.length === 0" key="assign-all-enrolled" class="text-xs text-muted-foreground">
+                    All active students are already enrolled in this class.
+                  </p>
 
-              <div class="flex flex-wrap items-center gap-1.5">
-                <Input
-                  v-model="overrideDrafts[stu.id]"
-                  type="number"
-                  min="0"
-                  :step="overrideStep"
-                  :placeholder="overridePlaceholder"
-                  :disabled="stu.is_free_tuition || busyId === stu.id"
-                  :title="stu.classes.length > 1 ? 'Overrides total monthly tuition across all enrolled classes' : 'Custom monthly fee override'"
-                  class="h-8 w-28 text-xs tabular-nums"
-                />
-                <Button
-                  v-if="isOverrideDirty(stu) && !stu.is_free_tuition"
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  class="h-8 px-2.5 text-xs"
-                  :disabled="busyId === stu.id"
-                  @click="saveCustomOverride(stu)"
-                >
-                  {{ busyId === stu.id ? '...' : t('common.save') }}
-                </Button>
-                <Button
-                  v-else-if="stu.custom_fee_override !== null && stu.custom_fee_override !== undefined && !stu.is_free_tuition"
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  class="size-8 text-muted-foreground hover:text-foreground"
-                  title="Clear custom fee override"
-                  aria-label="Clear custom fee override"
-                  :disabled="busyId === stu.id"
-                  @click="clearCustomOverride(stu)"
-                >
-                  <Icon name="i-lucide-rotate-ccw" class="size-3.5" />
-                </Button>
+                  <div
+                    v-else-if="showAssignableList"
+                    key="assign-results"
+                    class="max-h-44 overflow-y-auto rounded-md border bg-background"
+                  >
+                    <Transition name="fade-swap" mode="out-in">
+                      <p v-if="filteredAssignableStudents.length === 0" key="assign-no-match" class="p-3 text-center text-xs text-muted-foreground">
+                        No active students match "{{ assignSearch }}".
+                      </p>
+                      <TransitionGroup v-else key="assign-list" name="list" tag="div" class="relative divide-y">
+                        <div
+                          v-for="stu in filteredAssignableStudents"
+                          :key="stu.id"
+                          class="motion-row flex items-center justify-between gap-2 px-3 py-2"
+                        >
+                          <div class="min-w-0">
+                            <div class="flex items-center gap-1.5 text-sm font-medium">
+                              <span class="truncate">{{ stu.full_name }}</span>
+                              <span v-if="stu.student_code" class="shrink-0 font-mono text-[11px] font-normal text-muted-foreground">
+                                {{ stu.student_code }}
+                              </span>
+                            </div>
+                            <p v-if="stu.classes.length > 0" class="truncate text-[11px] text-muted-foreground">
+                              Also in {{ stu.classes.map(c => formatClassLabel(c)).join(', ') }}
+                            </p>
+                          </div>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            class="pressable h-7 shrink-0 px-2.5 text-xs"
+                            :disabled="Boolean(busyId)"
+                            @click="assignStudent(stu)"
+                          >
+                            <Icon name="i-lucide-plus" class="mr-1 size-3.5" />
+                            {{ busyId === stu.id ? 'Adding...' : 'Add' }}
+                          </Button>
+                        </div>
+                      </TransitionGroup>
+                    </Transition>
+                  </div>
 
-                <template v-if="confirmRemoveId === stu.id">
-                  <Button
-                    type="button"
-                    variant="destructive"
-                    size="sm"
-                    class="h-8 px-2.5 text-xs"
-                    :disabled="busyId === stu.id"
-                    @click="confirmUnassignStudent(stu)"
-                  >
-                    {{ busyId === stu.id ? 'Removing...' : 'Confirm' }}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    class="h-8 px-2 text-xs"
-                    :disabled="busyId === stu.id"
-                    @click="confirmRemoveId = null"
-                  >
-                    {{ t('common.cancel') }}
-                  </Button>
-                </template>
-                <Button
-                  v-else
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  class="h-8 px-2 text-xs text-destructive hover:text-destructive"
-                  :disabled="busyId === stu.id"
-                  @click="confirmRemoveId = stu.id"
-                >
-                  Remove
-                </Button>
+                  <div v-else key="assign-idle" />
+                </Transition>
               </div>
+            </MotionSmoothCollapse>
+          </div>
+
+          <div class="space-y-2">
+            <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <p class="text-xs font-medium text-muted-foreground tabular-nums">
+                Enrolled ({{ activeEnrolledCount }} active<span v-if="inactiveEnrolledCount > 0">, {{ inactiveEnrolledCount }} inactive</span>)
+              </p>
+              <Input
+                v-if="enrolledStudents.length > 5"
+                v-model="rosterSearch"
+                placeholder="Filter enrolled roster..."
+                class="h-8 text-xs sm:w-52"
+              />
             </div>
+
+            <Transition name="fade-swap" mode="out-in">
+              <div v-if="enrolledStudents.length === 0" key="enrolled-empty" class="rounded-lg border border-dashed py-8 text-center text-sm text-muted-foreground">
+                No students enrolled in this class yet.
+              </div>
+
+              <div v-else-if="filteredEnrolledStudents.length === 0" key="enrolled-no-match" class="rounded-lg border border-dashed py-6 text-center text-xs text-muted-foreground">
+                No enrolled students match "{{ rosterSearch }}".
+              </div>
+
+              <div v-else key="enrolled-list" class="rounded-lg border">
+                <TransitionGroup name="list" tag="div" class="relative divide-y">
+                  <div
+                    v-for="stu in filteredEnrolledStudents"
+                    :key="stu.id"
+                    class="motion-row flex flex-col gap-2.5 p-3 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div class="min-w-0 space-y-0.5">
+                      <div class="flex flex-wrap items-center gap-2">
+                        <NuxtLink :to="`/admin/students/${stu.id}`" class="font-medium hover:underline">
+                          {{ stu.full_name }}
+                        </NuxtLink>
+                        <span v-if="stu.student_code" class="font-mono text-xs text-muted-foreground">
+                          {{ stu.student_code }}
+                        </span>
+                        <Badge v-if="!stu.active" variant="secondary" class="text-[10px]">
+                          {{ t('common.inactive') }}
+                        </Badge>
+                      </div>
+                      <p class="text-xs text-muted-foreground tabular-nums">
+                        {{ t('students.effectiveFee') }}:
+                        <strong class="text-foreground">{{ stu.is_free_tuition ? t('status.waived') : formatMoney(stu.effectiveMonthlyFee, classItem?.currency || 'USD') }}</strong>
+                        <span v-if="stu.classes.length > 1" class="text-muted-foreground">
+                          (total across {{ stu.classes.length }} classes)
+                        </span>
+                      </p>
+                    </div>
+
+                    <div class="flex flex-wrap items-center gap-1.5">
+                      <Input
+                        v-model="overrideDrafts[stu.id]"
+                        type="number"
+                        min="0"
+                        :step="overrideStep"
+                        :placeholder="overridePlaceholder"
+                        :disabled="stu.is_free_tuition || busyId === stu.id"
+                        :title="stu.classes.length > 1 ? 'Overrides total monthly tuition across all enrolled classes' : 'Custom monthly fee override'"
+                        class="h-8 w-28 text-xs tabular-nums"
+                      />
+                      <Button
+                        v-if="isOverrideDirty(stu) && !stu.is_free_tuition"
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        class="pressable h-8 px-2.5 text-xs"
+                        :disabled="busyId === stu.id"
+                        @click="saveCustomOverride(stu)"
+                      >
+                        {{ busyId === stu.id ? '...' : t('common.save') }}
+                      </Button>
+                      <Button
+                        v-else-if="stu.custom_fee_override !== null && stu.custom_fee_override !== undefined && !stu.is_free_tuition"
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        class="pressable size-8 text-muted-foreground hover:text-foreground"
+                        title="Clear custom fee override"
+                        aria-label="Clear custom fee override"
+                        :disabled="busyId === stu.id"
+                        @click="clearCustomOverride(stu)"
+                      >
+                        <Icon name="i-lucide-rotate-ccw" class="size-3.5" />
+                      </Button>
+
+                      <Transition name="fade-swap" mode="out-in">
+                        <div v-if="confirmRemoveId === stu.id" key="remove-confirm" class="flex items-center gap-1.5">
+                          <Button
+                            type="button"
+                            variant="destructive"
+                            size="sm"
+                            class="pressable h-8 px-2.5 text-xs"
+                            :disabled="busyId === stu.id"
+                            @click="confirmUnassignStudent(stu)"
+                          >
+                            {{ busyId === stu.id ? 'Removing...' : 'Confirm' }}
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            class="pressable h-8 px-2 text-xs"
+                            :disabled="busyId === stu.id"
+                            @click="confirmRemoveId = null"
+                          >
+                            {{ t('common.cancel') }}
+                          </Button>
+                        </div>
+                        <Button
+                          v-else
+                          key="remove-trigger"
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          class="pressable h-8 px-2 text-xs text-destructive hover:text-destructive"
+                          :disabled="busyId === stu.id"
+                          @click="confirmRemoveId = stu.id"
+                        >
+                          Remove
+                        </Button>
+                      </Transition>
+                    </div>
+                  </div>
+                </TransitionGroup>
+              </div>
+            </Transition>
           </div>
         </div>
       </div>
 
       <DialogFooter>
-        <Button type="button" variant="outline" :disabled="Boolean(busyId || busyRequestId)" @click="emit('close')">
+        <Button type="button" variant="outline" class="pressable" :disabled="Boolean(busyId || busyRequestId)" @click="emit('close')">
           {{ t('common.close') }}
         </Button>
       </DialogFooter>

@@ -14,19 +14,21 @@ withDefaults(defineProps<{
 <template>
   <Breadcrumb>
     <BreadcrumbList>
-      <template v-for="(link, index) in links" :key="index">
+      <template v-for="(link, index) in links" :key="`${link.href}-${index}`">
         <BreadcrumbItem>
           <BreadcrumbLink v-if="index !== links.length - 1" as-child>
-            <NuxtLink :to="link.href">
+            <NuxtLink :to="link.href" class="motion-pill pressable inline-flex items-center rounded px-1 py-0.5 hover:bg-muted/60">
               {{ link.title }}
             </NuxtLink>
           </BreadcrumbLink>
-          <BreadcrumbPage v-else>
-            {{ link.title }}
-          </BreadcrumbPage>
+          <Transition v-else name="fade-swap" mode="out-in">
+            <BreadcrumbPage :key="link.title">
+              {{ link.title }}
+            </BreadcrumbPage>
+          </Transition>
         </BreadcrumbItem>
         <BreadcrumbSeparator v-if="index < links.length - 1">
-          <Icon :name="separator" mode="svg" />
+          <Icon :name="separator" mode="svg" class="opacity-70" />
         </BreadcrumbSeparator>
       </template>
     </BreadcrumbList>

@@ -253,7 +253,7 @@ async function handleSubmit() {
 
       <form class="space-y-4" @submit.prevent="handleSubmit">
         <div
-          class="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed p-5 text-center transition-colors"
+          class="motion-card pressable flex cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed p-5 text-center transition-colors"
           :class="dragging ? 'border-primary bg-primary/5' : 'border-muted-foreground/25 hover:border-primary/50'"
           @click="fileInput?.click()"
           @dragover.prevent="dragging = true"
@@ -268,129 +268,149 @@ async function handleSubmit() {
             @change="onFileChange"
           >
           <Icon name="i-lucide-upload-cloud" class="size-8 text-muted-foreground" />
-          <template v-if="selectedFile">
-            <p class="text-sm font-medium">
-              {{ selectedFile.name }}
-            </p>
-            <p class="text-xs text-muted-foreground">
-              {{ formatBytes(selectedFile.size) }} · Click or drop to replace
-            </p>
-          </template>
-          <template v-else>
-            <p class="text-sm font-medium">
-              Drop a file here, or click to browse
-            </p>
-            <p class="text-xs text-muted-foreground">
-              PDF, images, Word, Excel, PowerPoint, TXT, or CSV up to 20 MB
-            </p>
-          </template>
+          <Transition name="fade-swap" mode="out-in">
+            <div v-if="selectedFile" :key="selectedFile.name" class="space-y-0.5">
+              <p class="text-sm font-medium">
+                {{ selectedFile.name }}
+              </p>
+              <p class="text-xs text-muted-foreground">
+                {{ formatBytes(selectedFile.size) }} · Click or drop to replace
+              </p>
+            </div>
+            <div v-else key="empty-dropzone" class="space-y-0.5">
+              <p class="text-sm font-medium">
+                Drop a file here, or click to browse
+              </p>
+              <p class="text-xs text-muted-foreground">
+                PDF, images, Word, Excel, PowerPoint, TXT, or CSV up to 20 MB
+              </p>
+            </div>
+          </Transition>
         </div>
 
-        <div class="grid gap-4 sm:grid-cols-2">
-          <div class="space-y-2 sm:col-span-2">
-            <Label for="upload-doc-title">Title</Label>
-            <Input id="upload-doc-title" v-model="title" placeholder="e.g. Chapter 3 Quadratic Equations" />
+        <MotionSmoothCollapse :open="uploading" :inert="!uploading">
+          <div class="flex items-center gap-2.5 rounded-lg border border-primary/25 bg-primary/5 px-3 py-2 text-xs text-primary">
+            <Icon name="i-lucide-loader-2" class="size-4 shrink-0 animate-spin" />
+            <span class="truncate font-medium">Uploading {{ selectedFile?.name || 'document' }}...</span>
+          </div>
+        </MotionSmoothCollapse>
+
+        <div>
+          <div class="grid gap-4 sm:grid-cols-2">
+            <div class="space-y-2 sm:col-span-2">
+              <Label for="upload-doc-title">Title</Label>
+              <Input id="upload-doc-title" v-model="title" placeholder="e.g. Chapter 3 Quadratic Equations" />
+            </div>
+
+            <div class="space-y-2 sm:col-span-2">
+              <Label for="upload-doc-folder">Folder</Label>
+              <Select v-model="folderId">
+                <SelectTrigger id="upload-doc-folder" class="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none__">
+                    {{ t('documents.rootFolder') }} (No folder)
+                  </SelectItem>
+                  <SelectItem v-for="f in folderOptions" :key="f.id" :value="f.id">
+                    {{ f.label }}
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div class="space-y-2">
+              <Label for="upload-doc-grade">Grade Level</Label>
+              <Select v-model="grade">
+                <SelectTrigger id="upload-doc-grade" class="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none__">
+                    {{ t('documents.generalAllStudents') }}
+                  </SelectItem>
+                  <SelectItem v-for="g in CLASS_GRADES" :key="g.value" :value="g.value">
+                    {{ g.label }}
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div class="space-y-2">
+              <Label for="upload-doc-year">{{ t('documents.academicYear') }}</Label>
+              <Select v-model="academicYearSelection">
+                <SelectTrigger id="upload-doc-year" class="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem v-for="yr in yearOptions" :key="yr" :value="yr">
+                    {{ yr }}{{ yr === settings.academic_year ? ` (${t('documents.currentYear')})` : '' }}
+                  </SelectItem>
+                  <SelectItem value="__custom__">
+                    Custom year...
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
           </div>
 
-          <div class="space-y-2 sm:col-span-2">
-            <Label for="upload-doc-folder">Folder</Label>
-            <Select v-model="folderId">
-              <SelectTrigger id="upload-doc-folder" class="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="__none__">
-                  {{ t('documents.rootFolder') }} (No folder)
-                </SelectItem>
-                <SelectItem v-for="f in folderOptions" :key="f.id" :value="f.id">
-                  {{ f.label }}
-                </SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
+          <MotionSmoothCollapse
+            :open="academicYearSelection === '__custom__'"
+            :inert="academicYearSelection !== '__custom__'"
+          >
+            <div class="space-y-2 pt-4">
+              <Label for="upload-doc-custom-year">Custom Academic Year</Label>
+              <Input
+                id="upload-doc-custom-year"
+                v-model="customAcademicYear"
+                placeholder="e.g. 2023-2024"
+                maxlength="32"
+              />
+            </div>
+          </MotionSmoothCollapse>
 
-          <div class="space-y-2">
-            <Label for="upload-doc-grade">Grade Level</Label>
-            <Select v-model="grade">
-              <SelectTrigger id="upload-doc-grade" class="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="__none__">
-                  {{ t('documents.generalAllStudents') }}
-                </SelectItem>
-                <SelectItem v-for="g in CLASS_GRADES" :key="g.value" :value="g.value">
-                  {{ g.label }}
-                </SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
+          <div class="grid gap-4 pt-4 sm:grid-cols-2">
+            <div class="space-y-2">
+              <Label for="upload-doc-cat">Type</Label>
+              <Select v-model="category">
+                <SelectTrigger id="upload-doc-cat" class="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem v-for="cat in DOCUMENT_CATEGORIES" :key="cat.value" :value="cat.value">
+                    {{ cat.label }}
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
 
-          <div class="space-y-2">
-            <Label for="upload-doc-year">{{ t('documents.academicYear') }}</Label>
-            <Select v-model="academicYearSelection">
-              <SelectTrigger id="upload-doc-year" class="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem v-for="yr in yearOptions" :key="yr" :value="yr">
-                  {{ yr }}{{ yr === settings.academic_year ? ` (${t('documents.currentYear')})` : '' }}
-                </SelectItem>
-                <SelectItem value="__custom__">
-                  Custom year...
-                </SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
+            <MotionSmoothCollapse :open="!isPublic" :inert="isPublic">
+              <div class="space-y-2">
+                <Label for="upload-doc-class">Specific Group (optional)</Label>
+                <Select v-model="classId">
+                  <SelectTrigger id="upload-doc-class" class="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__none__">
+                      {{ grade !== '__none__' ? t('documents.allGroupsInGrade') : t('documents.generalAllStudents') }}
+                    </SelectItem>
+                    <SelectItem v-for="cls in filteredClasses" :key="cls.id" :value="cls.id">
+                      {{ formatClassLabel(cls) }} · {{ cls.teacher_name }}
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </MotionSmoothCollapse>
 
-          <div v-if="academicYearSelection === '__custom__'" class="space-y-2 sm:col-span-2">
-            <Label for="upload-doc-custom-year">Custom Academic Year</Label>
-            <Input
-              id="upload-doc-custom-year"
-              v-model="customAcademicYear"
-              placeholder="e.g. 2023-2024"
-              maxlength="32"
-            />
-          </div>
-
-          <div class="space-y-2">
-            <Label for="upload-doc-cat">Type</Label>
-            <Select v-model="category">
-              <SelectTrigger id="upload-doc-cat" class="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem v-for="cat in DOCUMENT_CATEGORIES" :key="cat.value" :value="cat.value">
-                  {{ cat.label }}
-                </SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div v-if="!isPublic" class="space-y-2">
-            <Label for="upload-doc-class">Specific Group (optional)</Label>
-            <Select v-model="classId">
-              <SelectTrigger id="upload-doc-class" class="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="__none__">
-                  {{ grade !== '__none__' ? t('documents.allGroupsInGrade') : t('documents.generalAllStudents') }}
-                </SelectItem>
-                <SelectItem v-for="cls in filteredClasses" :key="cls.id" :value="cls.id">
-                  {{ formatClassLabel(cls) }} · {{ cls.teacher_name }}
-                </SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div class="space-y-2 sm:col-span-2">
-            <Label for="upload-doc-desc">Description (optional)</Label>
-            <Textarea id="upload-doc-desc" v-model="description" placeholder="Short summary for students..." rows="2" />
+            <div class="space-y-2 sm:col-span-2">
+              <Label for="upload-doc-desc">Description (optional)</Label>
+              <Textarea id="upload-doc-desc" v-model="description" placeholder="Short summary for students..." rows="2" />
+            </div>
           </div>
         </div>
 
-        <label class="flex cursor-pointer items-start gap-2.5 rounded-lg border bg-muted/30 p-3 text-sm">
+        <label class="motion-row flex cursor-pointer items-start gap-2.5 rounded-lg border bg-muted/30 p-3 text-sm">
           <input v-model="isPublic" type="checkbox" class="mt-0.5 size-4 rounded border-input accent-primary">
           <span class="space-y-0.5">
             <span class="block font-medium">Make public</span>
@@ -402,7 +422,9 @@ async function handleSubmit() {
 
         <p class="flex items-center gap-2 rounded-md border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
           <Icon name="i-lucide-info" class="size-3.5 shrink-0 text-primary" />
-          <span>{{ visibilityHint }}</span>
+          <Transition name="fade-swap" mode="out-in">
+            <span :key="visibilityHint">{{ visibilityHint }}</span>
+          </Transition>
         </p>
 
         <DialogFooter>

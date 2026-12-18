@@ -53,7 +53,7 @@ const subjectDotClass = computed(() => getSubjectDotClass(props.item.subject))
               type="button"
               variant="ghost"
               size="icon"
-              class="size-7 shrink-0 text-muted-foreground"
+              class="pressable size-7 shrink-0 text-muted-foreground"
               :disabled="busy"
               aria-label="Class actions"
             >
@@ -152,7 +152,7 @@ const subjectDotClass = computed(() => getSubjectDotClass(props.item.subject))
         <button
           v-if="pendingRequestCount > 0"
           type="button"
-          class="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-600 transition-colors hover:bg-amber-500/20 dark:text-amber-400"
+          class="motion-pill pressable inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-600 transition-colors hover:bg-amber-500/20 dark:text-amber-400"
           :disabled="busy"
           @click="$emit('manageStudents', item)"
         >

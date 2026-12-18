@@ -43,10 +43,16 @@ function documentsLinkFor(item: ClassDTO): string {
           </TableHead>
         </TableRow>
       </TableHeader>
-      <TableBody>
+      <TransitionGroup
+        tag="tbody"
+        name="list"
+        data-slot="table-body"
+        class="[&_tr:last-child]:border-0"
+      >
         <TableRow
           v-for="item in items"
           :key="item.id"
+          class="motion-row"
           :class="!item.active ? 'opacity-70' : ''"
         >
           <TableCell class="min-w-44">
@@ -77,7 +83,7 @@ function documentsLinkFor(item: ClassDTO): string {
               <button
                 v-if="(pendingCountByClassId.get(item.id) ?? 0) > 0"
                 type="button"
-                class="inline-flex items-center rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-600 transition-colors hover:bg-amber-500/20 dark:text-amber-400"
+                class="motion-pill pressable inline-flex items-center rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-600 transition-colors hover:bg-amber-500/20 dark:text-amber-400"
                 :disabled="busyId === item.id"
                 @click="$emit('manageStudents', item)"
               >
@@ -146,7 +152,7 @@ function documentsLinkFor(item: ClassDTO): string {
                     type="button"
                     variant="ghost"
                     size="icon"
-                    class="size-8 text-muted-foreground"
+                    class="pressable size-8 text-muted-foreground"
                     :disabled="busyId === item.id"
                     aria-label="More class actions"
                   >
@@ -178,7 +184,7 @@ function documentsLinkFor(item: ClassDTO): string {
             </div>
           </TableCell>
         </TableRow>
-      </TableBody>
+      </TransitionGroup>
     </Table>
   </div>
 </template>

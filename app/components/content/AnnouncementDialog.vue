@@ -199,63 +199,76 @@ async function handleSave() {
           </div>
         </div>
 
-        <div class="space-y-2 rounded-lg border bg-muted/20 p-3">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <Label class="text-xs font-medium">{{ t('timetable.audienceLabel') }}</Label>
-            <Badge v-if="audienceMode === 'classes' && selectedClassIds.length" variant="secondary" class="text-[11px]">
-              {{ t('timetable.selectedClassesCount', { count: selectedClassIds.length }) }}
-            </Badge>
-          </div>
-
-          <div class="grid grid-cols-2 gap-1.5 rounded-md border bg-background p-1">
-            <Button
-              type="button"
-              size="sm"
-              :variant="audienceMode === 'all' ? 'default' : 'ghost'"
-              class="h-8 text-xs"
-              @click="audienceMode = 'all'; audienceError = ''"
-            >
-              <Icon name="i-lucide-users" class="mr-1.5 size-3.5" />
-              {{ t('timetable.allStudentsTag') }}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              :variant="audienceMode === 'classes' ? 'default' : 'ghost'"
-              class="h-8 text-xs"
-              @click="audienceMode = 'classes'; audienceError = ''"
-            >
-              <Icon name="i-lucide-book-open-check" class="mr-1.5 size-3.5" />
-              {{ t('timetable.chooseClasses') }}
-            </Button>
-          </div>
-
-          <template v-if="audienceMode === 'classes'">
-            <p class="text-[11px] text-muted-foreground">
-              {{ t('timetable.chooseClassesHint') }}
-            </p>
-            <div class="grid max-h-36 gap-1.5 overflow-y-auto rounded-md border bg-background p-2 sm:grid-cols-2">
-              <label
-                v-for="cls in availableClasses"
-                :key="cls.id"
-                class="flex cursor-pointer items-start gap-2 rounded-md border px-2.5 py-1.5 text-xs transition-colors hover:bg-muted/50"
-                :class="selectedClassIds.includes(cls.id) ? 'border-primary/50 bg-primary/5' : 'border-border/70'"
-              >
-                <Checkbox
-                  :model-value="selectedClassIds.includes(cls.id)"
-                  class="mt-0.5"
-                  @update:model-value="val => toggleTargetClass(cls.id, Boolean(val))"
-                />
-                <span class="min-w-0 flex-1">
-                  <span class="block truncate font-medium">{{ formatClassLabel(cls) }}</span>
-                  <span class="block truncate text-[11px] text-muted-foreground">{{ cls.schedule_time || cls.teacher_name }}</span>
-                </span>
-              </label>
+        <div class="rounded-lg border bg-muted/20 p-3">
+          <div class="space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <Label class="text-xs font-medium">{{ t('timetable.audienceLabel') }}</Label>
+              <Transition name="fade-swap" mode="out-in">
+                <Badge
+                  v-if="audienceMode === 'classes' && selectedClassIds.length"
+                  :key="selectedClassIds.length"
+                  variant="secondary"
+                  class="text-[11px]"
+                >
+                  {{ t('timetable.selectedClassesCount', { count: selectedClassIds.length }) }}
+                </Badge>
+              </Transition>
             </div>
-            <p v-if="audienceError" class="text-xs font-medium text-destructive">
-              {{ audienceError }}
-            </p>
-          </template>
+
+            <div class="grid grid-cols-2 gap-1.5 rounded-md border bg-background p-1">
+              <Button
+                type="button"
+                size="sm"
+                :variant="audienceMode === 'all' ? 'default' : 'ghost'"
+                class="motion-pill pressable h-8 text-xs"
+                @click="audienceMode = 'all'; audienceError = ''"
+              >
+                <Icon name="i-lucide-users" class="mr-1.5 size-3.5" />
+                {{ t('timetable.allStudentsTag') }}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                :variant="audienceMode === 'classes' ? 'default' : 'ghost'"
+                class="motion-pill pressable h-8 text-xs"
+                @click="audienceMode = 'classes'; audienceError = ''"
+              >
+                <Icon name="i-lucide-book-open-check" class="mr-1.5 size-3.5" />
+                {{ t('timetable.chooseClasses') }}
+              </Button>
+            </div>
+          </div>
+
+          <MotionSmoothCollapse :open="audienceMode === 'classes'" :inert="audienceMode !== 'classes'">
+            <div class="space-y-2 pt-2">
+              <p class="text-[11px] text-muted-foreground">
+                {{ t('timetable.chooseClassesHint') }}
+              </p>
+              <div class="grid max-h-36 gap-1.5 overflow-y-auto rounded-md border bg-background p-2 sm:grid-cols-2">
+                <label
+                  v-for="cls in availableClasses"
+                  :key="cls.id"
+                  class="motion-row flex cursor-pointer items-start gap-2 rounded-md border px-2.5 py-1.5 text-xs transition-colors"
+                  :class="selectedClassIds.includes(cls.id) ? 'border-primary/50 bg-primary/5' : 'border-border/70'"
+                >
+                  <Checkbox
+                    :model-value="selectedClassIds.includes(cls.id)"
+                    class="mt-0.5"
+                    @update:model-value="val => toggleTargetClass(cls.id, Boolean(val))"
+                  />
+                  <span class="min-w-0 flex-1">
+                    <span class="block truncate font-medium">{{ formatClassLabel(cls) }}</span>
+                    <span class="block truncate text-[11px] text-muted-foreground">{{ cls.schedule_time || cls.teacher_name }}</span>
+                  </span>
+                </label>
+              </div>
+              <MotionSmoothCollapse :open="Boolean(audienceError)" :inert="!audienceError">
+                <p class="text-xs font-medium text-destructive">
+                  {{ audienceError }}
+                </p>
+              </MotionSmoothCollapse>
+            </div>
+          </MotionSmoothCollapse>
         </div>
 
         <div class="space-y-2">
@@ -263,49 +276,55 @@ async function handleSave() {
           <Textarea id="ann-body" v-model="body" placeholder="Write message for students..." rows="4" required />
         </div>
 
-        <div class="space-y-3 rounded-lg border bg-muted/25 p-3">
-          <label class="flex items-center gap-2 text-sm font-medium">
-            <Checkbox v-model="pinToTimetable" />
-            <span>{{ t('timetable.pinToTimetable') }}</span>
-          </label>
-          <p class="text-[11px] text-muted-foreground">
-            {{ t('timetable.scheduleActivityHint') }}
-          </p>
-          <div v-if="pinToTimetable" class="grid gap-2.5 sm:grid-cols-3">
-            <div class="space-y-1">
-              <Label for="ann-date" class="text-xs">{{ t('timetable.dateLabel') }}</Label>
-              <Input id="ann-date" v-model="eventDate" type="date" required />
-            </div>
-            <div class="space-y-1">
-              <Label for="ann-start" class="text-xs">{{ t('timetable.startTime') }}</Label>
-              <Input id="ann-start" v-model="startTime" type="time" step="60" required />
-            </div>
-            <div class="space-y-1">
-              <Label for="ann-end" class="text-xs">{{ t('timetable.endTime') }}</Label>
-              <Input id="ann-end" v-model="endTime" type="time" step="60" required />
-            </div>
+        <div class="rounded-lg border bg-muted/25 p-3">
+          <div class="space-y-1.5">
+            <label class="flex cursor-pointer items-center gap-2 text-sm font-medium">
+              <Checkbox v-model="pinToTimetable" />
+              <span>{{ t('timetable.pinToTimetable') }}</span>
+            </label>
+            <p class="text-[11px] text-muted-foreground">
+              {{ t('timetable.scheduleActivityHint') }}
+            </p>
           </div>
-          <p v-if="scheduleError" class="text-xs font-medium text-destructive">
-            {{ scheduleError }}
-          </p>
+          <MotionSmoothCollapse :open="pinToTimetable" :inert="!pinToTimetable">
+            <div class="grid gap-2.5 pt-3 sm:grid-cols-3">
+              <div class="space-y-1">
+                <Label for="ann-date" class="text-xs">{{ t('timetable.dateLabel') }}</Label>
+                <Input id="ann-date" v-model="eventDate" type="date" :required="pinToTimetable" :disabled="!pinToTimetable" />
+              </div>
+              <div class="space-y-1">
+                <Label for="ann-start" class="text-xs">{{ t('timetable.startTime') }}</Label>
+                <Input id="ann-start" v-model="startTime" type="time" step="60" :required="pinToTimetable" :disabled="!pinToTimetable" />
+              </div>
+              <div class="space-y-1">
+                <Label for="ann-end" class="text-xs">{{ t('timetable.endTime') }}</Label>
+                <Input id="ann-end" v-model="endTime" type="time" step="60" :required="pinToTimetable" :disabled="!pinToTimetable" />
+              </div>
+            </div>
+          </MotionSmoothCollapse>
+          <MotionSmoothCollapse :open="Boolean(scheduleError)" :inert="!scheduleError">
+            <p class="pt-2 text-xs font-medium text-destructive">
+              {{ scheduleError }}
+            </p>
+          </MotionSmoothCollapse>
         </div>
 
         <div class="flex flex-wrap gap-6 pt-1">
-          <label class="flex items-center gap-2 text-sm">
+          <label class="flex cursor-pointer items-center gap-2 text-sm">
             <Checkbox v-model="pinned" />
             Pin to top
           </label>
-          <label class="flex items-center gap-2 text-sm">
+          <label class="flex cursor-pointer items-center gap-2 text-sm">
             <Checkbox v-model="published" />
             Published (visible to students)
           </label>
         </div>
 
         <DialogFooter>
-          <Button type="button" variant="outline" @click="emit('update:open', false)">
+          <Button type="button" variant="outline" class="pressable" @click="emit('update:open', false)">
             Cancel
           </Button>
-          <Button type="submit" :disabled="saving">
+          <Button type="submit" class="pressable" :disabled="saving">
             {{ saving ? 'Saving...' : isEditing ? 'Save Changes' : 'Save Announcement' }}
           </Button>
         </DialogFooter>

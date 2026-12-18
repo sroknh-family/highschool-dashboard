@@ -287,7 +287,7 @@ async function confirmDeleteStudent() {
     </MotionPageHeader>
 
     <!-- Quiet summary strip -->
-    <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+    <MotionReveal :delay="30" class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
       <span>
         <strong class="font-medium text-foreground tabular-nums">{{ activeRosterCount }}</strong> {{ t('common.active').toLowerCase() }}
         / <span class="tabular-nums">{{ totalRosterCount }}</span> total
@@ -295,12 +295,12 @@ async function confirmDeleteStudent() {
       <button
         v-if="unassignedRosterCount > 0"
         type="button"
-        class="text-amber-600 hover:underline tabular-nums"
+        class="motion-pill pressable text-amber-600 hover:underline tabular-nums"
         @click="statusFilter = 'active'; classFilter = classFilter === 'none' ? 'all' : 'none'"
       >
         {{ unassignedRosterCount }} {{ t('dashboard.unassignedStudents') }}
       </button>
-    </div>
+    </MotionReveal>
 
     <MotionReveal :delay="60" class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -337,93 +337,96 @@ async function confirmDeleteStudent() {
 
     <MotionReveal :delay="100">
       <!-- Mobile cards -->
-      <MotionCardSkeleton v-if="pending && !students" :count="3" class="md:hidden" />
+      <Transition name="fade-swap" mode="out-in">
+        <MotionCardSkeleton v-if="pending && !students" key="students-mobile-loading" :count="3" class="md:hidden" />
 
-      <TransitionGroup
-        v-else
-        name="list"
-        tag="div"
-        class="flex flex-col gap-3 md:hidden"
-      >
-        <Card v-for="student in filteredStudents" :key="student.id" class="motion-card">
-          <CardContent class="space-y-3 p-4">
-            <div class="flex items-start justify-between gap-2">
-              <div class="min-w-0">
-                <div class="flex items-center gap-2">
-                  <NuxtLink :to="`/admin/students/${student.id}`" class="font-medium hover:underline">
-                    {{ student.full_name }}
-                  </NuxtLink>
-                  <span v-if="student.student_code" class="font-mono text-[11px] text-muted-foreground">
-                    {{ student.student_code }}
-                  </span>
+        <TransitionGroup
+          v-else
+          key="students-mobile-list"
+          name="list"
+          tag="div"
+          class="flex flex-col gap-3 md:hidden"
+        >
+          <Card v-for="student in filteredStudents" :key="student.id" class="motion-card">
+            <CardContent class="space-y-3 p-4">
+              <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="flex items-center gap-2">
+                    <NuxtLink :to="`/admin/students/${student.id}`" class="font-medium hover:underline">
+                      {{ student.full_name }}
+                    </NuxtLink>
+                    <span v-if="student.student_code" class="font-mono text-[11px] text-muted-foreground">
+                      {{ student.student_code }}
+                    </span>
+                  </div>
+                  <p class="text-xs text-muted-foreground">
+                    {{ student.contact || student.parent_phone || 'No contact' }}
+                    <template v-if="student.linkedUser">
+                      · {{ student.linkedUser.username ? `@${student.linkedUser.username}` : student.linkedUser.name || 'Linked' }}
+                    </template>
+                  </p>
+                  <div class="mt-1 flex flex-wrap gap-1.5">
+                    <Badge
+                      v-for="cls in student.classes"
+                      :key="cls.id"
+                      variant="outline"
+                      class="text-[11px] font-normal"
+                    >
+                      {{ formatClassLabel(cls) }}
+                    </Badge>
+                    <Badge variant="secondary" class="text-[11px] font-semibold tabular-nums">
+                      {{ student.is_free_tuition ? t('status.waived') : formatMoney(student.effectiveMonthlyFee, studentFeeCurrency(student)) }}
+                    </Badge>
+                  </div>
                 </div>
-                <p class="text-xs text-muted-foreground">
-                  {{ student.contact || student.parent_phone || 'No contact' }}
-                  <template v-if="student.linkedUser">
-                    · {{ student.linkedUser.username ? `@${student.linkedUser.username}` : student.linkedUser.name || 'Linked' }}
-                  </template>
-                </p>
-                <div class="mt-1 flex flex-wrap gap-1.5">
-                  <Badge
-                    v-for="cls in student.classes"
-                    :key="cls.id"
-                    variant="outline"
-                    class="text-[11px] font-normal"
-                  >
-                    {{ formatClassLabel(cls) }}
-                  </Badge>
-                  <Badge variant="secondary" class="text-[11px] font-semibold tabular-nums">
-                    {{ student.is_free_tuition ? t('status.waived') : formatMoney(student.effectiveMonthlyFee, studentFeeCurrency(student)) }}
-                  </Badge>
-                </div>
+                <Badge :variant="student.active ? 'default' : 'secondary'" class="shrink-0">
+                  {{ student.active ? t('common.active') : t('common.inactive') }}
+                </Badge>
               </div>
-              <Badge :variant="student.active ? 'default' : 'secondary'" class="shrink-0">
-                {{ student.active ? t('common.active') : t('common.inactive') }}
-              </Badge>
-            </div>
-            <div class="flex flex-wrap gap-2">
-              <Button variant="outline" size="sm" class="pressable flex-1" as-child>
-                <NuxtLink :to="`/admin/students/${student.id}`">
-                  {{ t('common.view') }}
-                </NuxtLink>
-              </Button>
-              <Button variant="outline" size="sm" class="pressable flex-1" @click="openEdit(student)">
-                {{ t('common.edit') }}
-              </Button>
-              <DropdownMenu>
-                <DropdownMenuTrigger as-child>
-                  <Button type="button" variant="ghost" size="icon" class="size-8 shrink-0 text-muted-foreground" aria-label="More actions">
-                    <Icon name="i-lucide-more-horizontal" class="size-4" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem @click="navigateTo(`/admin/payments?search=${encodeURIComponent(student.student_code || student.full_name)}`)">
-                    <Icon name="i-lucide-credit-card" class="mr-2 size-4" />
-                    {{ t('classes.payments') }}
-                  </DropdownMenuItem>
-                  <DropdownMenuItem @click="toggleActive(student)">
-                    <Icon :name="student.active ? 'i-lucide-user-x' : 'i-lucide-user-check'" class="mr-2 size-4" />
-                    {{ student.active ? 'Deactivate' : 'Activate' }}
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem class="text-destructive focus:text-destructive" @click="requestDeleteStudent(student)">
-                    <Icon name="i-lucide-trash-2" class="mr-2 size-4" />
-                    {{ t('common.delete') }}
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-          </CardContent>
-        </Card>
+              <div class="flex flex-wrap gap-2">
+                <Button variant="outline" size="sm" class="pressable flex-1" as-child>
+                  <NuxtLink :to="`/admin/students/${student.id}`">
+                    {{ t('common.view') }}
+                  </NuxtLink>
+                </Button>
+                <Button variant="outline" size="sm" class="pressable flex-1" @click="openEdit(student)">
+                  {{ t('common.edit') }}
+                </Button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger as-child>
+                    <Button type="button" variant="ghost" size="icon" class="pressable size-8 shrink-0 text-muted-foreground" aria-label="More actions">
+                      <Icon name="i-lucide-more-horizontal" class="size-4" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem @click="navigateTo(`/admin/payments?search=${encodeURIComponent(student.student_code || student.full_name)}`)">
+                      <Icon name="i-lucide-credit-card" class="mr-2 size-4" />
+                      {{ t('classes.payments') }}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem @click="toggleActive(student)">
+                      <Icon :name="student.active ? 'i-lucide-user-x' : 'i-lucide-user-check'" class="mr-2 size-4" />
+                      {{ student.active ? 'Deactivate' : 'Activate' }}
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem class="text-destructive focus:text-destructive" @click="requestDeleteStudent(student)">
+                      <Icon name="i-lucide-trash-2" class="mr-2 size-4" />
+                      {{ t('common.delete') }}
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
+            </CardContent>
+          </Card>
 
-        <MotionEmptyState
-          v-if="filteredStudents.length === 0"
-          key="empty-students-mobile"
-          illustration="empty-students"
-          card
-          :description="search || classFilter !== 'all' || statusFilter !== 'all' ? 'No students match your filter.' : 'No students yet. Click Add Student to create one.'"
-        />
-      </TransitionGroup>
+          <MotionEmptyState
+            v-if="filteredStudents.length === 0"
+            key="empty-students-mobile"
+            illustration="empty-students"
+            card
+            :description="search || classFilter !== 'all' || statusFilter !== 'all' ? 'No students match your filter.' : 'No students yet. Click Add Student to create one.'"
+          />
+        </TransitionGroup>
+      </Transition>
 
       <!-- Desktop table -->
       <Card class="hidden overflow-hidden md:block">
@@ -440,99 +443,102 @@ async function confirmDeleteStudent() {
               </TableHead>
             </TableRow>
           </TableHeader>
-          <MotionTableSkeleton v-if="pending && !students" :columns="6" :rows="4" />
-          <TransitionGroup
-            v-else
-            tag="tbody"
-            name="list"
-            data-slot="table-body"
-            class="[&_tr:last-child]:border-0"
-          >
-            <TableRow v-for="student in filteredStudents" :key="student.id">
-              <TableCell class="font-medium">
-                <NuxtLink :to="`/admin/students/${student.id}`" class="hover:underline">
-                  {{ student.full_name }}
-                </NuxtLink>
-                <p v-if="student.student_code" class="font-mono text-[11px] text-muted-foreground">
-                  {{ student.student_code }}
-                </p>
-              </TableCell>
-              <TableCell>
-                <div v-if="student.classes.length > 0" class="flex flex-wrap gap-1">
-                  <Badge
-                    v-for="cls in student.classes"
-                    :key="cls.id"
-                    variant="outline"
-                    class="font-normal"
-                  >
-                    {{ formatClassLabel(cls) }}
+          <Transition name="fade-swap" mode="out-in">
+            <MotionTableSkeleton v-if="pending && !students" key="students-table-loading" :columns="6" :rows="4" />
+            <TransitionGroup
+              v-else
+              key="students-table-body"
+              tag="tbody"
+              name="list"
+              data-slot="table-body"
+              class="[&_tr:last-child]:border-0"
+            >
+              <TableRow v-for="student in filteredStudents" :key="student.id" class="motion-row">
+                <TableCell class="font-medium">
+                  <NuxtLink :to="`/admin/students/${student.id}`" class="hover:underline">
+                    {{ student.full_name }}
+                  </NuxtLink>
+                  <p v-if="student.student_code" class="font-mono text-[11px] text-muted-foreground">
+                    {{ student.student_code }}
+                  </p>
+                </TableCell>
+                <TableCell>
+                  <div v-if="student.classes.length > 0" class="flex flex-wrap gap-1">
+                    <Badge
+                      v-for="cls in student.classes"
+                      :key="cls.id"
+                      variant="outline"
+                      class="font-normal"
+                    >
+                      {{ formatClassLabel(cls) }}
+                    </Badge>
+                  </div>
+                  <span v-else class="text-muted-foreground">—</span>
+                </TableCell>
+                <TableCell class="font-medium tabular-nums">
+                  <Badge v-if="student.is_free_tuition" variant="outline">
+                    {{ t('status.waived') }}
                   </Badge>
-                </div>
-                <span v-else class="text-muted-foreground">—</span>
-              </TableCell>
-              <TableCell class="font-medium tabular-nums">
-                <Badge v-if="student.is_free_tuition" variant="outline">
-                  {{ t('status.waived') }}
-                </Badge>
-                <span v-else>{{ formatMoney(student.effectiveMonthlyFee, studentFeeCurrency(student)) }}</span>
-              </TableCell>
-              <TableCell class="text-muted-foreground">
-                <p class="text-sm text-foreground/90">
-                  {{ student.contact || student.parent_phone || '—' }}
-                </p>
-                <p v-if="student.linkedUser" class="text-[11px] text-muted-foreground">
-                  {{ student.linkedUser.username ? `@${student.linkedUser.username}` : student.linkedUser.name || 'Linked' }}
-                </p>
-              </TableCell>
-              <TableCell>
-                <Badge :variant="student.active ? 'default' : 'secondary'">
-                  {{ student.active ? t('common.active') : t('common.inactive') }}
-                </Badge>
-              </TableCell>
-              <TableCell class="text-right">
-                <div class="flex items-center justify-end gap-1.5">
-                  <Button variant="outline" size="sm" class="pressable" as-child>
-                    <NuxtLink :to="`/admin/students/${student.id}`">
-                      {{ t('common.view') }}
-                    </NuxtLink>
-                  </Button>
-                  <Button variant="outline" size="sm" class="pressable" @click="openEdit(student)">
-                    {{ t('common.edit') }}
-                  </Button>
-                  <DropdownMenu>
-                    <DropdownMenuTrigger as-child>
-                      <Button type="button" variant="ghost" size="icon" class="size-8 text-muted-foreground" aria-label="More actions">
-                        <Icon name="i-lucide-more-horizontal" class="size-4" />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      <DropdownMenuItem @click="navigateTo(`/admin/payments?search=${encodeURIComponent(student.student_code || student.full_name)}`)">
-                        <Icon name="i-lucide-credit-card" class="mr-2 size-4" />
-                        {{ t('classes.payments') }}
-                      </DropdownMenuItem>
-                      <DropdownMenuItem @click="toggleActive(student)">
-                        <Icon :name="student.active ? 'i-lucide-user-x' : 'i-lucide-user-check'" class="mr-2 size-4" />
-                        {{ student.active ? 'Deactivate' : 'Activate' }}
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem class="text-destructive focus:text-destructive" @click="requestDeleteStudent(student)">
-                        <Icon name="i-lucide-trash-2" class="mr-2 size-4" />
-                        {{ t('common.delete') }}
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                </div>
-              </TableCell>
-            </TableRow>
-            <TableRow v-if="filteredStudents.length === 0" key="empty-students-desktop">
-              <TableCell colspan="6">
-                <MotionEmptyState
-                  illustration="empty-students"
-                  :description="search || classFilter !== 'all' || statusFilter !== 'all' ? 'No students match your filter.' : 'No students yet. Click Add Student to create one.'"
-                />
-              </TableCell>
-            </TableRow>
-          </TransitionGroup>
+                  <span v-else>{{ formatMoney(student.effectiveMonthlyFee, studentFeeCurrency(student)) }}</span>
+                </TableCell>
+                <TableCell class="text-muted-foreground">
+                  <p class="text-sm text-foreground/90">
+                    {{ student.contact || student.parent_phone || '—' }}
+                  </p>
+                  <p v-if="student.linkedUser" class="text-[11px] text-muted-foreground">
+                    {{ student.linkedUser.username ? `@${student.linkedUser.username}` : student.linkedUser.name || 'Linked' }}
+                  </p>
+                </TableCell>
+                <TableCell>
+                  <Badge :variant="student.active ? 'default' : 'secondary'">
+                    {{ student.active ? t('common.active') : t('common.inactive') }}
+                  </Badge>
+                </TableCell>
+                <TableCell class="text-right">
+                  <div class="flex items-center justify-end gap-1.5">
+                    <Button variant="outline" size="sm" class="pressable" as-child>
+                      <NuxtLink :to="`/admin/students/${student.id}`">
+                        {{ t('common.view') }}
+                      </NuxtLink>
+                    </Button>
+                    <Button variant="outline" size="sm" class="pressable" @click="openEdit(student)">
+                      {{ t('common.edit') }}
+                    </Button>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger as-child>
+                        <Button type="button" variant="ghost" size="icon" class="pressable size-8 text-muted-foreground" aria-label="More actions">
+                          <Icon name="i-lucide-more-horizontal" class="size-4" />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem @click="navigateTo(`/admin/payments?search=${encodeURIComponent(student.student_code || student.full_name)}`)">
+                          <Icon name="i-lucide-credit-card" class="mr-2 size-4" />
+                          {{ t('classes.payments') }}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem @click="toggleActive(student)">
+                          <Icon :name="student.active ? 'i-lucide-user-x' : 'i-lucide-user-check'" class="mr-2 size-4" />
+                          {{ student.active ? 'Deactivate' : 'Activate' }}
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem class="text-destructive focus:text-destructive" @click="requestDeleteStudent(student)">
+                          <Icon name="i-lucide-trash-2" class="mr-2 size-4" />
+                          {{ t('common.delete') }}
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </div>
+                </TableCell>
+              </TableRow>
+              <TableRow v-if="filteredStudents.length === 0" key="empty-students-desktop">
+                <TableCell colspan="6">
+                  <MotionEmptyState
+                    illustration="empty-students"
+                    :description="search || classFilter !== 'all' || statusFilter !== 'all' ? 'No students match your filter.' : 'No students yet. Click Add Student to create one.'"
+                  />
+                </TableCell>
+              </TableRow>
+            </TransitionGroup>
+          </Transition>
         </Table>
       </Card>
     </MotionReveal>

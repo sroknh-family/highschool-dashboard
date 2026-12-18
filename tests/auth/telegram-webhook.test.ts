@@ -3,6 +3,7 @@ import {
   buildClassRequestKeyboard,
   buildPendingApprovalKeyboard,
   constantTimeEqual,
+  isAdminLoginCodeCommand,
   parseApprovalCallbackData,
   parseClassRequestCallbackData,
 } from '../../server/utils/telegramBot'
@@ -65,5 +66,14 @@ describe('telegram bot webhook helpers', () => {
     for (const btn of buttons) {
       expect(new TextEncoder().encode(btn.callback_data).byteLength).toBeLessThanOrEqual(64)
     }
+  })
+
+  it('recognizes /app, /login, and /code admin login commands', () => {
+    expect(isAdminLoginCodeCommand('/app')).toBe(true)
+    expect(isAdminLoginCodeCommand('/login')).toBe(true)
+    expect(isAdminLoginCodeCommand('/code')).toBe(true)
+    expect(isAdminLoginCodeCommand('  /Code@highschools_bot  ')).toBe(true)
+    expect(isAdminLoginCodeCommand('/start')).toBe(false)
+    expect(isAdminLoginCodeCommand('hello /code')).toBe(false)
   })
 })

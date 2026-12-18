@@ -697,737 +697,762 @@ function handlePayWayOpenChange(val: boolean) {
 <template>
   <div class="min-w-0 space-y-6">
     <div class="flex items-start justify-between gap-2">
-      <div class="min-w-0">
-        <p v-if="activeTab === 'home'" class="mb-1 text-sm font-medium text-muted-foreground">
-          {{ schoolDateLabel(schoolNow.date) }}
-        </p>
-        <NuxtLink v-if="classroom" :to="studentLink('classes')" class="mb-1 inline-flex min-h-9 items-center gap-1 text-sm font-medium text-primary">
-          <Icon name="i-lucide-chevron-left" class="size-4" /> {{ s('myClasses') }}
-        </NuxtLink>
-        <h1 class="break-words text-[clamp(1.45rem,4vw,2.1rem)] leading-snug font-semibold tracking-tight">
-          {{ classroom ? formatClassLabel(classroom) : activeTab === 'home' && (portalMe?.student?.full_name || user?.name) ? s('greeting', { name: portalMe?.student?.full_name || user?.name || '' }) : s(activeTab) }}
-        </h1>
-        <p v-if="classroom" class="mt-1 text-sm text-muted-foreground">
-          {{ classroom.teacher_name }}
-        </p>
-      </div>
-      <Button type="button" variant="outline" class="size-11 shrink-0 rounded-xl p-0" :aria-label="s('refresh')" :title="s('refresh')" :disabled="refreshing" @click="refreshStudent">
+      <Transition name="fade-swap" mode="out-in">
+        <div :key="classroom ? `class-${classroom.id}` : activeTab" class="min-w-0">
+          <p v-if="activeTab === 'home'" class="mb-1 text-sm font-medium text-muted-foreground">
+            {{ schoolDateLabel(schoolNow.date) }}
+          </p>
+          <NuxtLink v-if="classroom" :to="studentLink('classes')" class="pressable group mb-1 inline-flex min-h-9 items-center gap-1 text-sm font-medium text-primary">
+            <Icon name="i-lucide-chevron-left" class="size-4" /> {{ s('myClasses') }}
+          </NuxtLink>
+          <h1 class="break-words text-[clamp(1.45rem,4vw,2.1rem)] leading-snug font-semibold tracking-tight">
+            {{ classroom ? formatClassLabel(classroom) : activeTab === 'home' && (portalMe?.student?.full_name || user?.name) ? s('greeting', { name: portalMe?.student?.full_name || user?.name || '' }) : s(activeTab) }}
+          </h1>
+          <p v-if="classroom" class="mt-1 text-sm text-muted-foreground">
+            {{ classroom.teacher_name }}
+          </p>
+        </div>
+      </Transition>
+      <Button type="button" variant="outline" class="pressable size-11 shrink-0 rounded-xl p-0" :aria-label="s('refresh')" :title="s('refresh')" :disabled="refreshing" @click="refreshStudent">
         <Icon name="i-lucide-refresh-cw" class="size-4" :class="{ 'motion-safe:animate-spin': refreshing }" />
       </Button>
     </div>
 
-    <Alert v-if="alerts" role="status">
-      <Icon name="i-lucide-circle-alert" class="size-4" />
-      <AlertDescription>{{ s('retry') }}</AlertDescription>
-    </Alert>
-    <Alert v-if="isStudentInactive">
-      <Icon name="i-lucide-circle-alert" class="size-4" />
-      <AlertTitle>{{ s('inactive') }}</AlertTitle>
-      <AlertDescription>{{ s('inactiveHelp') }}</AlertDescription>
-    </Alert>
+    <div class="!mt-0">
+      <MotionSmoothCollapse :open="Boolean(alerts)">
+        <div class="pt-4">
+          <Alert role="status">
+            <Icon name="i-lucide-circle-alert" class="size-4" />
+            <AlertDescription>{{ s('retry') }}</AlertDescription>
+          </Alert>
+        </div>
+      </MotionSmoothCollapse>
+      <MotionSmoothCollapse :open="Boolean(isStudentInactive)">
+        <div class="pt-4">
+          <Alert>
+            <Icon name="i-lucide-circle-alert" class="size-4" />
+            <AlertTitle>{{ s('inactive') }}</AlertTitle>
+            <AlertDescription>{{ s('inactiveHelp') }}</AlertDescription>
+          </Alert>
+        </div>
+      </MotionSmoothCollapse>
+    </div>
 
-    <template v-if="activeTab === 'home'">
-      <div class="grid items-start gap-5 xl:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
-        <div class="min-w-0 space-y-5">
-          <section class="relative isolate overflow-hidden rounded-2xl bg-[#263db2] p-5 text-white sm:p-6 dark:bg-[#293977]">
-            <div aria-hidden="true" class="pointer-events-none absolute -end-12 -top-26 -z-10 size-72 rounded-full border-36 border-white/[0.08]" />
-            <div class="flex items-start justify-between gap-4">
-              <div class="min-w-0">
-                <div class="mb-3 flex items-center gap-2 text-sm font-medium text-indigo-100">
-                  <Icon name="i-lucide-calendar-clock" class="size-4 shrink-0" /> {{ s('next') }}
-                </div>
-                <Skeleton v-if="loadingClasses && !classes" class="h-8 w-36 bg-white/20" />
-                <template v-else-if="upcoming?.session.classroom">
-                  <h2 class="break-words text-xl leading-snug font-semibold sm:text-2xl">
-                    {{ formatClassLabel(upcoming.session.classroom) }}
-                  </h2>
-                  <p class="mt-1 text-sm text-indigo-100">
-                    {{ schoolDateLabel(upcoming.date) }} · {{ formatTime(upcoming.session.startTime) }}–{{ formatTime(upcoming.session.endTime) }}
+    <Transition name="tab-swap" mode="out-in">
+      <div :key="activeTab" class="min-w-0 space-y-5">
+        <div v-if="activeTab === 'home'" class="grid items-start gap-5 xl:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
+          <div class="min-w-0 space-y-5">
+            <section class="motion-card relative isolate overflow-hidden rounded-2xl bg-[#263db2] p-5 text-white sm:p-6 dark:bg-[#293977]">
+              <div aria-hidden="true" class="pointer-events-none absolute -end-12 -top-26 -z-10 size-72 rounded-full border-36 border-white/[0.08]" />
+              <div class="flex items-start justify-between gap-4">
+                <div class="min-w-0">
+                  <div class="mb-3 flex items-center gap-2 text-sm font-medium text-indigo-100">
+                    <Icon name="i-lucide-calendar-clock" class="size-4 shrink-0" /> {{ s('next') }}
+                  </div>
+                  <Skeleton v-if="loadingClasses && !classes" class="h-8 w-36 bg-white/20" />
+                  <template v-else-if="upcoming?.session.classroom">
+                    <h2 class="break-words text-xl leading-snug font-semibold sm:text-2xl">
+                      {{ formatClassLabel(upcoming.session.classroom) }}
+                    </h2>
+                    <p class="mt-1 text-sm text-indigo-100">
+                      {{ schoolDateLabel(upcoming.date) }} · {{ formatTime(upcoming.session.startTime) }}–{{ formatTime(upcoming.session.endTime) }}
+                    </p>
+                  </template>
+                  <p v-else class="text-sm text-indigo-100">
+                    {{ s('noUpcoming') }}
                   </p>
-                </template>
-                <p v-else class="text-sm text-indigo-100">
-                  {{ s('noUpcoming') }}
-                </p>
+                </div>
+                <Icon name="i-lucide-calendar-days" class="hidden size-12 shrink-0 text-indigo-200 sm:block" />
               </div>
-              <Icon name="i-lucide-calendar-days" class="hidden size-12 shrink-0 text-indigo-200 sm:block" />
-            </div>
-            <NuxtLink :to="studentLink('schedule')" class="mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl bg-white px-3.5 text-sm font-semibold text-[#233da9] hover:bg-indigo-50">
-              {{ s('schedule') }} <Icon name="i-lucide-arrow-right" class="size-4" />
-            </NuxtLink>
-          </section>
-
-          <section class="student-surface space-y-2 p-4 sm:p-5">
-            <h2 class="font-semibold">
-              {{ s('todaySchedule') }}
-            </h2>
-            <div v-if="todaySessions.length" class="divide-y">
-              <StudentSessionRow v-for="session in todaySessions" :key="session.id" :session="session" :next="upcoming?.date === schoolNow.date && upcoming.session.id === session.id" />
-            </div>
-            <p v-else-if="!(loadingClasses && !classes)" class="text-sm text-muted-foreground">
-              {{ s('noToday') }}
-            </p>
-            <Skeleton v-else class="h-10 w-full" />
-          </section>
-
-          <section class="space-y-2.5">
-            <div class="flex items-center justify-between gap-3">
-              <h2 class="font-semibold">
-                {{ s('myClasses') }}
-              </h2>
-              <NuxtLink :to="studentLink('classes', isEnrolledStudent ? {} : { discover: '1' })" class="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-primary">
-                {{ isEnrolledStudent ? s('viewAll') : s('discover') }} <Icon name="i-lucide-chevron-right" class="size-4" />
+              <NuxtLink :to="studentLink('schedule')" class="motion-pill pressable group mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl bg-white px-3.5 text-sm font-semibold text-[#233da9] hover:bg-indigo-50">
+                {{ s('schedule') }} <Icon name="i-lucide-arrow-right" class="motion-icon-nudge size-4" />
               </NuxtLink>
+            </section>
+
+            <section class="student-surface motion-card space-y-2 p-4 sm:p-5">
+              <h2 class="font-semibold">
+                {{ s('todaySchedule') }}
+              </h2>
+              <TransitionGroup v-if="todaySessions.length" name="list" tag="div" class="relative divide-y">
+                <StudentSessionRow v-for="session in todaySessions" :key="session.id" class="motion-row" :session="session" :next="upcoming?.date === schoolNow.date && upcoming.session.id === session.id" />
+              </TransitionGroup>
+              <p v-else-if="!(loadingClasses && !classes)" class="text-sm text-muted-foreground">
+                {{ s('noToday') }}
+              </p>
+              <Skeleton v-else class="h-10 w-full" />
+            </section>
+
+            <section class="space-y-2.5">
+              <div class="flex items-center justify-between gap-3">
+                <h2 class="font-semibold">
+                  {{ s('myClasses') }}
+                </h2>
+                <NuxtLink :to="studentLink('classes', isEnrolledStudent ? {} : { discover: '1' })" class="pressable group inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-primary">
+                  {{ isEnrolledStudent ? s('viewAll') : s('discover') }} <Icon name="i-lucide-chevron-right" class="motion-icon-nudge size-4" />
+                </NuxtLink>
+              </div>
+              <TransitionGroup v-if="classes?.length" name="list" tag="div" class="relative grid gap-3 sm:grid-cols-2">
+                <StudentClassTile v-for="cls in classes.slice(0, 2)" :key="cls.id" :classroom="cls" enrolled class="motion-card">
+                  <NuxtLink :to="studentLink('classes', { class: cls.id })" class="pressable group inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-primary">
+                    {{ s('overview') }} <Icon name="i-lucide-arrow-right" class="motion-icon-nudge size-4" />
+                  </NuxtLink>
+                </StudentClassTile>
+              </TransitionGroup>
+              <p v-else-if="!loadingClasses" class="student-surface p-4 text-sm text-muted-foreground">
+                {{ s('noClasses') }}
+              </p>
+            </section>
+          </div>
+
+          <div class="min-w-0 space-y-5">
+            <section class="space-y-2">
+              <div class="flex items-center justify-between gap-3">
+                <h2 class="font-semibold">
+                  {{ s('notices') }}
+                </h2>
+                <NuxtLink :to="studentLink('notices')" class="pressable group inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-primary">
+                  {{ s('viewAll') }}<Icon name="i-lucide-chevron-right" class="motion-icon-nudge size-4" />
+                </NuxtLink>
+              </div>
+              <Skeleton v-if="loadingAnn && !announcements" class="h-24 w-full rounded-xl" />
+              <StudentNoticeList v-else :notices="importantNotices" :read="readNoticeIds" class="motion-card" @open="openNotice" />
+            </section>
+            <NuxtLink v-if="portalMe?.currentPayment && portalMe.currentPayment.remaining > 0" :to="studentLink('tuition')" class="student-surface motion-card pressable group flex items-center gap-3 p-4 transition-colors hover:border-primary">
+              <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-accent text-accent-foreground"><Icon name="i-lucide-wallet" class="size-5" /></span>
+              <span class="min-w-0 flex-1">
+                <span class="block text-xs text-muted-foreground">{{ s('outstanding') }}</span>
+                <span class="block font-semibold tabular-nums">{{ formatMoney(portalMe.currentPayment.remaining, portalMe.currentPayment.currency) }}</span>
+              </span>
+              <Icon name="i-lucide-chevron-right" class="motion-icon-nudge size-4 shrink-0 text-muted-foreground" />
+            </NuxtLink>
+            <section class="space-y-2">
+              <div class="flex items-center justify-between gap-3">
+                <h2 class="font-semibold">
+                  {{ s('recent') }}
+                </h2>
+                <NuxtLink :to="studentLink('documents')" class="pressable group inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-primary">
+                  {{ s('documents') }}<Icon name="i-lucide-chevron-right" class="motion-icon-nudge size-4" />
+                </NuxtLink>
+              </div>
+              <TransitionGroup v-if="recentDocuments.length" name="list" tag="div" class="student-surface motion-card relative divide-y p-4">
+                <StudentMaterialRow v-for="doc in recentDocuments" :key="doc.id" class="motion-row" :document="doc" :saved="savedDocumentIds.includes(doc.id)" @save="toggleSaved(doc.id)" @preview="previewing = doc" />
+              </TransitionGroup>
+              <Skeleton v-else-if="loadingDocs" class="h-20 w-full rounded-xl" />
+              <p v-else class="student-surface p-4 text-sm text-muted-foreground">
+                {{ s('noMaterials') }}
+              </p>
+            </section>
+            <NuxtLink v-if="isEnrolledStudent && !isStudentInactive" :to="studentLink('classes', { discover: '1' })" class="motion-pill pressable inline-flex min-h-11 items-center gap-2 rounded-xl border bg-card px-3 text-sm font-semibold text-primary hover:bg-accent">
+              <Icon name="i-lucide-circle-plus" class="size-4" /> {{ s('discover') }}
+            </NuxtLink>
+          </div>
+        </div>
+
+        <div v-else-if="activeTab === 'classes'" class="space-y-5">
+          <template v-if="classroom">
+            <label v-if="classes && classes.length > 1" class="flex flex-wrap items-center gap-2 text-sm font-medium text-muted-foreground">
+              {{ s('chooseClass') }}
+              <select :value="classroom.id" class="min-h-11 min-w-0 max-w-full rounded-xl border bg-card px-3 text-foreground" @change="switchClass">
+                <option v-for="cls in classes" :key="cls.id" :value="cls.id">{{ formatClassLabel(cls) }}</option>
+              </select>
+            </label>
+            <nav class="flex flex-wrap gap-0.5 border-b pb-2" :aria-label="s('overview')">
+              <NuxtLink
+                v-for="section in classroomSections"
+                :key="section"
+                :to="studentLink('classes', { class: classroom.id, section })"
+                :aria-current="classroomTab === section ? 'page' : undefined"
+                class="motion-pill pressable inline-flex min-h-11 items-center rounded-lg px-2.5 text-sm font-medium text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+                :class="{ 'bg-accent font-semibold text-accent-foreground': classroomTab === section }"
+              >
+                {{ s(section === 'documents' ? 'materials' : section) }}
+              </NuxtLink>
+            </nav>
+            <Transition name="fade-swap" mode="out-in">
+              <div v-if="classroomTab === 'overview'" key="cls-overview" class="grid items-start gap-4 sm:grid-cols-2">
+                <StudentClassTile :classroom="classroom" enrolled class="motion-card">
+                  <p v-if="classroom.description" class="whitespace-pre-line break-words text-sm text-muted-foreground">
+                    {{ classroom.description }}
+                  </p>
+                  <p v-else class="text-sm text-muted-foreground">
+                    {{ s('fee', { amount: formatMoney(classroom.price, classroom.currency) }) }}
+                  </p>
+                </StudentClassTile>
+                <StudentNoticeList :notices="classNotices.slice(0, 2)" :read="readNoticeIds" class="motion-card" @open="openNotice" />
+              </div>
+              <StudentNoticeList v-else-if="classroomTab === 'notices'" key="cls-notices" :notices="classNotices" :read="readNoticeIds" class="motion-card" @open="openNotice" />
+              <StudentScheduleView v-else-if="classroomTab === 'schedule'" key="cls-schedule" :today="schoolNow.date" :sessions-on="dates => sessionsOn(dates, classroom?.id)" :next="upcoming" />
+              <section v-else-if="classroomTab === 'tuition'" key="cls-tuition" class="student-surface motion-card space-y-3 p-5">
+                <p class="text-sm text-muted-foreground">
+                  {{ s('monthlyRate') }}
+                </p>
+                <p class="text-2xl font-semibold tabular-nums">
+                  {{ formatMoney(classroom.price, classroom.currency) }}
+                </p>
+                <p class="text-sm text-muted-foreground">
+                  {{ s('sharedInvoice') }}
+                </p>
+                <Button class="pressable min-h-11" as-child>
+                  <NuxtLink :to="studentLink('tuition')">
+                    {{ s('tuition') }}
+                  </NuxtLink>
+                </Button>
+              </section>
+            </Transition>
+          </template>
+          <div v-else-if="route.query.class && !loadingClasses" class="space-y-4">
+            <p class="student-surface p-4 text-sm text-muted-foreground">
+              {{ s('unavailable') }}
+            </p>
+            <Button class="pressable" as-child>
+              <NuxtLink :to="studentLink('classes')">
+                {{ s('myClasses') }}
+              </NuxtLink>
+            </Button>
+          </div>
+          <div v-else-if="!(route.query.class && loadingClasses)" class="space-y-5">
+            <div class="flex flex-wrap gap-2">
+              <Button :variant="route.query.discover ? 'ghost' : 'secondary'" class="motion-pill pressable min-h-11" as-child>
+                <NuxtLink :to="studentLink('classes')" :aria-current="!route.query.discover ? 'page' : undefined">
+                  {{ s('myClasses') }}
+                </NuxtLink>
+              </Button>
+              <Button :variant="route.query.discover ? 'secondary' : 'ghost'" class="motion-pill pressable min-h-11" as-child>
+                <NuxtLink :to="studentLink('classes', { discover: '1' })" :aria-current="route.query.discover ? 'page' : undefined">
+                  {{ s('discover') }}
+                </NuxtLink>
+              </Button>
             </div>
-            <div v-if="classes?.length" class="grid gap-3 sm:grid-cols-2">
-              <StudentClassTile v-for="cls in classes.slice(0, 2)" :key="cls.id" :classroom="cls" enrolled>
-                <NuxtLink :to="studentLink('classes', { class: cls.id })" class="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-primary">
-                  {{ s('overview') }} <Icon name="i-lucide-arrow-right" class="size-4" />
+            <template v-if="route.query.discover">
+              <div class="flex flex-wrap items-center gap-3">
+                <Input v-model="catalogSearch" :placeholder="s('classSearch')" :aria-label="s('classSearch')" class="h-11 sm:max-w-sm" />
+                <MotionFilterPills v-if="catalogGradeOptions.length > 1" v-model="catalogGradeFilter" :options="catalogGradeOptions" button-class="min-h-11" />
+              </div>
+              <MotionCardSkeleton v-if="loadingCatalog && !classCatalog" :count="2" />
+              <TransitionGroup v-else-if="filteredCatalogClasses.length" name="list" tag="div" class="relative grid gap-3 sm:grid-cols-2">
+                <StudentClassTile v-for="cls in filteredCatalogClasses" :key="cls.id" :classroom="cls" class="motion-card">
+                  <div v-if="pendingRequestByClassId.has(cls.id)" class="flex flex-wrap items-center justify-between gap-2">
+                    <Badge variant="secondary">
+                      {{ t('portal.pendingApproval') }}
+                    </Badge>
+                    <Button variant="ghost" class="pressable min-h-11 text-destructive" :disabled="cancellingRequestId === pendingRequestByClassId.get(cls.id)?.id" @click="cancelClassRequest(pendingRequestByClassId.get(cls.id)!)">
+                      {{ t('common.cancel') }}
+                    </Button>
+                  </div>
+                  <template v-else>
+                    <p v-if="latestRejectedByClassId.has(cls.id)" class="mb-2 text-xs text-muted-foreground">
+                      {{ s('declined') }}
+                    </p>
+                    <Button variant="outline" class="pressable min-h-11" :disabled="isStudentInactive" @click="openApplyDialog(cls)">
+                      {{ t('portal.applyToStudy') }}
+                    </Button>
+                  </template>
+                </StudentClassTile>
+              </TransitionGroup>
+              <p v-else class="student-surface p-4 text-sm text-muted-foreground">
+                {{ s('noMatches') }}
+              </p>
+            </template>
+            <MotionCardSkeleton v-else-if="loadingClasses && !classes" :count="2" />
+            <TransitionGroup v-else-if="classes?.length" name="list" tag="div" class="relative grid gap-3 sm:grid-cols-2">
+              <StudentClassTile v-for="cls in classes" :key="cls.id" :classroom="cls" enrolled class="motion-card">
+                <NuxtLink :to="studentLink('classes', { class: cls.id })" class="pressable group inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-primary">
+                  {{ s('overview') }} <Icon name="i-lucide-arrow-right" class="motion-icon-nudge size-4" />
                 </NuxtLink>
               </StudentClassTile>
+            </TransitionGroup>
+            <div v-else class="student-surface motion-card space-y-3 p-5">
+              <p class="text-sm text-muted-foreground">
+                {{ s('noClasses') }}
+              </p>
+              <Button class="pressable" as-child>
+                <NuxtLink :to="studentLink('classes', { discover: '1' })">
+                  {{ s('discover') }}
+                </NuxtLink>
+              </Button>
             </div>
-            <p v-else-if="!loadingClasses" class="student-surface p-4 text-sm text-muted-foreground">
-              {{ s('noClasses') }}
-            </p>
-          </section>
+          </div>
+          <Skeleton v-else class="h-24 w-full rounded-xl" />
         </div>
 
-        <div class="min-w-0 space-y-5">
-          <section class="space-y-2">
-            <div class="flex items-center justify-between gap-3">
-              <h2 class="font-semibold">
-                {{ s('notices') }}
-              </h2>
-              <NuxtLink :to="studentLink('notices')" class="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-primary">
-                {{ s('viewAll') }}<Icon name="i-lucide-chevron-right" class="size-4" />
-              </NuxtLink>
+        <div v-else-if="activeTab === 'schedule'" class="space-y-5">
+          <Skeleton v-if="loadingClasses && !classes" class="h-48 w-full rounded-xl" />
+          <template v-else>
+            <div class="flex gap-2">
+              <Button :variant="scheduleDisplay === 'agenda' ? 'secondary' : 'ghost'" class="motion-pill pressable" :aria-pressed="scheduleDisplay === 'agenda'" @click="switchToAgenda">
+                {{ s('agenda') }}
+              </Button>
+              <Button :variant="scheduleDisplay === 'timetable' ? 'secondary' : 'ghost'" class="motion-pill pressable" :aria-pressed="scheduleDisplay === 'timetable'" @click="scheduleDisplay = 'timetable'">
+                {{ t('timetable.studentScheduleTitle') }}
+              </Button>
             </div>
-            <Skeleton v-if="loadingAnn && !announcements" class="h-24 w-full rounded-xl" />
-            <StudentNoticeList v-else :notices="importantNotices" :read="readNoticeIds" @open="openNotice" />
-          </section>
-          <NuxtLink v-if="portalMe?.currentPayment && portalMe.currentPayment.remaining > 0" :to="studentLink('tuition')" class="student-surface flex items-center gap-3 p-4 transition-colors hover:border-primary">
-            <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-accent text-accent-foreground"><Icon name="i-lucide-wallet" class="size-5" /></span>
-            <span class="min-w-0 flex-1">
-              <span class="block text-xs text-muted-foreground">{{ s('outstanding') }}</span>
-              <span class="block font-semibold tabular-nums">{{ formatMoney(portalMe.currentPayment.remaining, portalMe.currentPayment.currency) }}</span>
-            </span>
-            <Icon name="i-lucide-chevron-right" class="size-4 shrink-0 text-muted-foreground" />
-          </NuxtLink>
-          <section class="space-y-2">
-            <div class="flex items-center justify-between gap-3">
-              <h2 class="font-semibold">
-                {{ s('recent') }}
-              </h2>
-              <NuxtLink :to="studentLink('documents')" class="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-primary">
-                {{ s('documents') }}<Icon name="i-lucide-chevron-right" class="size-4" />
-              </NuxtLink>
-            </div>
-            <div v-if="recentDocuments.length" class="student-surface divide-y p-4">
-              <StudentMaterialRow v-for="doc in recentDocuments" :key="doc.id" :document="doc" :saved="savedDocumentIds.includes(doc.id)" @save="toggleSaved(doc.id)" @preview="previewing = doc" />
-            </div>
-            <Skeleton v-else-if="loadingDocs" class="h-20 w-full rounded-xl" />
-            <p v-else class="student-surface p-4 text-sm text-muted-foreground">
-              {{ s('noMaterials') }}
-            </p>
-          </section>
-          <NuxtLink v-if="isEnrolledStudent && !isStudentInactive" :to="studentLink('classes', { discover: '1' })" class="inline-flex min-h-11 items-center gap-2 rounded-xl border bg-card px-3 text-sm font-semibold text-primary hover:bg-accent">
-            <Icon name="i-lucide-circle-plus" class="size-4" /> {{ s('discover') }}
-          </NuxtLink>
-        </div>
-      </div>
-    </template>
-
-    <template v-else-if="activeTab === 'classes'">
-      <template v-if="classroom">
-        <label v-if="classes && classes.length > 1" class="flex flex-wrap items-center gap-2 text-sm font-medium text-muted-foreground">
-          {{ s('chooseClass') }}
-          <select :value="classroom.id" class="min-h-11 min-w-0 max-w-full rounded-xl border bg-card px-3 text-foreground" @change="switchClass">
-            <option v-for="cls in classes" :key="cls.id" :value="cls.id">{{ formatClassLabel(cls) }}</option>
-          </select>
-        </label>
-        <nav class="flex flex-wrap gap-0.5 border-b pb-2" :aria-label="s('overview')">
-          <NuxtLink
-            v-for="section in classroomSections"
-            :key="section"
-            :to="studentLink('classes', { class: classroom.id, section })"
-            :aria-current="classroomTab === section ? 'page' : undefined"
-            class="inline-flex min-h-11 items-center rounded-lg px-2.5 text-sm font-medium text-muted-foreground hover:bg-accent hover:text-accent-foreground"
-            :class="{ 'bg-accent font-semibold text-accent-foreground': classroomTab === section }"
-          >
-            {{ s(section === 'documents' ? 'materials' : section) }}
-          </NuxtLink>
-        </nav>
-        <div v-if="classroomTab === 'overview'" class="grid items-start gap-4 sm:grid-cols-2">
-          <StudentClassTile :classroom="classroom" enrolled>
-            <p v-if="classroom.description" class="whitespace-pre-line break-words text-sm text-muted-foreground">
-              {{ classroom.description }}
-            </p>
-            <p v-else class="text-sm text-muted-foreground">
-              {{ s('fee', { amount: formatMoney(classroom.price, classroom.currency) }) }}
-            </p>
-          </StudentClassTile>
-          <StudentNoticeList :notices="classNotices.slice(0, 2)" :read="readNoticeIds" @open="openNotice" />
-        </div>
-        <StudentNoticeList v-if="classroomTab === 'notices'" :notices="classNotices" :read="readNoticeIds" @open="openNotice" />
-        <StudentScheduleView v-if="classroomTab === 'schedule'" :today="schoolNow.date" :sessions-on="dates => sessionsOn(dates, classroom?.id)" :next="upcoming" />
-        <section v-if="classroomTab === 'tuition'" class="student-surface space-y-3 p-5">
-          <p class="text-sm text-muted-foreground">
-            {{ s('monthlyRate') }}
-          </p>
-          <p class="text-2xl font-semibold tabular-nums">
-            {{ formatMoney(classroom.price, classroom.currency) }}
-          </p>
-          <p class="text-sm text-muted-foreground">
-            {{ s('sharedInvoice') }}
-          </p>
-          <Button class="min-h-11" as-child>
-            <NuxtLink :to="studentLink('tuition')">
-              {{ s('tuition') }}
-            </NuxtLink>
-          </Button>
-        </section>
-      </template>
-      <template v-else-if="route.query.class && !loadingClasses">
-        <p class="student-surface p-4 text-sm text-muted-foreground">
-          {{ s('unavailable') }}
-        </p>
-        <Button as-child>
-          <NuxtLink :to="studentLink('classes')">
-            {{ s('myClasses') }}
-          </NuxtLink>
-        </Button>
-      </template>
-      <template v-else-if="!(route.query.class && loadingClasses)">
-        <div class="flex flex-wrap gap-2">
-          <Button :variant="route.query.discover ? 'ghost' : 'secondary'" class="min-h-11" as-child>
-            <NuxtLink :to="studentLink('classes')" :aria-current="!route.query.discover ? 'page' : undefined">
-              {{ s('myClasses') }}
-            </NuxtLink>
-          </Button>
-          <Button :variant="route.query.discover ? 'secondary' : 'ghost'" class="min-h-11" as-child>
-            <NuxtLink :to="studentLink('classes', { discover: '1' })" :aria-current="route.query.discover ? 'page' : undefined">
-              {{ s('discover') }}
-            </NuxtLink>
-          </Button>
-        </div>
-        <template v-if="route.query.discover">
-          <div class="flex flex-wrap items-center gap-3">
-            <Input v-model="catalogSearch" :placeholder="s('classSearch')" :aria-label="s('classSearch')" class="h-11 sm:max-w-sm" />
-            <MotionFilterPills v-if="catalogGradeOptions.length > 1" v-model="catalogGradeFilter" :options="catalogGradeOptions" button-class="min-h-11" />
-          </div>
-          <MotionCardSkeleton v-if="loadingCatalog && !classCatalog" :count="2" />
-          <div v-else-if="filteredCatalogClasses.length" class="grid gap-3 sm:grid-cols-2">
-            <StudentClassTile v-for="cls in filteredCatalogClasses" :key="cls.id" :classroom="cls">
-              <div v-if="pendingRequestByClassId.has(cls.id)" class="flex flex-wrap items-center justify-between gap-2">
-                <Badge variant="secondary">
-                  {{ t('portal.pendingApproval') }}
-                </Badge>
-                <Button variant="ghost" class="min-h-11 text-destructive" :disabled="cancellingRequestId === pendingRequestByClassId.get(cls.id)?.id" @click="cancelClassRequest(pendingRequestByClassId.get(cls.id)!)">
-                  {{ t('common.cancel') }}
-                </Button>
-              </div>
-              <template v-else>
-                <p v-if="latestRejectedByClassId.has(cls.id)" class="mb-2 text-xs text-muted-foreground">
-                  {{ s('declined') }}
-                </p>
-                <Button variant="outline" class="min-h-11" :disabled="isStudentInactive" @click="openApplyDialog(cls)">
-                  {{ t('portal.applyToStudy') }}
-                </Button>
-              </template>
-            </StudentClassTile>
-          </div>
-          <p v-else class="student-surface p-4 text-sm text-muted-foreground">
-            {{ s('noMatches') }}
-          </p>
-        </template>
-        <MotionCardSkeleton v-else-if="loadingClasses && !classes" :count="2" />
-        <div v-else-if="classes?.length" class="grid gap-3 sm:grid-cols-2">
-          <StudentClassTile v-for="cls in classes" :key="cls.id" :classroom="cls" enrolled>
-            <NuxtLink :to="studentLink('classes', { class: cls.id })" class="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-primary">
-              {{ s('overview') }} <Icon name="i-lucide-arrow-right" class="size-4" />
-            </NuxtLink>
-          </StudentClassTile>
-        </div>
-        <div v-else class="student-surface space-y-3 p-5">
-          <p class="text-sm text-muted-foreground">
-            {{ s('noClasses') }}
-          </p>
-          <Button as-child>
-            <NuxtLink :to="studentLink('classes', { discover: '1' })">
-              {{ s('discover') }}
-            </NuxtLink>
-          </Button>
-        </div>
-      </template>
-      <Skeleton v-else class="h-24 w-full rounded-xl" />
-    </template>
-
-    <template v-else-if="activeTab === 'schedule'">
-      <Skeleton v-if="loadingClasses && !classes" class="h-48 w-full rounded-xl" />
-      <template v-else>
-        <div class="flex gap-2">
-          <Button :variant="scheduleDisplay === 'agenda' ? 'secondary' : 'ghost'" :aria-pressed="scheduleDisplay === 'agenda'" @click="switchToAgenda">
-            {{ s('agenda') }}
-          </Button>
-          <Button :variant="scheduleDisplay === 'timetable' ? 'secondary' : 'ghost'" :aria-pressed="scheduleDisplay === 'timetable'" @click="scheduleDisplay = 'timetable'">
-            {{ t('timetable.studentScheduleTitle') }}
-          </Button>
-        </div>
-        <TimetableStudentSchedule
-          v-if="scheduleDisplay === 'timetable'"
-          :classes="classes ?? []"
-          :announcements="announcements ?? []"
-          :overrides="overrides"
-          @open-materials="classId => navigateTo(studentLink('classes', { class: classId, section: 'documents' }))"
-        />
-        <StudentScheduleView v-else :today="schoolNow.date" :sessions-on="sessionsOn" :school-sessions="schoolSessions" :next="upcoming" />
-      </template>
-    </template>
-
-    <section v-else-if="activeTab === 'notices'" class="space-y-3">
-      <Button v-if="unreadCount" variant="outline" class="min-h-11" @click="markAllRead">
-        <Icon name="i-lucide-check-check" class="size-4" /> {{ s('markRead') }}
-      </Button>
-      <Skeleton v-if="loadingAnn && !announcements" class="h-32 rounded-xl" />
-      <StudentNoticeList v-else :notices="announcements ?? []" :read="readNoticeIds" @open="openNotice" />
-    </section>
-
-    <section v-else-if="activeTab === 'profile'" class="student-surface space-y-5 p-5">
-      <p class="text-sm text-muted-foreground">
-        {{ s('profileHelp') }}
-      </p>
-      <Skeleton v-if="portalLoading" class="h-24 w-full" />
-      <template v-else-if="portalMe?.student">
-        <div class="flex items-center gap-3">
-          <span class="grid size-12 shrink-0 place-items-center rounded-xl bg-accent text-accent-foreground"><Icon name="i-lucide-user-round" class="size-6" /></span>
-          <div class="min-w-0">
-            <h2 class="break-words font-semibold">
-              {{ portalMe.student.full_name }}
-            </h2>
-            <p v-if="portalMe.student.student_code" class="text-sm text-muted-foreground">
-              {{ portalMe.student.student_code }}
-            </p>
-          </div>
-        </div>
-        <dl class="grid gap-3 text-sm sm:grid-cols-2">
-          <div v-if="portalMe.student.contact">
-            <dt class="font-medium">
-              {{ t('students.contact') }}
-            </dt><dd class="break-words text-muted-foreground">
-              {{ portalMe.student.contact }}
-            </dd>
-          </div>
-          <div v-if="portalMe.student.parent_phone">
-            <dt class="font-medium">
-              {{ t('students.parentPhone') }}
-            </dt><dd class="break-words text-muted-foreground">
-              {{ portalMe.student.parent_phone }}
-            </dd>
-          </div>
-          <div v-if="portalMe.student.gender">
-            <dt class="font-medium">
-              {{ t('students.gender') }}
-            </dt><dd class="break-words text-muted-foreground">
-              {{ portalMe.student.gender === 'male' ? t('students.genderMale') : portalMe.student.gender === 'female' ? t('students.genderFemale') : t('students.genderOther') }}
-            </dd>
-          </div>
-          <div v-if="portalMe.student.address">
-            <dt class="font-medium">
-              {{ t('students.address') }}
-            </dt><dd class="break-words text-muted-foreground">
-              {{ portalMe.student.address }}
-            </dd>
-          </div>
-        </dl>
-        <Button v-if="!isStudentInactive" variant="outline" class="min-h-11" @click="openEditProfile">
-          {{ t('portal.editProfile') }}
-        </Button>
-      </template>
-      <div class="space-y-2 border-t pt-4">
-        <h2 class="font-semibold">
-          {{ s('preferences') }}
-        </h2>
-        <LayoutHeaderControls />
-      </div>
-      <Button variant="outline" class="min-h-11" @click="logout">
-        <Icon name="i-lucide-log-out" class="size-4" /> {{ t('common.logout') }}
-      </Button>
-    </section>
-
-    <section v-if="activeTab === 'documents' || (classroom && classroomTab === 'documents')" class="space-y-4">
-      <h2 v-if="classroom" class="font-semibold">
-        {{ s('materials') }}
-      </h2>
-      <Input v-model="docSearch" :placeholder="s('librarySearch')" :aria-label="s('librarySearch')" class="h-11 bg-card" />
-      <div class="grid grid-cols-2 gap-x-2 gap-y-3 sm:grid-cols-4">
-        <label class="grid min-w-0 gap-1 text-xs font-medium text-muted-foreground">
-          {{ s('category') }}
-          <select v-model="docCategory" class="min-h-11 min-w-0 rounded-xl border bg-card px-2 text-sm text-foreground">
-            <option v-for="option in docCategoryOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
-          </select>
-        </label>
-        <label v-if="docYearOptions.length > 1" class="grid min-w-0 gap-1 text-xs font-medium text-muted-foreground">
-          {{ s('academicYear') }}
-          <select v-model="selectedDocYear" class="min-h-11 min-w-0 rounded-xl border bg-card px-2 text-sm text-foreground">
-            <option v-for="option in docYearOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
-          </select>
-        </label>
-        <label v-if="!classroom && docGrades.length" class="grid min-w-0 gap-1 text-xs font-medium text-muted-foreground">
-          {{ s('grade') }}
-          <select v-model="selectedDocGrade" class="min-h-11 min-w-0 rounded-xl border bg-card px-2 text-sm text-foreground">
-            <option value="all">{{ s('all') }}</option>
-            <option v-for="grade in docGrades" :key="grade" :value="grade">{{ grade }}</option>
-          </select>
-        </label>
-        <label v-if="!classroom && docSubjects.length" class="grid min-w-0 gap-1 text-xs font-medium text-muted-foreground">
-          {{ s('subject') }}
-          <select v-model="selectedDocSubject" class="min-h-11 min-w-0 rounded-xl border bg-card px-2 text-sm text-foreground">
-            <option value="all">{{ s('all') }}</option>
-            <option v-for="subject in docSubjects" :key="subject" :value="subject">{{ subject }}</option>
-          </select>
-        </label>
-      </div>
-      <div class="flex flex-wrap items-center gap-2">
-        <Button :variant="savedOnly ? 'secondary' : 'outline'" class="min-h-11" :aria-pressed="savedOnly" @click="savedOnly = !savedOnly">
-          <Icon name="i-lucide-bookmark" class="size-4" /> {{ s('saved') }}
-        </Button>
-        <Button v-if="activeTab === 'documents'" variant="ghost" class="min-h-11" as-child>
-          <NuxtLink to="/library">
-            {{ s('publicLibrary') }} <Icon name="i-lucide-arrow-up-right" class="size-4" />
-          </NuxtLink>
-        </Button>
-      </div>
-      <!-- Folder Breadcrumb Bar -->
-      <div
-        v-if="currentFolder && !isFilteredDocs"
-        class="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/30 px-3 py-2"
-      >
-        <div class="flex flex-wrap items-center gap-1.5">
-          <Button variant="ghost" size="sm" class="min-h-9 px-2.5" @click="goBackFolder">
-            <Icon name="i-lucide-arrow-left" class="mr-1.5 size-4" />
-            {{ t('documents.back') }}
-          </Button>
-          <span class="text-muted-foreground">|</span>
-          <button
-            type="button"
-            class="rounded px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
-            @click="openFolder(null)"
-          >
-            {{ t('documents.allFolders') }}
-          </button>
-          <template v-for="(crumb, idx) in folderBreadcrumb" :key="crumb.id">
-            <Icon name="i-lucide-chevron-right" class="size-3.5 text-muted-foreground" />
-            <button
-              type="button"
-              class="rounded px-2 py-1 text-xs font-medium transition-colors"
-              :class="idx === folderBreadcrumb.length - 1 ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-muted hover:text-foreground'"
-              @click="openFolder(crumb.id)"
-            >
-              {{ crumb.name }}
-            </button>
+            <Transition name="fade-swap" mode="out-in">
+              <TimetableStudentSchedule
+                v-if="scheduleDisplay === 'timetable'"
+                key="schedule-timetable"
+                :classes="classes ?? []"
+                :announcements="announcements ?? []"
+                :overrides="overrides"
+                @open-materials="classId => navigateTo(studentLink('classes', { class: classId, section: 'documents' }))"
+              />
+              <StudentScheduleView v-else key="schedule-agenda" :today="schoolNow.date" :sessions-on="sessionsOn" :school-sessions="schoolSessions" :next="upcoming" />
+            </Transition>
           </template>
         </div>
-        <div class="flex flex-wrap items-center gap-1">
-          <Badge v-if="currentFolder.is_public" variant="default" class="text-[10px]">
-            {{ t('documents.public') }}
-          </Badge>
-          <Badge v-if="currentFolder.grade" variant="outline" class="text-[10px]">
-            {{ currentFolder.grade }}
-          </Badge>
-        </div>
-      </div>
 
-      <MotionCardSkeleton v-if="(loadingDocs && !documents) || (loadingFolders && !docFolders)" :count="2" />
+        <section v-else-if="activeTab === 'notices'" class="space-y-3">
+          <Transition name="fade-swap">
+            <Button v-if="unreadCount" variant="outline" class="pressable min-h-11" @click="markAllRead">
+              <Icon name="i-lucide-check-check" class="size-4" /> {{ s('markRead') }}
+            </Button>
+          </Transition>
+          <Skeleton v-if="loadingAnn && !announcements" class="h-32 rounded-xl" />
+          <StudentNoticeList v-else :notices="announcements ?? []" :read="readNoticeIds" class="motion-card" @open="openNotice" />
+        </section>
 
-      <div v-else-if="displayedFolders.length > 0 || groupedDocumentsByYear.length > 0" class="space-y-5">
-        <!-- Folder Cards -->
-        <div v-if="displayedFolders.length > 0" class="space-y-2.5">
-          <div class="flex items-center gap-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-            <Icon name="i-lucide-folder" class="size-4 text-primary" />
-            <span>{{ s(isSearchingDocs ? 'matchingFolders' : currentFolder ? 'subfolders' : 'folders') }}</span>
-            <span class="tabular-nums">· {{ displayedFolders.length }}</span>
+        <section v-else-if="activeTab === 'profile'" class="student-surface motion-card space-y-5 p-5">
+          <p class="text-sm text-muted-foreground">
+            {{ s('profileHelp') }}
+          </p>
+          <Skeleton v-if="portalLoading" class="h-24 w-full" />
+          <template v-else-if="portalMe?.student">
+            <div class="flex items-center gap-3">
+              <span class="grid size-12 shrink-0 place-items-center rounded-xl bg-accent text-accent-foreground"><Icon name="i-lucide-user-round" class="size-6" /></span>
+              <div class="min-w-0">
+                <h2 class="break-words font-semibold">
+                  {{ portalMe.student.full_name }}
+                </h2>
+                <p v-if="portalMe.student.student_code" class="text-sm text-muted-foreground">
+                  {{ portalMe.student.student_code }}
+                </p>
+              </div>
+            </div>
+            <dl class="grid gap-3 text-sm sm:grid-cols-2">
+              <div v-if="portalMe.student.contact">
+                <dt class="font-medium">
+                  {{ t('students.contact') }}
+                </dt><dd class="break-words text-muted-foreground">
+                  {{ portalMe.student.contact }}
+                </dd>
+              </div>
+              <div v-if="portalMe.student.parent_phone">
+                <dt class="font-medium">
+                  {{ t('students.parentPhone') }}
+                </dt><dd class="break-words text-muted-foreground">
+                  {{ portalMe.student.parent_phone }}
+                </dd>
+              </div>
+              <div v-if="portalMe.student.gender">
+                <dt class="font-medium">
+                  {{ t('students.gender') }}
+                </dt><dd class="break-words text-muted-foreground">
+                  {{ portalMe.student.gender === 'male' ? t('students.genderMale') : portalMe.student.gender === 'female' ? t('students.genderFemale') : t('students.genderOther') }}
+                </dd>
+              </div>
+              <div v-if="portalMe.student.address">
+                <dt class="font-medium">
+                  {{ t('students.address') }}
+                </dt><dd class="break-words text-muted-foreground">
+                  {{ portalMe.student.address }}
+                </dd>
+              </div>
+            </dl>
+            <Button v-if="!isStudentInactive" variant="outline" class="pressable min-h-11" @click="openEditProfile">
+              {{ t('portal.editProfile') }}
+            </Button>
+          </template>
+          <div class="space-y-2 border-t pt-4">
+            <h2 class="font-semibold">
+              {{ s('preferences') }}
+            </h2>
+            <LayoutHeaderControls />
           </div>
-
-          <div class="grid gap-3 sm:grid-cols-2">
-            <button
-              v-for="folder in displayedFolders"
-              :key="folder.id"
-              type="button"
-              class="text-left"
-              @click="openFolder(folder.id)"
-            >
-              <Card class="h-full transition-colors hover:border-primary/40">
-                <CardContent class="flex items-center justify-between gap-3 p-4">
-                  <div class="flex min-w-0 items-center gap-3">
-                    <div class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                      <Icon name="i-lucide-folder" class="size-5" />
-                    </div>
-                    <div class="min-w-0 space-y-1">
-                      <p class="truncate font-semibold leading-snug">
-                        {{ folder.name }}
-                      </p>
-                      <p v-if="isSearchingDocs && folder.parent_id" class="truncate text-[11px] text-muted-foreground">
-                        {{ folderPathMap.get(folder.id) }}
-                      </p>
-                      <div class="flex flex-wrap items-center gap-1">
-                        <Badge v-if="folder.is_public" variant="default" class="text-[10px]">
-                          {{ t('documents.public') }}
-                        </Badge>
-                        <Badge v-if="folder.grade" variant="outline" class="text-[10px]">
-                          {{ folder.grade }}
-                        </Badge>
-                        <Badge v-if="folder.academic_year" variant="outline" class="font-mono text-[10px]">
-                          {{ folder.academic_year }}
-                        </Badge>
-                      </div>
-                      <p class="text-xs text-muted-foreground tabular-nums">
-                        {{ folder.subfolderCount > 0 ? `${folder.subfolderCount} folder(s) · ` : '' }}{{ folder.documentCount }} file(s)
-                      </p>
-                    </div>
-                  </div>
-                  <Icon name="i-lucide-chevron-right" class="size-4 shrink-0 text-muted-foreground" />
-                </CardContent>
-              </Card>
-            </button>
-          </div>
-        </div>
-
-        <!-- Files grouped by Academic Year -->
-        <div
-          v-for="group in groupedDocumentsByYear"
-          :key="group.year"
-          class="space-y-2.5"
-        >
-          <div class="flex items-center gap-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-            <Icon name="i-lucide-calendar" class="size-4 text-primary" />
-            <span>{{ group.year }}</span>
-            <Badge v-if="group.isCurrent" variant="default" class="text-[10px]">
-              {{ t('documents.currentYear') }}
-            </Badge>
-            <Badge v-else-if="group.year !== 'Other'" variant="outline" class="text-[10px]">
-              {{ t('documents.pastYear') }}
-            </Badge>
-            <span class="tabular-nums">· {{ group.docs.length }}</span>
-          </div>
-
-          <div class="student-surface divide-y p-4">
-            <StudentMaterialRow
-              v-for="doc in group.docs"
-              :key="doc.id"
-              :document="doc"
-              :folder="isSearchingDocs && doc.folder_id ? folderPathMap.get(doc.folder_id) : undefined"
-              :saved="savedDocumentIds.includes(doc.id)"
-              @save="toggleSaved(doc.id)"
-              @preview="previewing = doc"
-            />
-          </div>
-        </div>
-      </div>
-
-      <p v-else class="student-surface p-4 text-sm text-muted-foreground">
-        {{ docSearch || docCategory !== 'all' || selectedDocYear !== 'all' || selectedDocGrade !== 'all' || selectedDocSubject !== 'all' || savedOnly ? s('noMatches') : s('noMaterials') }}
-      </p>
-    </section>
-
-    <!-- TAB 3: TUITION & RECEIPTS -->
-    <div v-if="activeTab === 'tuition'" class="space-y-5">
-      <Skeleton v-if="portalLoading" class="h-48 w-full rounded-xl" />
-      <Card v-else-if="portalError && !portalMe?.student">
-        <CardContent class="flex flex-col items-center gap-3 py-10 text-center text-sm text-muted-foreground">
-          <p>{{ s('retry') }}</p>
-          <Button type="button" variant="outline" class="min-h-11" :disabled="refreshing" @click="refreshStudent">
-            <Icon name="i-lucide-refresh-cw" class="mr-2 size-4" :class="{ 'motion-safe:animate-spin': refreshing }" />
-            {{ s('refresh') }}
+          <Button variant="outline" class="pressable min-h-11" @click="logout">
+            <Icon name="i-lucide-log-out" class="size-4" /> {{ t('common.logout') }}
           </Button>
-        </CardContent>
-      </Card>
-      <Card v-else-if="!portalMe?.student || (!hasStudentClasses && !portalMe.currentPayment?.remaining && !portalMe.currentPayment?.paidAmount && !portalMe.student.is_free_tuition && portalMe.student.custom_fee_override === null)">
-        <CardContent class="py-10 text-center text-sm text-muted-foreground">
-          {{ s('noClasses') }}
-        </CardContent>
-      </Card>
+        </section>
 
-      <template v-else>
-        <Card class="gap-3 overflow-hidden rounded-2xl border-primary/25 pt-0">
-          <div v-if="portalMe.currentPayment" class="space-y-1 bg-accent px-5 py-5 text-accent-foreground sm:px-6">
-            <div class="flex items-center gap-2 text-sm font-medium">
-              <Icon name="i-lucide-wallet" class="size-4" /> {{ s('outstanding') }}
-            </div>
-            <p class="text-3xl font-semibold tracking-tight tabular-nums">
-              {{ formatMoney(portalMe.currentPayment.remaining, portalMe.currentPayment.currency) }}
-            </p>
+        <section v-if="activeTab === 'documents' || (classroom && classroomTab === 'documents')" class="space-y-4">
+          <h2 v-if="classroom" class="font-semibold">
+            {{ s('materials') }}
+          </h2>
+          <Input v-model="docSearch" :placeholder="s('librarySearch')" :aria-label="s('librarySearch')" class="h-11 bg-card" />
+          <div class="grid grid-cols-2 gap-x-2 gap-y-3 sm:grid-cols-4">
+            <label class="grid min-w-0 gap-1 text-xs font-medium text-muted-foreground">
+              {{ s('category') }}
+              <select v-model="docCategory" class="min-h-11 min-w-0 rounded-xl border bg-card px-2 text-sm text-foreground">
+                <option v-for="option in docCategoryOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
+              </select>
+            </label>
+            <label v-if="docYearOptions.length > 1" class="grid min-w-0 gap-1 text-xs font-medium text-muted-foreground">
+              {{ s('academicYear') }}
+              <select v-model="selectedDocYear" class="min-h-11 min-w-0 rounded-xl border bg-card px-2 text-sm text-foreground">
+                <option v-for="option in docYearOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
+              </select>
+            </label>
+            <label v-if="!classroom && docGrades.length" class="grid min-w-0 gap-1 text-xs font-medium text-muted-foreground">
+              {{ s('grade') }}
+              <select v-model="selectedDocGrade" class="min-h-11 min-w-0 rounded-xl border bg-card px-2 text-sm text-foreground">
+                <option value="all">{{ s('all') }}</option>
+                <option v-for="grade in docGrades" :key="grade" :value="grade">{{ grade }}</option>
+              </select>
+            </label>
+            <label v-if="!classroom && docSubjects.length" class="grid min-w-0 gap-1 text-xs font-medium text-muted-foreground">
+              {{ s('subject') }}
+              <select v-model="selectedDocSubject" class="min-h-11 min-w-0 rounded-xl border bg-card px-2 text-sm text-foreground">
+                <option value="all">{{ s('all') }}</option>
+                <option v-for="subject in docSubjects" :key="subject" :value="subject">{{ subject }}</option>
+              </select>
+            </label>
           </div>
-          <CardHeader class="space-y-1 pb-3">
-            <div class="flex items-center justify-between gap-2">
-              <CardTitle class="text-base">
-                {{ t('portal.tuitionTitle') }}
-              </CardTitle>
-              <Badge
-                v-if="portalMe.currentPayment"
-                :variant="portalMe.currentPayment.status === 'paid' ? 'default' : portalMe.currentPayment.status === 'waived' ? 'outline' : portalMe.currentPayment.status === 'partial' ? 'secondary' : 'destructive'"
-                class="capitalize"
-              >
-                {{ t(`status.${portalMe.currentPayment.status}` as any) }}
-              </Badge>
-            </div>
-            <CardDescription>
-              {{ portalMe.currentMonth }}
-              <template v-if="portalMe.currentPayment?.dueDate">
-                · {{ t('payments.dueDate') }}: {{ portalMe.currentPayment.dueDate }}
-              </template>
-            </CardDescription>
-          </CardHeader>
-
-          <CardContent class="space-y-4 text-sm">
-            <template v-if="portalMe.currentPayment">
-              <div class="space-y-2">
-                <div class="flex items-center justify-between tabular-nums">
-                  <span class="text-muted-foreground">{{ s('paidTotal') }}</span>
-                  <span class="font-semibold">
-                    {{ formatMoney(portalMe.currentPayment.paidAmount, portalMe.currentPayment.currency) }} / {{ formatMoney(portalMe.currentPayment.amount, portalMe.currentPayment.currency) }}
-                  </span>
-                </div>
-                <MotionProgressBar
-                  :value="portalMe.currentPayment.paidAmount"
-                  :max="portalMe.currentPayment.amount"
-                  :tone="portalMe.currentPayment.status === 'paid' || portalMe.currentPayment.status === 'waived' ? 'emerald' : portalMe.currentPayment.status === 'partial' ? 'amber' : 'destructive'"
-                />
-              </div>
-            </template>
-
-            <!-- Itemized Enrolled Classes -->
-            <div class="space-y-1.5 border-t pt-3 text-xs">
-              <p class="font-medium text-muted-foreground">
-                {{ s('myClasses') }}
-              </p>
-              <div
-                v-for="cls in portalMe.student.classes"
-                :key="cls.id"
-                class="flex items-center justify-between"
-              >
-                <span>{{ formatClassLabel(cls) }}</span>
-                <span class="font-medium tabular-nums">{{ formatMoney(cls.price, cls.currency) }}</span>
-              </div>
-              <div v-if="portalMe.student.discount_amount > 0" class="flex items-center justify-between text-emerald-600">
-                <span>{{ t('students.discount') }}</span>
-                <span class="tabular-nums">-{{ formatMoney(portalMe.student.discount_amount, portalMe.currentPayment?.currency || 'USD') }}</span>
-              </div>
-              <div v-if="portalMe.student.custom_fee_override !== null" class="flex items-center justify-between text-muted-foreground">
-                <span>{{ t('students.customFee') }}</span>
-                <span class="tabular-nums">{{ formatMoney(portalMe.student.custom_fee_override, portalMe.currentPayment?.currency || 'USD') }}</span>
-              </div>
-              <div v-if="portalMe.student.is_free_tuition" class="flex items-center justify-between text-emerald-600">
-                <span>{{ t('students.freeTuition') }}</span>
-                <span class="font-medium capitalize">{{ t('status.waived') }}</span>
-              </div>
-            </div>
-
-            <div class="flex flex-wrap gap-2">
-              <Button
-                v-if="!isStudentInactive && portalMe.paywayEnabled && portalMe.currentPayment && portalMe.currentPayment.remaining > 0"
-                type="button"
-                size="sm"
-                class="pressable min-h-11 w-full sm:w-auto"
-                @click="paywayReturnTranId = null; showPayWayDialog = true"
-              >
-                <Icon name="i-lucide-credit-card" class="mr-2 size-4" />
-                {{ t('portal.payOnline') }}
-              </Button>
-              <Button
-                v-if="!isStudentInactive && portalMe.paymentQrUrl && portalMe.currentPayment && portalMe.currentPayment.remaining > 0"
-                type="button"
-                variant="outline"
-                size="sm"
-                class="pressable min-h-11 w-full sm:w-auto"
-                @click="showKhqrDialog = true"
-              >
-                <Icon name="i-lucide-qr-code" class="mr-2 size-4 text-primary" />
-                {{ portalMe.paywayEnabled ? t('portal.staticKhqr') : t('portal.payKhqr') }}
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      </template>
-
-      <section v-if="!portalLoading && portalMe?.student" class="space-y-2">
-        <h2 class="font-semibold">
-          {{ s('invoices') }}
-        </h2>
-        <div v-if="portalMe.otherInvoices?.length" class="student-surface divide-y px-4">
-          <article v-for="invoice in portalMe.otherInvoices" :key="invoice.id" class="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
-            <div>
-              <p class="font-semibold">
-                {{ invoice.period.slice(0, 7) }}
-              </p>
-              <p v-if="invoice.due_date" class="text-xs text-muted-foreground">
-                {{ t('payments.dueDate') }} · {{ invoice.due_date }}
-              </p>
-            </div>
-            <Badge
-              :variant="invoice.status === 'paid' ? 'default' : invoice.status === 'waived' ? 'outline' : invoice.status === 'partial' ? 'secondary' : 'destructive'"
-              class="capitalize"
+          <div class="flex flex-wrap items-center gap-2">
+            <Button :variant="savedOnly ? 'secondary' : 'outline'" class="motion-pill pressable min-h-11" :aria-pressed="savedOnly" @click="savedOnly = !savedOnly">
+              <Icon name="i-lucide-bookmark" class="size-4" /> {{ s('saved') }}
+            </Button>
+            <Button v-if="activeTab === 'documents'" variant="ghost" class="pressable min-h-11" as-child>
+              <NuxtLink to="/library">
+                {{ s('publicLibrary') }} <Icon name="i-lucide-arrow-up-right" class="size-4" />
+              </NuxtLink>
+            </Button>
+          </div>
+          <!-- Folder Breadcrumb Bar -->
+          <Transition name="fade-swap" mode="out-in">
+            <div
+              v-if="currentFolder && !isFilteredDocs"
+              :key="currentFolder.id"
+              class="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/30 px-3 py-2"
             >
-              {{ t(`status.${invoice.status}` as any) }}
-            </Badge>
-            <div class="text-end tabular-nums">
-              <p class="font-semibold">
-                {{ formatMoney(invoice.amount, invoice.currency) }}
-              </p>
-              <p class="text-xs text-muted-foreground">
-                {{ t('payments.remaining') }} · {{ formatMoney(invoice.status === 'waived' ? 0 : Math.max(0, invoice.amount - invoice.paid_amount), invoice.currency) }}
-              </p>
+              <div class="flex flex-wrap items-center gap-1.5">
+                <Button variant="ghost" size="sm" class="pressable min-h-9 px-2.5" @click="goBackFolder">
+                  <Icon name="i-lucide-arrow-left" class="mr-1.5 size-4" />
+                  {{ t('documents.back') }}
+                </Button>
+                <span class="text-muted-foreground">|</span>
+                <button
+                  type="button"
+                  class="motion-pill pressable rounded px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+                  @click="openFolder(null)"
+                >
+                  {{ t('documents.allFolders') }}
+                </button>
+                <template v-for="(crumb, idx) in folderBreadcrumb" :key="crumb.id">
+                  <Icon name="i-lucide-chevron-right" class="size-3.5 text-muted-foreground" />
+                  <button
+                    type="button"
+                    class="motion-pill pressable rounded px-2 py-1 text-xs font-medium"
+                    :class="idx === folderBreadcrumb.length - 1 ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-muted hover:text-foreground'"
+                    @click="openFolder(crumb.id)"
+                  >
+                    {{ crumb.name }}
+                  </button>
+                </template>
+              </div>
+              <div class="flex flex-wrap items-center gap-1">
+                <Badge v-if="currentFolder.is_public" variant="default" class="text-[10px]">
+                  {{ t('documents.public') }}
+                </Badge>
+                <Badge v-if="currentFolder.grade" variant="outline" class="text-[10px]">
+                  {{ currentFolder.grade }}
+                </Badge>
+              </div>
             </div>
-          </article>
-        </div>
-        <p v-else class="student-surface p-4 text-sm text-muted-foreground">
-          {{ s('noInvoices') }}
-        </p>
-      </section>
+          </Transition>
 
-      <!-- Past receipts -->
-      <section v-if="portalMe?.receipts && portalMe.receipts.length > 0" class="space-y-2.5">
-        <h2 class="font-semibold">
-          {{ t('portal.pastReceipts') }}
-        </h2>
-        <div class="grid gap-2.5 sm:grid-cols-2">
-          <button
-            v-for="rcp in portalMe.receipts"
-            :key="rcp.id"
-            type="button"
-            class="text-left"
-            @click="openReceipt(rcp)"
-          >
-            <Card class="transition-colors hover:border-primary/40">
-              <CardContent class="flex items-center justify-between gap-3 p-3.5 text-sm">
-                <div class="min-w-0">
-                  <p class="font-mono text-xs font-semibold text-primary">
-                    {{ rcp.receipt_number }}
-                  </p>
-                  <p class="text-xs text-muted-foreground">
-                    {{ rcp.period.slice(0, 7) }} · {{ formatPaymentMethod(rcp.payment_method) }}
-                  </p>
+          <MotionCardSkeleton v-if="(loadingDocs && !documents) || (loadingFolders && !docFolders)" :count="2" />
+
+          <div v-else-if="displayedFolders.length > 0 || groupedDocumentsByYear.length > 0" class="space-y-5">
+            <!-- Folder Cards -->
+            <div v-if="displayedFolders.length > 0" class="space-y-2.5">
+              <div class="flex items-center gap-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                <Icon name="i-lucide-folder" class="size-4 text-primary" />
+                <span>{{ s(isSearchingDocs ? 'matchingFolders' : currentFolder ? 'subfolders' : 'folders') }}</span>
+                <span class="tabular-nums">· {{ displayedFolders.length }}</span>
+              </div>
+
+              <TransitionGroup name="list" tag="div" class="relative grid gap-3 sm:grid-cols-2">
+                <button
+                  v-for="folder in displayedFolders"
+                  :key="folder.id"
+                  type="button"
+                  class="pressable group text-left"
+                  @click="openFolder(folder.id)"
+                >
+                  <Card class="motion-card h-full transition-colors hover:border-primary/40">
+                    <CardContent class="flex items-center justify-between gap-3 p-4">
+                      <div class="flex min-w-0 items-center gap-3">
+                        <div class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                          <Icon name="i-lucide-folder" class="size-5" />
+                        </div>
+                        <div class="min-w-0 space-y-1">
+                          <p class="truncate font-semibold leading-snug">
+                            {{ folder.name }}
+                          </p>
+                          <p v-if="isSearchingDocs && folder.parent_id" class="truncate text-[11px] text-muted-foreground">
+                            {{ folderPathMap.get(folder.id) }}
+                          </p>
+                          <div class="flex flex-wrap items-center gap-1">
+                            <Badge v-if="folder.is_public" variant="default" class="text-[10px]">
+                              {{ t('documents.public') }}
+                            </Badge>
+                            <Badge v-if="folder.grade" variant="outline" class="text-[10px]">
+                              {{ folder.grade }}
+                            </Badge>
+                            <Badge v-if="folder.academic_year" variant="outline" class="font-mono text-[10px]">
+                              {{ folder.academic_year }}
+                            </Badge>
+                          </div>
+                          <p class="text-xs text-muted-foreground tabular-nums">
+                            {{ folder.subfolderCount > 0 ? `${folder.subfolderCount} folder(s) · ` : '' }}{{ folder.documentCount }} file(s)
+                          </p>
+                        </div>
+                      </div>
+                      <Icon name="i-lucide-chevron-right" class="motion-icon-nudge size-4 shrink-0 text-muted-foreground" />
+                    </CardContent>
+                  </Card>
+                </button>
+              </TransitionGroup>
+            </div>
+
+            <!-- Files grouped by Academic Year -->
+            <div
+              v-for="group in groupedDocumentsByYear"
+              :key="group.year"
+              class="space-y-2.5"
+            >
+              <div class="flex items-center gap-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                <Icon name="i-lucide-calendar" class="size-4 text-primary" />
+                <span>{{ group.year }}</span>
+                <Badge v-if="group.isCurrent" variant="default" class="text-[10px]">
+                  {{ t('documents.currentYear') }}
+                </Badge>
+                <Badge v-else-if="group.year !== 'Other'" variant="outline" class="text-[10px]">
+                  {{ t('documents.pastYear') }}
+                </Badge>
+                <span class="tabular-nums">· {{ group.docs.length }}</span>
+              </div>
+
+              <TransitionGroup name="list" tag="div" class="student-surface motion-card relative divide-y p-4">
+                <StudentMaterialRow
+                  v-for="doc in group.docs"
+                  :key="doc.id"
+                  class="motion-row"
+                  :document="doc"
+                  :folder="isSearchingDocs && doc.folder_id ? folderPathMap.get(doc.folder_id) : undefined"
+                  :saved="savedDocumentIds.includes(doc.id)"
+                  @save="toggleSaved(doc.id)"
+                  @preview="previewing = doc"
+                />
+              </TransitionGroup>
+            </div>
+          </div>
+
+          <p v-else class="student-surface p-4 text-sm text-muted-foreground">
+            {{ docSearch || docCategory !== 'all' || selectedDocYear !== 'all' || selectedDocGrade !== 'all' || selectedDocSubject !== 'all' || savedOnly ? s('noMatches') : s('noMaterials') }}
+          </p>
+        </section>
+
+        <!-- TAB 3: TUITION & RECEIPTS -->
+        <div v-else-if="activeTab === 'tuition'" class="space-y-5">
+          <Skeleton v-if="portalLoading" class="h-48 w-full rounded-xl" />
+          <Card v-else-if="portalError && !portalMe?.student" class="motion-card">
+            <CardContent class="flex flex-col items-center gap-3 py-10 text-center text-sm text-muted-foreground">
+              <p>{{ s('retry') }}</p>
+              <Button type="button" variant="outline" class="pressable min-h-11" :disabled="refreshing" @click="refreshStudent">
+                <Icon name="i-lucide-refresh-cw" class="mr-2 size-4" :class="{ 'motion-safe:animate-spin': refreshing }" />
+                {{ s('refresh') }}
+              </Button>
+            </CardContent>
+          </Card>
+          <Card v-else-if="!portalMe?.student || (!hasStudentClasses && !portalMe.currentPayment?.remaining && !portalMe.currentPayment?.paidAmount && !portalMe.student.is_free_tuition && portalMe.student.custom_fee_override === null)" class="motion-card">
+            <CardContent class="py-10 text-center text-sm text-muted-foreground">
+              {{ s('noClasses') }}
+            </CardContent>
+          </Card>
+
+          <template v-else>
+            <Card class="motion-card gap-3 overflow-hidden rounded-2xl border-primary/25 pt-0">
+              <div v-if="portalMe.currentPayment" class="space-y-1 bg-accent px-5 py-5 text-accent-foreground sm:px-6">
+                <div class="flex items-center gap-2 text-sm font-medium">
+                  <Icon name="i-lucide-wallet" class="size-4" /> {{ s('outstanding') }}
                 </div>
-                <div class="text-right">
-                  <p class="font-semibold tabular-nums">
-                    {{ formatMoney(rcp.amount_paid, rcp.currency) }}
+                <p class="text-3xl font-semibold tracking-tight tabular-nums">
+                  {{ formatMoney(portalMe.currentPayment.remaining, portalMe.currentPayment.currency) }}
+                </p>
+              </div>
+              <CardHeader class="space-y-1 pb-3">
+                <div class="flex items-center justify-between gap-2">
+                  <CardTitle class="text-base">
+                    {{ t('portal.tuitionTitle') }}
+                  </CardTitle>
+                  <Badge
+                    v-if="portalMe.currentPayment"
+                    :variant="portalMe.currentPayment.status === 'paid' ? 'default' : portalMe.currentPayment.status === 'waived' ? 'outline' : portalMe.currentPayment.status === 'partial' ? 'secondary' : 'destructive'"
+                    class="capitalize"
+                  >
+                    {{ t(`status.${portalMe.currentPayment.status}` as any) }}
+                  </Badge>
+                </div>
+                <CardDescription>
+                  {{ portalMe.currentMonth }}
+                  <template v-if="portalMe.currentPayment?.dueDate">
+                    · {{ t('payments.dueDate') }}: {{ portalMe.currentPayment.dueDate }}
+                  </template>
+                </CardDescription>
+              </CardHeader>
+
+              <CardContent class="space-y-4 text-sm">
+                <template v-if="portalMe.currentPayment">
+                  <div class="space-y-2">
+                    <div class="flex items-center justify-between tabular-nums">
+                      <span class="text-muted-foreground">{{ s('paidTotal') }}</span>
+                      <span class="font-semibold">
+                        {{ formatMoney(portalMe.currentPayment.paidAmount, portalMe.currentPayment.currency) }} / {{ formatMoney(portalMe.currentPayment.amount, portalMe.currentPayment.currency) }}
+                      </span>
+                    </div>
+                    <MotionProgressBar
+                      :value="portalMe.currentPayment.paidAmount"
+                      :max="portalMe.currentPayment.amount"
+                      :tone="portalMe.currentPayment.status === 'paid' || portalMe.currentPayment.status === 'waived' ? 'emerald' : portalMe.currentPayment.status === 'partial' ? 'amber' : 'destructive'"
+                    />
+                  </div>
+                </template>
+
+                <!-- Itemized Enrolled Classes -->
+                <div class="space-y-1.5 border-t pt-3 text-xs">
+                  <p class="font-medium text-muted-foreground">
+                    {{ s('myClasses') }}
                   </p>
-                  <p class="text-[11px] text-primary">
-                    {{ t('dashboard.viewReceipt') }}
-                  </p>
+                  <div
+                    v-for="cls in portalMe.student.classes"
+                    :key="cls.id"
+                    class="flex items-center justify-between"
+                  >
+                    <span>{{ formatClassLabel(cls) }}</span>
+                    <span class="font-medium tabular-nums">{{ formatMoney(cls.price, cls.currency) }}</span>
+                  </div>
+                  <div v-if="portalMe.student.discount_amount > 0" class="flex items-center justify-between text-emerald-600">
+                    <span>{{ t('students.discount') }}</span>
+                    <span class="tabular-nums">-{{ formatMoney(portalMe.student.discount_amount, portalMe.currentPayment?.currency || 'USD') }}</span>
+                  </div>
+                  <div v-if="portalMe.student.custom_fee_override !== null" class="flex items-center justify-between text-muted-foreground">
+                    <span>{{ t('students.customFee') }}</span>
+                    <span class="tabular-nums">{{ formatMoney(portalMe.student.custom_fee_override, portalMe.currentPayment?.currency || 'USD') }}</span>
+                  </div>
+                  <div v-if="portalMe.student.is_free_tuition" class="flex items-center justify-between text-emerald-600">
+                    <span>{{ t('students.freeTuition') }}</span>
+                    <span class="font-medium capitalize">{{ t('status.waived') }}</span>
+                  </div>
+                </div>
+
+                <div class="flex flex-wrap gap-2">
+                  <Button
+                    v-if="!isStudentInactive && portalMe.paywayEnabled && portalMe.currentPayment && portalMe.currentPayment.remaining > 0"
+                    type="button"
+                    size="sm"
+                    class="pressable min-h-11 w-full sm:w-auto"
+                    @click="paywayReturnTranId = null; showPayWayDialog = true"
+                  >
+                    <Icon name="i-lucide-credit-card" class="mr-2 size-4" />
+                    {{ t('portal.payOnline') }}
+                  </Button>
+                  <Button
+                    v-if="!isStudentInactive && portalMe.paymentQrUrl && portalMe.currentPayment && portalMe.currentPayment.remaining > 0"
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    class="pressable min-h-11 w-full sm:w-auto"
+                    @click="showKhqrDialog = true"
+                  >
+                    <Icon name="i-lucide-qr-code" class="mr-2 size-4 text-primary" />
+                    {{ portalMe.paywayEnabled ? t('portal.staticKhqr') : t('portal.payKhqr') }}
+                  </Button>
                 </div>
               </CardContent>
             </Card>
-          </button>
+          </template>
+
+          <section v-if="!portalLoading && portalMe?.student" class="space-y-2">
+            <h2 class="font-semibold">
+              {{ s('invoices') }}
+            </h2>
+            <TransitionGroup v-if="portalMe.otherInvoices?.length" name="list" tag="div" class="student-surface motion-card relative divide-y px-4">
+              <article v-for="invoice in portalMe.otherInvoices" :key="invoice.id" class="motion-row flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
+                <div>
+                  <p class="font-semibold">
+                    {{ invoice.period.slice(0, 7) }}
+                  </p>
+                  <p v-if="invoice.due_date" class="text-xs text-muted-foreground">
+                    {{ t('payments.dueDate') }} · {{ invoice.due_date }}
+                  </p>
+                </div>
+                <Badge
+                  :variant="invoice.status === 'paid' ? 'default' : invoice.status === 'waived' ? 'outline' : invoice.status === 'partial' ? 'secondary' : 'destructive'"
+                  class="capitalize"
+                >
+                  {{ t(`status.${invoice.status}` as any) }}
+                </Badge>
+                <div class="text-end tabular-nums">
+                  <p class="font-semibold">
+                    {{ formatMoney(invoice.amount, invoice.currency) }}
+                  </p>
+                  <p class="text-xs text-muted-foreground">
+                    {{ t('payments.remaining') }} · {{ formatMoney(invoice.status === 'waived' ? 0 : Math.max(0, invoice.amount - invoice.paid_amount), invoice.currency) }}
+                  </p>
+                </div>
+              </article>
+            </TransitionGroup>
+            <p v-else class="student-surface p-4 text-sm text-muted-foreground">
+              {{ s('noInvoices') }}
+            </p>
+          </section>
+
+          <!-- Past receipts -->
+          <section v-if="portalMe?.receipts && portalMe.receipts.length > 0" class="space-y-2.5">
+            <h2 class="font-semibold">
+              {{ t('portal.pastReceipts') }}
+            </h2>
+            <TransitionGroup name="list" tag="div" class="relative grid gap-2.5 sm:grid-cols-2">
+              <button
+                v-for="rcp in portalMe.receipts"
+                :key="rcp.id"
+                type="button"
+                class="pressable text-left"
+                @click="openReceipt(rcp)"
+              >
+                <Card class="motion-card transition-colors hover:border-primary/40">
+                  <CardContent class="flex items-center justify-between gap-3 p-3.5 text-sm">
+                    <div class="min-w-0">
+                      <p class="font-mono text-xs font-semibold text-primary">
+                        {{ rcp.receipt_number }}
+                      </p>
+                      <p class="text-xs text-muted-foreground">
+                        {{ rcp.period.slice(0, 7) }} · {{ formatPaymentMethod(rcp.payment_method) }}
+                      </p>
+                    </div>
+                    <div class="text-right">
+                      <p class="font-semibold tabular-nums">
+                        {{ formatMoney(rcp.amount_paid, rcp.currency) }}
+                      </p>
+                      <p class="text-[11px] text-primary">
+                        {{ t('dashboard.viewReceipt') }}
+                      </p>
+                    </div>
+                  </CardContent>
+                </Card>
+              </button>
+            </TransitionGroup>
+          </section>
+          <section v-else-if="!portalLoading && portalMe?.student" class="space-y-2">
+            <h2 class="font-semibold">
+              {{ t('portal.pastReceipts') }}
+            </h2>
+            <p class="student-surface p-4 text-sm text-muted-foreground">
+              {{ s('noReceipts') }}
+            </p>
+          </section>
         </div>
-      </section>
-      <section v-else-if="!portalLoading && portalMe?.student" class="space-y-2">
-        <h2 class="font-semibold">
-          {{ t('portal.pastReceipts') }}
-        </h2>
-        <p class="student-surface p-4 text-sm text-muted-foreground">
-          {{ s('noReceipts') }}
-        </p>
-      </section>
-    </div>
+      </div>
+    </Transition>
 
     <Dialog :open="Boolean(shownNotice)" @update:open="value => { if (!value) shownNotice = null }">
       <DialogContent v-if="shownNotice" class="max-h-[85svh] overflow-y-auto">
@@ -1477,10 +1502,10 @@ function handlePayWayOpenChange(val: boolean) {
           class="h-[52svh] w-full rounded-xl border bg-muted"
         />
         <DialogFooter>
-          <Button variant="outline" as-child>
+          <Button variant="outline" class="pressable" as-child>
             <a :href="`/api/documents/${previewing.id}/download?redirect=1&inline=1`" target="_blank" rel="noopener noreferrer">{{ s('openFile') }}</a>
           </Button>
-          <Button as-child>
+          <Button class="pressable" as-child>
             <a :href="`/api/documents/${previewing.id}/download?redirect=1`">{{ t('common.download') }}</a>
           </Button>
         </DialogFooter>
@@ -1508,7 +1533,7 @@ function handlePayWayOpenChange(val: boolean) {
           </p>
         </div>
         <DialogFooter>
-          <Button type="button" variant="outline" @click="showKhqrDialog = false">
+          <Button type="button" variant="outline" class="pressable" @click="showKhqrDialog = false">
             {{ t('common.close') }}
           </Button>
         </DialogFooter>
@@ -1534,7 +1559,7 @@ function handlePayWayOpenChange(val: boolean) {
             />
           </div>
           <DialogFooter>
-            <Button type="button" variant="outline" :disabled="submittingApply" @click="applyingClass = null">
+            <Button type="button" variant="outline" class="pressable" :disabled="submittingApply" @click="applyingClass = null">
               {{ t('common.cancel') }}
             </Button>
             <Button type="submit" class="pressable" :disabled="submittingApply">
@@ -1598,7 +1623,7 @@ function handlePayWayOpenChange(val: boolean) {
             </div>
           </div>
           <DialogFooter class="pt-2">
-            <Button type="button" variant="outline" :disabled="savingProfile" @click="showEditProfile = false">
+            <Button type="button" variant="outline" class="pressable" :disabled="savingProfile" @click="showEditProfile = false">
               {{ t('common.cancel') }}
             </Button>
             <Button type="submit" class="pressable" :disabled="savingProfile">

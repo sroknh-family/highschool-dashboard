@@ -13,6 +13,17 @@ const { s } = useStudentCopy()
 const { locale } = useLocale()
 const mode = ref<'day' | 'week'>('day')
 const selected = ref(props.today)
+const scheduleTransition = ref<'slide-left' | 'slide-right' | 'tab-swap'>('slide-left')
+
+watch([selected, mode], ([newDate, newMode], [oldDate, oldMode]) => {
+  if (newMode !== oldMode) {
+    scheduleTransition.value = 'tab-swap'
+    return
+  }
+  if (newDate !== oldDate) {
+    scheduleTransition.value = newDate > oldDate ? 'slide-left' : 'slide-right'
+  }
+})
 const weekStart = computed(() => offsetSchoolDate(selected.value, -((schoolWeekday(selected.value) + 6) % 7)))
 const days = computed(() => Array.from({ length: 7 }, (_, index) => offsetSchoolDate(weekStart.value, index)))
 const visible = computed(() => mode.value === 'week' ? days.value : [selected.value])
@@ -68,19 +79,21 @@ function saveReminder(session: StudentSession, date: string) {
   <div class="student-surface space-y-4 p-3 sm:p-5">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div class="flex items-center gap-1">
-        <Button variant="ghost" class="size-11 p-0" :aria-label="s('previous')" @click="changeDate(-1)">
+        <Button variant="ghost" class="pressable size-11 p-0" :aria-label="s('previous')" @click="changeDate(-1)">
           <Icon name="i-lucide-chevron-left" class="size-4" />
         </Button>
-        <span class="min-w-24 text-center text-sm font-semibold">{{ dateLabel(selected, { month: 'long', year: 'numeric' }) }}</span>
-        <Button variant="ghost" class="size-11 p-0" :aria-label="s('following')" @click="changeDate(1)">
+        <Transition name="fade-swap" mode="out-in">
+          <span :key="dateLabel(selected, { month: 'long', year: 'numeric' })" class="min-w-24 text-center text-sm font-semibold">{{ dateLabel(selected, { month: 'long', year: 'numeric' }) }}</span>
+        </Transition>
+        <Button variant="ghost" class="pressable size-11 p-0" :aria-label="s('following')" @click="changeDate(1)">
           <Icon name="i-lucide-chevron-right" class="size-4" />
         </Button>
       </div>
       <div class="flex items-center gap-1">
-        <Button variant="ghost" class="min-h-11" @click="selected = today">
+        <Button variant="ghost" class="motion-pill pressable min-h-11" @click="selected = today">
           {{ s('today') }}
         </Button>
-        <Button v-for="option in (['day', 'week'] as const)" :key="option" :variant="mode === option ? 'secondary' : 'ghost'" class="min-h-11" :aria-pressed="mode === option" @click="mode = option">
+        <Button v-for="option in (['day', 'week'] as const)" :key="option" :variant="mode === option ? 'secondary' : 'ghost'" class="motion-pill pressable min-h-11" :aria-pressed="mode === option" @click="mode = option">
           {{ s(option) }}
         </Button>
       </div>
@@ -93,7 +106,7 @@ function saveReminder(session: StudentSession, date: string) {
         :aria-label="dateLabel(date, { dateStyle: 'full' })"
         :aria-pressed="selected === date"
         :aria-current="date === today ? 'date' : undefined"
-        class="grid min-h-12 min-w-0 place-content-center gap-0.5 rounded-lg text-center hover:bg-accent"
+        class="motion-pill pressable grid min-h-12 min-w-0 place-content-center gap-0.5 rounded-lg text-center hover:bg-accent"
         :class="selected === date ? 'bg-accent font-semibold text-accent-foreground' : 'text-muted-foreground'"
         @click="selected = date; mode = 'day'"
       >
@@ -101,27 +114,33 @@ function saveReminder(session: StudentSession, date: string) {
         <span class="text-sm">{{ dateLabel(date, { day: 'numeric' }) }}</span>
       </button>
     </div>
-    <div v-for="date in visible" :key="date" class="space-y-1">
-      <h3 class="text-sm font-semibold">
-        {{ dateLabel(date, { weekday: 'long', month: 'short', day: 'numeric' }) }}
-      </h3>
-      <div v-if="sessionsByDate.get(date)?.length" class="divide-y">
-        <StudentSessionRow v-for="session in sessionsByDate.get(date)" :key="session.id" :session="session" :next="next?.session.id === session.id && next.date === date">
-          <Button v-if="date >= today" variant="ghost" class="size-11 shrink-0 p-0" :aria-label="s('calendar')" :title="s('calendar')" @click="saveReminder(session, date)">
-            <Icon name="i-lucide-calendar-plus" class="size-4" />
-          </Button>
-        </StudentSessionRow>
+    <Transition :name="scheduleTransition" mode="out-in">
+      <div :key="`${mode}-${visible.join(',')}`" class="space-y-4">
+        <div v-for="date in visible" :key="date" class="space-y-1">
+          <h3 class="text-sm font-semibold">
+            {{ dateLabel(date, { weekday: 'long', month: 'short', day: 'numeric' }) }}
+          </h3>
+          <TransitionGroup v-if="sessionsByDate.get(date)?.length" name="list" tag="div" class="relative divide-y">
+            <StudentSessionRow v-for="session in sessionsByDate.get(date)" :key="session.id" :session="session" :next="next?.session.id === session.id && next.date === date">
+              <Button v-if="date >= today" variant="ghost" class="pressable size-11 shrink-0 p-0" :aria-label="s('calendar')" :title="s('calendar')" @click="saveReminder(session, date)">
+                <Icon name="i-lucide-calendar-plus" class="size-4" />
+              </Button>
+            </StudentSessionRow>
+          </TransitionGroup>
+          <p v-else class="py-2 text-sm text-muted-foreground">
+            {{ date === today ? s('noToday') : s('noClassesOnDay') }}
+          </p>
+          <details v-if="schoolSessions?.some(item => item.day === schoolWeekday(date))" class="border-t pt-2">
+            <summary class="motion-row cursor-pointer rounded-md px-1.5 py-2 text-sm font-medium">
+              {{ s('schoolSchedule') }}
+            </summary>
+            <TransitionGroup name="list" tag="div" class="relative divide-y">
+              <StudentSessionRow v-for="session in schoolSessions.filter(item => item.day === schoolWeekday(date))" :key="session.id" :session="session" />
+            </TransitionGroup>
+          </details>
+        </div>
       </div>
-      <p v-else class="py-2 text-sm text-muted-foreground">
-        {{ date === today ? s('noToday') : s('noClassesOnDay') }}
-      </p>
-      <details v-if="schoolSessions?.some(item => item.day === schoolWeekday(date))" class="border-t pt-2">
-        <summary class="cursor-pointer py-2 text-sm font-medium">
-          {{ s('schoolSchedule') }}
-        </summary>
-        <StudentSessionRow v-for="session in schoolSessions.filter(item => item.day === schoolWeekday(date))" :key="session.id" :session="session" />
-      </details>
-    </div>
+    </Transition>
     <p class="text-xs text-muted-foreground">
       {{ s('timezone') }}
     </p>

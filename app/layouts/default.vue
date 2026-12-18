@@ -130,7 +130,7 @@ useLiveAuthChanged(async () => {
 </script>
 
 <template>
-  <SidebarProvider class="md:h-svh md:overflow-hidden">
+  <SidebarProvider class="overflow-x-clip md:h-svh md:overflow-hidden">
     <LayoutAppSidebar />
     <SidebarInset class="min-w-0 overflow-x-clip md:min-h-0 md:overflow-hidden">
       <LayoutHeader>
@@ -139,13 +139,16 @@ useLiveAuthChanged(async () => {
           <LayoutHeaderControls />
         </div>
       </LayoutHeader>
-      <div
-        ref="mainScrollEl"
-        class="flex min-w-0 flex-1 flex-col md:min-h-0 md:overflow-y-auto md:overscroll-contain"
-      >
-        <div class="@container/main min-w-0 grow p-4 lg:p-6">
-          <slot />
+      <div class="relative flex min-w-0 flex-1 flex-col overflow-hidden md:min-h-0">
+        <div
+          ref="mainScrollEl"
+          class="no-scrollbar flex min-w-0 flex-1 flex-col overflow-x-clip md:min-h-0 md:overflow-y-auto md:overscroll-contain"
+        >
+          <div class="@container/main min-w-0 grow overflow-x-clip p-4 lg:p-6">
+            <slot />
+          </div>
         </div>
+        <LayoutFloatingScrollbar :target="mainScrollEl" />
       </div>
     </SidebarInset>
   </SidebarProvider>

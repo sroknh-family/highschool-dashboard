@@ -33,6 +33,8 @@ const secondsRemaining = ref(0)
 let sessionSeq = 0
 let pollTimer: ReturnType<typeof setInterval> | null = null
 let countdownTimer: ReturnType<typeof setInterval> | null = null
+let autoOpenTimer: ReturnType<typeof setTimeout> | undefined
+let lastAutoOpenedTranId: string | null = null
 let returnVerifyAttempts = 0
 
 const isKhrInvoice = computed(() =>
@@ -66,6 +68,41 @@ function clearTimers() {
     clearInterval(countdownTimer)
     countdownTimer = null
   }
+  if (autoOpenTimer) {
+    clearTimeout(autoOpenTimer)
+    autoOpenTimer = undefined
+  }
+}
+
+function isMobileDevice() {
+  return import.meta.client && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
+}
+
+function tryAutoOpenAbaApp(res: PayWayCheckoutDTO) {
+  if (
+    !isMobileDevice()
+    || res.isSandbox
+    || res.status !== 'pending'
+    || !res.abapayDeeplink
+    || lastAutoOpenedTranId === res.tranId
+  ) {
+    return
+  }
+
+  lastAutoOpenedTranId = res.tranId
+  if (autoOpenTimer) {
+    clearTimeout(autoOpenTimer)
+  }
+
+  const deeplink = res.abapayDeeplink
+  const tranId = res.tranId
+  autoOpenTimer = setTimeout(() => {
+    autoOpenTimer = undefined
+    if (!props.open || checkout.value?.tranId !== tranId || isApproved.value || isExpired.value || isTerminalFailure.value) {
+      return
+    }
+    window.location.href = deeplink
+  }, 150)
 }
 
 function updateCountdown() {
@@ -235,6 +272,7 @@ async function generateCheckout(forceNew = false) {
     }
 
     startPollingAndCountdown()
+    tryAutoOpenAbaApp(res)
   }
   catch (err: any) {
     if (capturedSeq !== sessionSeq)
@@ -325,6 +363,7 @@ function handleOpenChange(val: boolean) {
   if (!val) {
     sessionSeq++
     clearTimers()
+    lastAutoOpenedTranId = null
   }
   emit('update:open', val)
 }
@@ -352,6 +391,7 @@ watch(() => props.open, (opened) => {
   else {
     sessionSeq++
     clearTimers()
+    lastAutoOpenedTranId = null
     verifyingReturn.value = false
   }
 }, { immediate: true })
@@ -388,210 +428,234 @@ onBeforeUnmount(() => {
         </DialogDescription>
       </DialogHeader>
 
-      <!-- Confirmed State -->
-      <div v-if="isApproved && statusResult" class="space-y-4 py-2">
-        <div class="flex flex-col items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-5 text-center">
-          <div class="flex size-11 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-600">
-            <Icon name="i-lucide-check-circle-2" class="size-6" />
-          </div>
-          <p class="text-base font-semibold">
-            {{ t('portal.paymentSuccess') }}
-          </p>
-          <p class="text-sm text-muted-foreground tabular-nums">
-            {{ formatPrice(statusResult.invoiceAmount, statusResult.invoiceCurrency) }}
-            <template v-if="statusResult.apv">
-              · APV {{ statusResult.apv }}
-            </template>
-          </p>
-          <p v-if="statusResult.receiptNumber" class="font-mono text-xs text-primary">
-            {{ statusResult.receiptNumber }}
-          </p>
-        </div>
-      </div>
-
-      <!-- Return URL Verification State (when returning from ABA Mobile without checkout QR in memory) -->
-      <div v-else-if="verifyingReturn && !checkout" class="space-y-4 py-2">
-        <div class="flex flex-col items-center justify-center gap-3 rounded-xl border bg-muted/20 p-6 text-center">
-          <Icon name="i-lucide-loader-2" class="size-7 animate-spin text-primary" />
-          <div class="space-y-1">
-            <p class="text-sm font-medium">
-              {{ t('portal.waitingPayment') }}
-            </p>
-            <p v-if="initialTranId" class="font-mono text-xs text-muted-foreground">
-              {{ initialTranId }}
-            </p>
-          </div>
-          <div class="flex flex-wrap justify-center gap-2 pt-1">
-            <Button type="button" size="sm" variant="secondary" :disabled="checkingStatus" @click="verifyStatus(false)">
-              {{ t('portal.checkPayment') }}
-            </Button>
-            <Button v-if="remaining > 0" type="button" size="sm" variant="outline" @click="generateCheckout(true)">
-              {{ t('portal.generateNewQr') }}
-            </Button>
-          </div>
-        </div>
-      </div>
-
-      <!-- Checkout / Pending / Retry State -->
-      <div v-else class="space-y-4">
-        <!-- Amount mode toggle -->
-        <div v-if="canUseCustomAmount" class="flex items-center gap-2">
-          <Button
-            type="button"
-            size="sm"
-            class="flex-1"
-            :variant="amountMode === 'full' ? 'default' : 'outline'"
-            :disabled="loadingCheckout"
-            @click="selectMode('full')"
-          >
-            {{ t('portal.fullBalance') }} ({{ formatPrice(remaining, currency) }})
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            class="flex-1"
-            :variant="amountMode === 'custom' ? 'default' : 'outline'"
-            :disabled="loadingCheckout"
-            @click="selectMode('custom')"
-          >
-            {{ t('portal.partialPayment') }}
-          </Button>
-        </div>
-
-        <form v-if="canUseCustomAmount && amountMode === 'custom'" class="space-y-1.5" @submit.prevent="generateCheckout(true)">
-          <div class="flex gap-2">
-            <Input
-              v-model="customAmountInput"
-              type="number"
-              :step="isKhrInvoice ? 100 : '0.01'"
-              :min="minPartialAmount"
-              :max="remaining"
-              :placeholder="`Amount (${currency})`"
-              class="flex-1"
-            />
-            <Button type="submit" size="sm" :disabled="loadingCheckout">
-              {{ loadingCheckout ? '...' : t('portal.generateNewQr') }}
-            </Button>
-          </div>
-          <p class="text-[11px] text-muted-foreground tabular-nums">
-            Min: {{ formatPrice(minPartialAmount, currency) }} · Max: {{ formatPrice(remaining, currency) }}
-          </p>
-        </form>
-
-        <div v-if="loadingCheckout" class="flex flex-col items-center justify-center gap-3 rounded-xl border bg-muted/20 py-14 text-sm text-muted-foreground">
-          <Icon name="i-lucide-loader-2" class="size-6 animate-spin text-primary" />
-          <span>Generating KHQR code...</span>
-        </div>
-
-        <div v-else-if="errorMessage" class="space-y-3 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-center text-sm text-destructive">
-          <p>{{ errorMessage }}</p>
-          <Button v-if="remaining > 0" type="button" size="sm" variant="outline" @click="generateCheckout(true)">
-            {{ t('portal.generateNewQr') }}
-          </Button>
-        </div>
-
-        <div v-else-if="checkout" class="space-y-4">
-          <div class="flex flex-col items-center gap-2.5 rounded-xl border bg-white p-4 text-center text-zinc-900 shadow-xs">
-            <img
-              v-if="checkout.qrImage"
-              :src="checkout.qrImage"
-              alt="ABA PayWay KHQR"
-              class="h-64 w-64 rounded-lg object-contain"
-            >
-            <div v-else class="w-full break-all rounded border bg-zinc-50 p-3 font-mono text-[11px] text-zinc-700">
-              {{ checkout.qrString }}
+      <Transition name="fade-swap" mode="out-in">
+        <!-- Confirmed State -->
+        <div v-if="isApproved && statusResult" key="state-approved" class="space-y-4 py-2">
+          <div class="flex flex-col items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-5 text-center">
+            <div class="motion-reveal-scale flex size-11 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-600">
+              <Icon name="i-lucide-check-circle-2" class="size-6" />
             </div>
+            <p class="text-base font-semibold">
+              {{ t('portal.paymentSuccess') }}
+            </p>
+            <p class="text-sm text-muted-foreground tabular-nums">
+              {{ formatPrice(statusResult.invoiceAmount, statusResult.invoiceCurrency) }}
+              <template v-if="statusResult.apv">
+                · APV {{ statusResult.apv }}
+              </template>
+            </p>
+            <p v-if="statusResult.receiptNumber" class="font-mono text-xs text-primary">
+              {{ statusResult.receiptNumber }}
+            </p>
+          </div>
+        </div>
 
-            <div class="space-y-0.5">
-              <p class="text-lg font-bold tracking-tight tabular-nums">
-                {{ formatPrice(checkout.chargedAmount, checkout.chargedCurrency) }}
+        <!-- Return URL Verification State (when returning from ABA Mobile without checkout QR in memory) -->
+        <div v-else-if="verifyingReturn && !checkout" key="state-verifying" class="space-y-4 py-2">
+          <div class="flex flex-col items-center justify-center gap-3 rounded-xl border bg-muted/20 p-6 text-center">
+            <Icon name="i-lucide-loader-2" class="size-7 animate-spin text-primary" />
+            <div class="space-y-1">
+              <p class="text-sm font-medium">
+                {{ t('portal.waitingPayment') }}
               </p>
-              <p v-if="checkout.exchangeRateApplied" class="text-xs text-zinc-500 tabular-nums">
-                Settles {{ formatPrice(checkout.invoiceAmount, checkout.invoiceCurrency) }} (1 USD = {{ checkout.exchangeRateApplied.toLocaleString() }} KHR)
-              </p>
-              <p class="font-mono text-[11px] text-zinc-500">
-                {{ checkout.tranId }}
+              <p v-if="initialTranId" class="font-mono text-xs text-muted-foreground">
+                {{ initialTranId }}
               </p>
             </div>
-          </div>
-
-          <div v-if="isExpired" class="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-center text-xs text-amber-700 dark:text-amber-300">
-            <p class="mb-2">
-              {{ t('portal.paymentExpired') }}
-            </p>
-            <div class="flex flex-wrap justify-center gap-2">
-              <Button type="button" size="sm" variant="secondary" :disabled="checkingStatus" @click="verifyStatus(false)">
+            <div class="flex flex-wrap justify-center gap-2 pt-1">
+              <Button type="button" size="sm" variant="secondary" class="pressable" :disabled="checkingStatus" @click="verifyStatus(false)">
                 {{ t('portal.checkPayment') }}
               </Button>
-              <Button type="button" size="sm" variant="outline" @click="generateCheckout(true)">
+              <Button v-if="remaining > 0" type="button" size="sm" variant="outline" class="pressable" @click="generateCheckout(true)">
                 {{ t('portal.generateNewQr') }}
               </Button>
             </div>
           </div>
+        </div>
 
-          <div v-else-if="isTerminalFailure" class="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-center text-xs text-destructive">
-            <p class="mb-2 capitalize">
-              Payment {{ statusResult?.status }}.
-            </p>
-            <Button type="button" size="sm" variant="outline" @click="generateCheckout(true)">
-              {{ t('portal.generateNewQr') }}
-            </Button>
+        <!-- Checkout / Pending / Retry State -->
+        <div v-else key="state-checkout" class="space-y-4">
+          <!-- Amount mode toggle -->
+          <div v-if="canUseCustomAmount">
+            <div class="flex items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                class="motion-pill pressable flex-1"
+                :variant="amountMode === 'full' ? 'default' : 'outline'"
+                :disabled="loadingCheckout"
+                @click="selectMode('full')"
+              >
+                {{ t('portal.fullBalance') }} ({{ formatPrice(remaining, currency) }})
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                class="motion-pill pressable flex-1"
+                :variant="amountMode === 'custom' ? 'default' : 'outline'"
+                :disabled="loadingCheckout"
+                @click="selectMode('custom')"
+              >
+                {{ t('portal.partialPayment') }}
+              </Button>
+            </div>
+
+            <MotionSmoothCollapse
+              :open="canUseCustomAmount && amountMode === 'custom'"
+              :inert="!(canUseCustomAmount && amountMode === 'custom')"
+            >
+              <form class="space-y-1.5 pt-3" @submit.prevent="generateCheckout(true)">
+                <div class="flex gap-2">
+                  <Input
+                    v-model="customAmountInput"
+                    type="number"
+                    :step="isKhrInvoice ? 100 : '0.01'"
+                    :min="minPartialAmount"
+                    :max="remaining"
+                    :placeholder="`Amount (${currency})`"
+                    class="flex-1"
+                  />
+                  <Button type="submit" size="sm" class="pressable" :disabled="loadingCheckout">
+                    {{ loadingCheckout ? '...' : t('portal.generateNewQr') }}
+                  </Button>
+                </div>
+                <p class="text-[11px] text-muted-foreground tabular-nums">
+                  Min: {{ formatPrice(minPartialAmount, currency) }} · Max: {{ formatPrice(remaining, currency) }}
+                </p>
+              </form>
+            </MotionSmoothCollapse>
           </div>
 
-          <template v-else>
-            <div class="flex items-center justify-between text-xs text-muted-foreground">
-              <span class="flex items-center gap-1.5">
-                <span class="size-2 animate-pulse rounded-full bg-primary" />
-                {{ t('portal.waitingPayment') }}
-              </span>
-              <span class="font-mono tabular-nums">{{ formattedCountdown }}</span>
+          <Transition name="fade-swap" mode="out-in">
+            <div v-if="loadingCheckout" key="inner-loading" class="flex flex-col items-center justify-center gap-3 rounded-xl border bg-muted/20 py-14 text-sm text-muted-foreground">
+              <Icon name="i-lucide-loader-2" class="size-6 animate-spin text-primary" />
+              <span>Generating KHQR code...</span>
             </div>
 
-            <div class="grid gap-2 sm:grid-cols-2">
-              <Button
-                v-if="checkout.abapayDeeplink"
-                class="pressable w-full sm:col-span-2"
-                as-child
-              >
-                <a :href="checkout.abapayDeeplink">
-                  <Icon name="i-lucide-smartphone" class="mr-2 size-4" />
-                  {{ t('portal.openAbaMobile') }}
-                </a>
-              </Button>
-              <Button
-                v-if="checkout.qrImage"
-                type="button"
-                variant="outline"
-                @click="downloadQrImage"
-              >
-                <Icon name="i-lucide-download" class="mr-2 size-4" />
-                {{ t('portal.saveQr') }}
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                :disabled="checkingStatus"
-                @click="verifyStatus(false)"
-              >
-                <Icon :name="checkingStatus ? 'i-lucide-loader-2' : 'i-lucide-refresh-cw'" class="mr-2 size-4" :class="checkingStatus ? 'animate-spin' : ''" />
-                {{ t('portal.checkPayment') }}
+            <div v-else-if="errorMessage" key="inner-error" class="space-y-3 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-center text-sm text-destructive">
+              <p>{{ errorMessage }}</p>
+              <Button v-if="remaining > 0" type="button" size="sm" variant="outline" class="pressable" @click="generateCheckout(true)">
+                {{ t('portal.generateNewQr') }}
               </Button>
             </div>
-          </template>
-        </div>
 
-        <div v-else-if="statusResult && (isExpired || isTerminalFailure)" class="space-y-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-center text-sm">
-          <p class="text-xs">
-            {{ isExpired ? t('portal.paymentExpired') : `Payment ${statusResult.status}.` }}
-          </p>
-          <Button v-if="remaining > 0" type="button" size="sm" variant="outline" @click="generateCheckout(true)">
-            {{ t('portal.generateNewQr') }}
-          </Button>
+            <div v-else-if="checkout" :key="`inner-qr-${checkout.tranId}`" class="space-y-4">
+              <div class="flex flex-col items-center gap-2.5 rounded-xl border bg-white p-4 text-center text-zinc-900 shadow-xs">
+                <img
+                  v-if="checkout.qrImage"
+                  :src="checkout.qrImage"
+                  alt="ABA PayWay KHQR"
+                  class="h-64 w-64 rounded-lg object-contain"
+                >
+                <div v-else class="w-full break-all rounded border bg-zinc-50 p-3 font-mono text-[11px] text-zinc-700">
+                  {{ checkout.qrString }}
+                </div>
+
+                <div class="space-y-0.5">
+                  <p class="text-lg font-bold tracking-tight tabular-nums">
+                    {{ formatPrice(checkout.chargedAmount, checkout.chargedCurrency) }}
+                  </p>
+                  <p v-if="checkout.exchangeRateApplied" class="text-xs text-zinc-500 tabular-nums">
+                    Settles {{ formatPrice(checkout.invoiceAmount, checkout.invoiceCurrency) }} (1 USD = {{ checkout.exchangeRateApplied.toLocaleString() }} KHR)
+                  </p>
+                  <p class="font-mono text-[11px] text-zinc-500">
+                    {{ checkout.tranId }}
+                  </p>
+                </div>
+              </div>
+
+              <Transition name="fade-swap" mode="out-in">
+                <div v-if="isExpired" key="qr-expired" class="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-center text-xs text-amber-700 dark:text-amber-300">
+                  <p class="mb-2">
+                    {{ t('portal.paymentExpired') }}
+                  </p>
+                  <div class="flex flex-wrap justify-center gap-2">
+                    <Button type="button" size="sm" variant="secondary" class="pressable" :disabled="checkingStatus" @click="verifyStatus(false)">
+                      {{ t('portal.checkPayment') }}
+                    </Button>
+                    <Button type="button" size="sm" variant="outline" class="pressable" @click="generateCheckout(true)">
+                      {{ t('portal.generateNewQr') }}
+                    </Button>
+                  </div>
+                </div>
+
+                <div v-else-if="isTerminalFailure" key="qr-failed" class="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-center text-xs text-destructive">
+                  <p class="mb-2 capitalize">
+                    Payment {{ statusResult?.status }}.
+                  </p>
+                  <Button type="button" size="sm" variant="outline" class="pressable" @click="generateCheckout(true)">
+                    {{ t('portal.generateNewQr') }}
+                  </Button>
+                </div>
+
+                <div v-else key="qr-active" class="space-y-4">
+                  <div class="flex items-center justify-between text-xs text-muted-foreground">
+                    <span class="flex items-center gap-1.5">
+                      <span class="size-2 animate-pulse rounded-full bg-primary" />
+                      {{ t('portal.waitingPayment') }}
+                    </span>
+                    <span class="font-mono tabular-nums">{{ formattedCountdown }}</span>
+                  </div>
+
+                  <div class="grid gap-2 sm:grid-cols-2">
+                    <Button
+                      v-if="checkout.abapayDeeplink"
+                      class="pressable w-full sm:col-span-2"
+                      as-child
+                    >
+                      <a :href="checkout.abapayDeeplink">
+                        <Icon name="i-lucide-smartphone" class="mr-2 size-4" />
+                        {{ t('portal.openAbaMobile') }}
+                      </a>
+                    </Button>
+                    <Button
+                      v-if="checkout.qrImage"
+                      type="button"
+                      variant="outline"
+                      class="pressable"
+                      @click="downloadQrImage"
+                    >
+                      <Icon name="i-lucide-download" class="mr-2 size-4" />
+                      {{ t('portal.saveQr') }}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      class="pressable"
+                      :disabled="checkingStatus"
+                      @click="verifyStatus(false)"
+                    >
+                      <Icon :name="checkingStatus ? 'i-lucide-loader-2' : 'i-lucide-refresh-cw'" class="mr-2 size-4" :class="checkingStatus ? 'animate-spin' : ''" />
+                      {{ t('portal.checkPayment') }}
+                    </Button>
+                  </div>
+
+                  <div
+                    v-if="checkout.isSandbox"
+                    class="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-left text-xs text-amber-800 dark:text-amber-300"
+                  >
+                    Sandbox mode active: the consumer ABA Mobile app cannot open or scan Sandbox QRs (it will show "Unknown"). Switch to Live PayWay credentials and endpoint URL for real payments; mobile auto-open also triggers automatically in Live mode.
+                  </div>
+                </div>
+              </Transition>
+            </div>
+
+            <div v-else-if="statusResult && (isExpired || isTerminalFailure)" key="inner-status-failed" class="space-y-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-center text-sm">
+              <p class="text-xs">
+                {{ isExpired ? t('portal.paymentExpired') : `Payment ${statusResult.status}.` }}
+              </p>
+              <Button v-if="remaining > 0" type="button" size="sm" variant="outline" class="pressable" @click="generateCheckout(true)">
+                {{ t('portal.generateNewQr') }}
+              </Button>
+            </div>
+
+            <div v-else key="inner-idle" />
+          </Transition>
         </div>
-      </div>
+      </Transition>
 
       <DialogFooter>
-        <Button type="button" variant="outline" @click="handleOpenChange(false)">
+        <Button type="button" variant="outline" class="pressable" @click="handleOpenChange(false)">
           {{ t('common.close') }}
         </Button>
       </DialogFooter>

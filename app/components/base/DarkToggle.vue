@@ -5,14 +5,20 @@ const color = useColorMode()
 <template>
   <DropdownMenu>
     <DropdownMenuTrigger as-child>
-      <Button variant="ghost" size="icon" title="Toggle Color Scheme" aria-label="Toggle color scheme">
-        <Icon :name="color.value === 'dark' ? 'i-lucide-moon' : 'i-lucide-sun'" class="size-4" />
+      <Button variant="ghost" size="icon" class="motion-pill pressable" title="Toggle Color Scheme" aria-label="Toggle color scheme">
+        <Transition name="fade-swap" mode="out-in">
+          <Icon
+            :key="color.value === 'dark' ? 'dark' : 'light'"
+            :name="color.value === 'dark' ? 'i-lucide-moon' : 'i-lucide-sun'"
+            class="size-4"
+          />
+        </Transition>
       </Button>
     </DropdownMenuTrigger>
     <DropdownMenuContent align="end">
       <DropdownMenuGroup>
         <DropdownMenuItem
-          class="flex items-center gap-2"
+          class="motion-row pressable flex items-center gap-2"
           :class="{ 'bg-accent text-accent-foreground': color.preference === 'light' }"
           @click="color.preference = 'light'"
         >
@@ -20,7 +26,7 @@ const color = useColorMode()
           <span>Light</span>
         </DropdownMenuItem>
         <DropdownMenuItem
-          class="flex items-center gap-2"
+          class="motion-row pressable flex items-center gap-2"
           :class="{ 'bg-accent text-accent-foreground': color.preference === 'dark' }"
           @click="color.preference = 'dark'"
         >
@@ -28,7 +34,7 @@ const color = useColorMode()
           <span>Dark</span>
         </DropdownMenuItem>
         <DropdownMenuItem
-          class="flex items-center gap-2"
+          class="motion-row pressable flex items-center gap-2"
           :class="{ 'bg-accent text-accent-foreground': color.preference === 'system' }"
           @click="color.preference = 'system'"
         >

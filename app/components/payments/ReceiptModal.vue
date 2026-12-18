@@ -136,96 +136,102 @@ async function handleDownloadPdf() {
               {{ receipt?.receipt_number || '' }}
             </DialogDescription>
           </div>
-          <Badge v-if="receipt" :variant="receiptStatusBadge.variant" class="capitalize">
-            {{ receiptStatusBadge.label }}
-          </Badge>
+          <Transition name="fade-swap" mode="out-in">
+            <Badge v-if="receipt" :key="receiptStatusBadge.label" :variant="receiptStatusBadge.variant" class="capitalize">
+              {{ receiptStatusBadge.label }}
+            </Badge>
+          </Transition>
         </div>
       </DialogHeader>
 
-      <div v-if="loading" class="space-y-3 py-6">
-        <Skeleton class="h-16 w-full" />
-        <Skeleton class="h-44 w-full" />
-      </div>
+      <Transition name="fade-swap" mode="out-in">
+        <div v-if="loading" key="receipt-loading" class="space-y-3 py-6">
+          <Skeleton class="h-16 w-full" />
+          <Skeleton class="h-44 w-full" />
+        </div>
 
-      <div v-else-if="receipt" class="receipt-print-area space-y-4 rounded-xl border bg-background p-5 text-sm">
-        <div class="flex items-start justify-between gap-3 border-b pb-4">
-          <div class="flex items-center gap-3">
-            <img
-              v-if="settings.logo_url"
-              :src="settings.logo_url"
-              alt="Logo"
-              class="size-11 rounded-lg border object-cover"
-            >
-            <div v-else class="flex size-11 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-              <Icon name="i-lucide-graduation-cap" class="size-5" />
+        <div v-else-if="receipt" :key="`receipt-ready-${receipt.id}`" class="receipt-print-area space-y-4 rounded-xl border bg-background p-5 text-sm">
+          <div class="flex items-start justify-between gap-3 border-b pb-4">
+            <div class="flex items-center gap-3">
+              <img
+                v-if="settings.logo_url"
+                :src="settings.logo_url"
+                alt="Logo"
+                class="size-11 rounded-lg border object-cover"
+              >
+              <div v-else class="flex size-11 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+                <Icon name="i-lucide-graduation-cap" class="size-5" />
+              </div>
+              <div>
+                <p class="text-base font-bold">
+                  {{ receipt.school_name_snapshot }}
+                </p>
+                <p class="text-xs text-muted-foreground">
+                  {{ t('payments.receiptTitle') }}
+                </p>
+              </div>
             </div>
-            <div>
-              <p class="text-base font-bold">
-                {{ receipt.school_name_snapshot }}
+            <div class="text-right">
+              <p class="font-mono text-xs font-semibold text-primary">
+                {{ receipt.receipt_number }}
               </p>
               <p class="text-xs text-muted-foreground">
-                {{ t('payments.receiptTitle') }}
+                {{ formatDateTime(receipt.payment_date) }}
               </p>
             </div>
           </div>
-          <div class="text-right">
-            <p class="font-mono text-xs font-semibold text-primary">
-              {{ receipt.receipt_number }}
-            </p>
-            <p class="text-xs text-muted-foreground">
-              {{ formatDateTime(receipt.payment_date) }}
-            </p>
+
+          <div class="grid grid-cols-2 gap-y-2.5 text-xs sm:text-sm">
+            <span class="text-muted-foreground">{{ t('students.fullName') }}</span>
+            <span class="text-right font-medium">{{ receipt.student_name_snapshot }}</span>
+
+            <span class="text-muted-foreground">{{ t('students.code') }}</span>
+            <span class="text-right font-mono">{{ receipt.student_code_snapshot || '—' }}</span>
+
+            <span class="text-muted-foreground">{{ t('nav.classes') }}</span>
+            <span class="text-right">{{ receipt.class_name_snapshot || '—' }}</span>
+
+            <span class="text-muted-foreground">Month</span>
+            <span class="text-right font-medium">{{ receipt.period.slice(0, 7) }}</span>
+
+            <span class="text-muted-foreground">{{ t('payments.method') }}</span>
+            <span class="text-right">{{ formatPaymentMethod(receipt.payment_method) }}</span>
+
+            <template v-if="receipt.reference_no">
+              <span class="text-muted-foreground">{{ t('payments.referenceNo') }}</span>
+              <span class="text-right font-mono">{{ receipt.reference_no }}</span>
+            </template>
+
+            <span class="text-muted-foreground">{{ t('payments.issuedBy') }}</span>
+            <span class="text-right">{{ receipt.issued_by_name }}</span>
+
+            <template v-if="receipt.note">
+              <span class="text-muted-foreground">{{ t('common.note') }}</span>
+              <span class="text-right">{{ receipt.note }}</span>
+            </template>
+          </div>
+
+          <div class="space-y-2 rounded-lg border border-primary/20 bg-primary/5 p-3.5">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-medium text-muted-foreground">{{ t('payments.amountPaid') }}</span>
+              <span class="text-lg font-bold text-primary tabular-nums">
+                {{ formatMoney(receipt.amount_paid, receipt.currency) }}
+              </span>
+            </div>
+            <div class="flex items-center justify-between text-xs">
+              <span class="text-muted-foreground">{{ t('payments.remainingBalance') }}</span>
+              <span
+                class="font-semibold tabular-nums"
+                :class="receipt.remaining_balance > 0 ? 'text-destructive' : 'text-emerald-600'"
+              >
+                {{ formatMoney(receipt.remaining_balance, receipt.currency) }}
+              </span>
+            </div>
           </div>
         </div>
 
-        <div class="grid grid-cols-2 gap-y-2.5 text-xs sm:text-sm">
-          <span class="text-muted-foreground">{{ t('students.fullName') }}</span>
-          <span class="text-right font-medium">{{ receipt.student_name_snapshot }}</span>
-
-          <span class="text-muted-foreground">{{ t('students.code') }}</span>
-          <span class="text-right font-mono">{{ receipt.student_code_snapshot || '—' }}</span>
-
-          <span class="text-muted-foreground">{{ t('nav.classes') }}</span>
-          <span class="text-right">{{ receipt.class_name_snapshot || '—' }}</span>
-
-          <span class="text-muted-foreground">Month</span>
-          <span class="text-right font-medium">{{ receipt.period.slice(0, 7) }}</span>
-
-          <span class="text-muted-foreground">{{ t('payments.method') }}</span>
-          <span class="text-right">{{ formatPaymentMethod(receipt.payment_method) }}</span>
-
-          <template v-if="receipt.reference_no">
-            <span class="text-muted-foreground">{{ t('payments.referenceNo') }}</span>
-            <span class="text-right font-mono">{{ receipt.reference_no }}</span>
-          </template>
-
-          <span class="text-muted-foreground">{{ t('payments.issuedBy') }}</span>
-          <span class="text-right">{{ receipt.issued_by_name }}</span>
-
-          <template v-if="receipt.note">
-            <span class="text-muted-foreground">{{ t('common.note') }}</span>
-            <span class="text-right">{{ receipt.note }}</span>
-          </template>
-        </div>
-
-        <div class="space-y-2 rounded-lg border border-primary/20 bg-primary/5 p-3.5">
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-medium text-muted-foreground">{{ t('payments.amountPaid') }}</span>
-            <span class="text-lg font-bold text-primary tabular-nums">
-              {{ formatMoney(receipt.amount_paid, receipt.currency) }}
-            </span>
-          </div>
-          <div class="flex items-center justify-between text-xs">
-            <span class="text-muted-foreground">{{ t('payments.remainingBalance') }}</span>
-            <span
-              class="font-semibold tabular-nums"
-              :class="receipt.remaining_balance > 0 ? 'text-destructive' : 'text-emerald-600'"
-            >
-              {{ formatMoney(receipt.remaining_balance, receipt.currency) }}
-            </span>
-          </div>
-        </div>
-      </div>
+        <div v-else key="receipt-empty" />
+      </Transition>
 
       <DialogFooter class="no-print flex-wrap gap-2">
         <Button type="button" variant="ghost" size="sm" class="pressable" :disabled="!receipt" @click="copyReceiptSummary">

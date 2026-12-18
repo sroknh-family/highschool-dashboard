@@ -177,7 +177,7 @@ function handleSubmit() {
           <div class="grid grid-cols-2 gap-1.5 rounded-lg bg-muted p-1">
             <button
               type="button"
-              class="rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors"
+              class="motion-pill pressable rounded-md px-2.5 py-1.5 text-xs font-medium"
               :class="repeatMode === 'none' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'"
               @click="repeatMode = 'none'"
             >
@@ -185,7 +185,7 @@ function handleSubmit() {
             </button>
             <button
               type="button"
-              class="rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors"
+              class="motion-pill pressable rounded-md px-2.5 py-1.5 text-xs font-medium"
               :class="repeatMode === 'weekly' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'"
               @click="repeatMode = 'weekly'"
             >
@@ -194,33 +194,35 @@ function handleSubmit() {
           </div>
         </div>
 
-        <div v-if="repeatMode === 'none'" class="space-y-1.5">
-          <Label for="tt-date">{{ t('timetable.dateLabel') }}</Label>
-          <Input
-            id="tt-date"
-            v-model="eventDate"
-            type="date"
-            required
-          />
-        </div>
-
-        <div v-else class="space-y-1.5">
-          <Label>{{ t('timetable.selectDays') }}</Label>
-          <div class="flex flex-wrap gap-1.5">
-            <button
-              v-for="day in WEEKDAY_OPTIONS"
-              :key="day.dow"
-              type="button"
-              class="min-w-10 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors"
-              :class="repeatDays.includes(day.dow)
-                ? 'border-primary bg-primary text-primary-foreground'
-                : 'bg-background text-muted-foreground hover:text-foreground'"
-              @click="toggleRepeatDay(day.dow)"
-            >
-              {{ day.label }}
-            </button>
+        <Transition :name="repeatMode === 'weekly' ? 'slide-left' : 'slide-right'" mode="out-in">
+          <div v-if="repeatMode === 'none'" key="none" class="space-y-1.5">
+            <Label for="tt-date">{{ t('timetable.dateLabel') }}</Label>
+            <Input
+              id="tt-date"
+              v-model="eventDate"
+              type="date"
+              required
+            />
           </div>
-        </div>
+
+          <div v-else key="weekly" class="space-y-1.5">
+            <Label>{{ t('timetable.selectDays') }}</Label>
+            <div class="flex flex-wrap gap-1.5">
+              <button
+                v-for="day in WEEKDAY_OPTIONS"
+                :key="day.dow"
+                type="button"
+                class="motion-pill pressable min-w-10 rounded-md border px-2.5 py-1.5 text-xs font-medium"
+                :class="repeatDays.includes(day.dow)
+                  ? 'border-primary bg-primary text-primary-foreground'
+                  : 'bg-background text-muted-foreground hover:text-foreground'"
+                @click="toggleRepeatDay(day.dow)"
+              >
+                {{ day.label }}
+              </button>
+            </div>
+          </div>
+        </Transition>
 
         <div class="space-y-1.5">
           <Label>{{ t('timetable.colorLabel') }}</Label>
@@ -229,7 +231,7 @@ function handleSubmit() {
               v-for="opt in TIMETABLE_COLOR_OPTIONS"
               :key="opt.value"
               type="button"
-              class="size-7 rounded-full transition-transform hover:scale-105"
+              class="motion-pill pressable size-7 rounded-full hover:scale-105"
               :class="[
                 opt.swatchClass,
                 color === opt.value ? 'ring-2 ring-ring ring-offset-2 ring-offset-background scale-105' : 'opacity-80',
@@ -251,9 +253,11 @@ function handleSubmit() {
           />
         </div>
 
-        <p v-if="formError" class="text-xs font-medium text-destructive">
-          {{ formError }}
-        </p>
+        <Transition name="fade-swap" mode="out-in">
+          <p v-if="formError" key="error" class="text-xs font-medium text-destructive">
+            {{ formError }}
+          </p>
+        </Transition>
 
         <DialogFooter class="gap-2 pt-1">
           <Button type="button" variant="outline" class="pressable" :disabled="saving" @click="emit('update:open', false)">

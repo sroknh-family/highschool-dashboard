@@ -224,96 +224,100 @@ async function handleRestoreOverride(overrideId: string) {
 <template>
   <div class="flex h-[calc(100dvh-var(--header-height)-2rem)] min-h-[540px] flex-col gap-3 md:h-[calc(100svh-var(--header-height)-3rem)] lg:h-[calc(100svh-var(--header-height)-4rem)]">
     <!-- Single Unified Toolbar -->
-    <div class="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-xl border bg-card px-3.5 py-2.5 shadow-xs">
-      <div class="flex flex-wrap items-center gap-2 sm:gap-3">
-        <h1 class="text-base font-semibold tracking-tight sm:text-lg">
-          {{ t('timetable.title') }}
-        </h1>
+    <MotionReveal class="shrink-0">
+      <div class="motion-card flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card px-3.5 py-2.5 shadow-xs">
+        <div class="flex flex-wrap items-center gap-2 sm:gap-3">
+          <h1 class="text-base font-semibold tracking-tight sm:text-lg">
+            {{ t('timetable.title') }}
+          </h1>
 
-        <div class="flex items-center gap-1">
-          <Button variant="outline" size="sm" class="h-8 w-8 p-0" @click="goPrev">
-            <Icon name="i-lucide-chevron-left" class="size-4" />
-            <span class="sr-only">{{ t('timetable.prev') }}</span>
-          </Button>
-          <Button variant="outline" size="sm" class="h-8 px-2.5 text-xs font-medium" @click="goToday">
-            {{ t('timetable.today') }}
-          </Button>
-          <Button variant="outline" size="sm" class="h-8 w-8 p-0" @click="goNext">
-            <Icon name="i-lucide-chevron-right" class="size-4" />
-            <span class="sr-only">{{ t('timetable.next') }}</span>
-          </Button>
+          <div class="flex items-center gap-1">
+            <Button variant="outline" size="sm" class="pressable h-8 w-8 p-0" @click="goPrev">
+              <Icon name="i-lucide-chevron-left" class="size-4" />
+              <span class="sr-only">{{ t('timetable.prev') }}</span>
+            </Button>
+            <Button variant="outline" size="sm" class="pressable h-8 px-2.5 text-xs font-medium" @click="goToday">
+              {{ t('timetable.today') }}
+            </Button>
+            <Button variant="outline" size="sm" class="pressable h-8 w-8 p-0" @click="goNext">
+              <Icon name="i-lucide-chevron-right" class="size-4" />
+              <span class="sr-only">{{ t('timetable.next') }}</span>
+            </Button>
+          </div>
+
+          <Transition name="fade-swap" mode="out-in">
+            <span :key="dateRangeLabel" class="text-xs font-semibold text-foreground sm:text-sm">
+              {{ dateRangeLabel }}
+            </span>
+          </Transition>
         </div>
 
-        <span class="text-xs font-semibold text-foreground sm:text-sm">
-          {{ dateRangeLabel }}
-        </span>
-      </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="hidden items-center gap-3 text-xs text-muted-foreground 2xl:flex">
+            <span class="inline-flex items-center gap-1">
+              <Icon name="i-lucide-lock" class="size-3.5" />
+              {{ t('timetable.legendClasses') }}
+            </span>
+            <span class="inline-flex items-center gap-1">
+              <span class="size-2 rounded-full bg-blue-500" />
+              {{ t('timetable.legendPrivate') }}
+            </span>
+            <span class="inline-flex items-center gap-1">
+              <Icon name="i-lucide-alert-triangle" class="size-3.5 text-amber-500" />
+              {{ t('timetable.legendConflict') }}
+            </span>
+          </div>
 
-      <div class="flex flex-wrap items-center gap-2">
-        <div class="hidden items-center gap-3 text-xs text-muted-foreground 2xl:flex">
-          <span class="inline-flex items-center gap-1">
-            <Icon name="i-lucide-lock" class="size-3.5" />
-            {{ t('timetable.legendClasses') }}
-          </span>
-          <span class="inline-flex items-center gap-1">
-            <span class="size-2 rounded-full bg-blue-500" />
-            {{ t('timetable.legendPrivate') }}
-          </span>
-          <span class="inline-flex items-center gap-1">
-            <Icon name="i-lucide-alert-triangle" class="size-3.5 text-amber-500" />
-            {{ t('timetable.legendConflict') }}
-          </span>
-        </div>
-
-        <Button
-          v-if="pendingMakeups.length > 0"
-          variant="outline"
-          size="sm"
-          class="h-8 border-amber-500/40 bg-amber-500/10 px-2.5 text-xs font-medium text-amber-800 hover:bg-amber-500/15 dark:text-amber-300"
-          @click="showPendingMakeups = true"
-        >
-          <Icon name="i-lucide-calendar-clock" class="mr-1.5 size-3.5" />
-          <span>{{ t('timetable.pendingMakeups') }}</span>
-          <Badge variant="secondary" class="ml-1.5 h-4 px-1 text-[10px] tabular-nums">
-            {{ pendingMakeups.length }}
-          </Badge>
-        </Button>
-
-        <div class="inline-flex rounded-lg bg-muted p-0.5">
-          <button
-            type="button"
-            class="rounded-md px-2.5 py-1 text-xs font-medium transition-colors"
-            :class="calendarView === 'week' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'"
-            @click="setView('week')"
+          <Button
+            v-if="pendingMakeups.length > 0"
+            variant="outline"
+            size="sm"
+            class="pressable motion-pill h-8 border-amber-500/40 bg-amber-500/10 px-2.5 text-xs font-medium text-amber-800 hover:bg-amber-500/15 dark:text-amber-300"
+            @click="showPendingMakeups = true"
           >
-            {{ t('timetable.weekView') }}
-          </button>
-          <button
-            type="button"
-            class="rounded-md px-2.5 py-1 text-xs font-medium transition-colors"
-            :class="calendarView === 'day' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'"
-            @click="setView('day')"
-          >
-            {{ t('timetable.dayView') }}
-          </button>
+            <Icon name="i-lucide-calendar-clock" class="mr-1.5 size-3.5" />
+            <span>{{ t('timetable.pendingMakeups') }}</span>
+            <Badge variant="secondary" class="ml-1.5 h-4 px-1 text-[10px] tabular-nums">
+              {{ pendingMakeups.length }}
+            </Badge>
+          </Button>
+
+          <div class="inline-flex rounded-lg bg-muted p-0.5">
+            <button
+              type="button"
+              class="pressable motion-pill rounded-md px-2.5 py-1 text-xs font-medium transition-colors"
+              :class="calendarView === 'week' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'"
+              @click="setView('week')"
+            >
+              {{ t('timetable.weekView') }}
+            </button>
+            <button
+              type="button"
+              class="pressable motion-pill rounded-md px-2.5 py-1 text-xs font-medium transition-colors"
+              :class="calendarView === 'day' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'"
+              @click="setView('day')"
+            >
+              {{ t('timetable.dayView') }}
+            </button>
+          </div>
+
+          <Button variant="outline" size="sm" class="pressable h-8 px-2.5 text-xs" @click="showExportDialog = true">
+            <Icon name="i-lucide-calendar-arrow-down" class="mr-1.5 size-3.5" />
+            {{ t('timetable.exportCalendar') }}
+          </Button>
+
+          <Button variant="outline" size="sm" class="pressable h-8 px-2.5 text-xs" @click="openCreateAnnouncement">
+            <Icon name="i-lucide-megaphone" class="mr-1.5 size-3.5" />
+            {{ t('timetable.addAnnouncement') }}
+          </Button>
+
+          <Button size="sm" class="pressable h-8 px-3 text-xs" @click="openCreateDialog()">
+            <Icon name="i-lucide-plus" class="mr-1.5 size-3.5" />
+            {{ t('timetable.privateBlockBtn') }}
+          </Button>
         </div>
-
-        <Button variant="outline" size="sm" class="pressable h-8 px-2.5 text-xs" @click="showExportDialog = true">
-          <Icon name="i-lucide-calendar-arrow-down" class="mr-1.5 size-3.5" />
-          {{ t('timetable.exportCalendar') }}
-        </Button>
-
-        <Button variant="outline" size="sm" class="pressable h-8 px-2.5 text-xs" @click="openCreateAnnouncement">
-          <Icon name="i-lucide-megaphone" class="mr-1.5 size-3.5" />
-          {{ t('timetable.addAnnouncement') }}
-        </Button>
-
-        <Button size="sm" class="pressable h-8 px-3 text-xs" @click="openCreateDialog()">
-          <Icon name="i-lucide-plus" class="mr-1.5 size-3.5" />
-          {{ t('timetable.privateBlockBtn') }}
-        </Button>
       </div>
-    </div>
+    </MotionReveal>
 
     <Alert v-if="migrationMissing || overridesMigrationMissing" variant="destructive" class="shrink-0">
       <Icon name="i-lucide-database-zap" class="size-4" />
@@ -333,59 +337,66 @@ async function handleRestoreOverride(overrideId: string) {
       <AlertTitle>Unable to load timetable</AlertTitle>
       <AlertDescription class="flex flex-wrap items-center justify-between gap-2 text-xs">
         <span>{{ loadError.message }}</span>
-        <Button size="sm" variant="outline" @click="refreshAll">
+        <Button size="sm" variant="outline" class="pressable" @click="refreshAll">
           {{ t('common.retry') }}
         </Button>
       </AlertDescription>
     </Alert>
 
-    <div v-if="pending && !hasAnyItems" class="flex flex-1 min-h-0 flex-col gap-3 rounded-xl border bg-card p-4">
-      <div class="grid grid-cols-7 gap-2">
-        <Skeleton v-for="i in 7" :key="i" class="h-10 w-full rounded-md" />
-      </div>
-      <div class="flex-1 space-y-2 overflow-hidden">
-        <Skeleton v-for="r in 8" :key="r" class="h-12 w-full rounded-md" />
-      </div>
-    </div>
-
-    <template v-else>
-      <div
-        v-if="!hasAnyItems"
-        class="flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed bg-muted/30 px-4 py-2.5"
-      >
-        <div class="flex items-center gap-2.5">
-          <Icon name="i-lucide-calendar-plus" class="size-4 shrink-0 text-primary" />
-          <div class="text-xs">
-            <span class="font-medium text-foreground">{{ t('timetable.emptyTitle') }}</span>
-            <span class="ml-1.5 text-muted-foreground">{{ t('timetable.emptyDesc') }}</span>
+    <MotionReveal :delay="60" class="flex flex-1 min-h-0 flex-col">
+      <Transition name="fade-swap" mode="out-in">
+        <div v-if="pending && !hasAnyItems" key="loading" class="motion-card flex flex-1 min-h-0 flex-col gap-3 rounded-xl border bg-card p-4">
+          <div class="grid grid-cols-7 gap-2">
+            <Skeleton v-for="i in 7" :key="i" class="h-10 w-full rounded-md" />
+          </div>
+          <div class="flex-1 space-y-2 overflow-hidden">
+            <Skeleton v-for="r in 8" :key="r" class="h-12 w-full rounded-md" />
           </div>
         </div>
-        <Button size="sm" variant="outline" class="pressable h-7 px-2.5 text-xs" @click="openCreateDialog()">
-          <Icon name="i-lucide-plus" class="mr-1 size-3.5" />
-          {{ t('timetable.addFirstBlock') }}
-        </Button>
-      </div>
 
-      <div class="relative flex-1 min-h-0">
-        <TimetableCalendar
-          :occurrences="occurrences"
-          :selected-date="selectedDate"
-          :view="calendarView"
-          @slot-select="openCreateDialog"
-          @event-click="occ => { selectedOccurrence = occ }"
-          @event-move="payload => moveOrResizeEvent({ ...payload, kind: 'move' })"
-          @event-resize="payload => moveOrResizeEvent({ ...payload, kind: 'resize' })"
-        />
-      </div>
+        <div v-else key="content" class="flex flex-1 min-h-0 flex-col gap-3">
+          <Transition name="fade-swap" mode="out-in">
+            <div
+              v-if="!hasAnyItems"
+              key="empty-banner"
+              class="motion-card flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed bg-muted/30 px-4 py-2.5"
+            >
+              <div class="flex items-center gap-2.5">
+                <Icon name="i-lucide-calendar-plus" class="size-4 shrink-0 text-primary" />
+                <div class="text-xs">
+                  <span class="font-medium text-foreground">{{ t('timetable.emptyTitle') }}</span>
+                  <span class="ml-1.5 text-muted-foreground">{{ t('timetable.emptyDesc') }}</span>
+                </div>
+              </div>
+              <Button size="sm" variant="outline" class="pressable h-7 px-2.5 text-xs" @click="openCreateDialog()">
+                <Icon name="i-lucide-plus" class="mr-1 size-3.5" />
+                {{ t('timetable.addFirstBlock') }}
+              </Button>
+            </div>
+          </Transition>
 
-      <p
-        v-if="unscheduledClasses.length > 0"
-        class="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground"
-      >
-        <Icon name="i-lucide-info" class="size-3.5 shrink-0" />
-        <span>{{ t('timetable.unscheduledHint', { count: unscheduledClasses.length }) }}</span>
-      </p>
-    </template>
+          <div class="motion-card relative flex-1 min-h-0 rounded-xl">
+            <TimetableCalendar
+              :occurrences="occurrences"
+              :selected-date="selectedDate"
+              :view="calendarView"
+              @slot-select="openCreateDialog"
+              @event-click="occ => { selectedOccurrence = occ }"
+              @event-move="payload => moveOrResizeEvent({ ...payload, kind: 'move' })"
+              @event-resize="payload => moveOrResizeEvent({ ...payload, kind: 'resize' })"
+            />
+          </div>
+
+          <p
+            v-if="unscheduledClasses.length > 0"
+            class="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground"
+          >
+            <Icon name="i-lucide-info" class="size-3.5 shrink-0" />
+            <span>{{ t('timetable.unscheduledHint', { count: unscheduledClasses.length }) }}</span>
+          </p>
+        </div>
+      </Transition>
+    </MotionReveal>
 
     <TimetablePopover
       :occurrence="selectedOccurrence"
@@ -449,11 +460,11 @@ async function handleRestoreOverride(overrideId: string) {
             {{ t('timetable.pendingMakeupsDesc') }}
           </DialogDescription>
         </DialogHeader>
-        <div class="space-y-2.5">
+        <TransitionGroup name="list" tag="div" class="space-y-2.5">
           <div
             v-for="item in pendingMakeups"
             :key="item.id"
-            class="flex flex-col gap-2 rounded-lg border bg-muted/25 p-3 text-xs sm:flex-row sm:items-center sm:justify-between"
+            class="motion-card flex flex-col gap-2 rounded-lg border bg-muted/25 p-3 text-xs sm:flex-row sm:items-center sm:justify-between"
           >
             <div class="space-y-0.5 min-w-0">
               <p class="font-semibold text-foreground truncate">
@@ -467,15 +478,15 @@ async function handleRestoreOverride(overrideId: string) {
               </p>
             </div>
             <div class="flex shrink-0 items-center gap-1.5">
-              <Button size="sm" variant="outline" class="h-7 px-2 text-xs" @click="handleRestoreOverride(item.id)">
+              <Button size="sm" variant="outline" class="pressable h-7 px-2 text-xs" @click="handleRestoreOverride(item.id)">
                 {{ t('timetable.restoreClass') }}
               </Button>
-              <Button size="sm" class="h-7 px-2.5 text-xs" @click="openOverrideFromPending(item)">
+              <Button size="sm" class="pressable h-7 px-2.5 text-xs" @click="openOverrideFromPending(item)">
                 {{ t('timetable.scheduleMakeup') }}
               </Button>
             </div>
           </div>
-        </div>
+        </TransitionGroup>
       </DialogContent>
     </Dialog>
 

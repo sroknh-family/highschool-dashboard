@@ -497,50 +497,56 @@ function handleDocumentsChanged() {
     </MotionReveal>
 
     <!-- Breadcrumb Bar when inside a folder -->
-    <MotionReveal v-if="currentFolder && !isSearching" :delay="80">
-      <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/30 px-3 py-2">
-        <div class="flex flex-wrap items-center gap-1.5 text-sm">
-          <Button variant="ghost" size="sm" class="pressable h-8 px-2" @click="goBackFolder">
-            <Icon name="i-lucide-arrow-left" class="mr-1 size-4" />
-            {{ t('documents.back') }}
-          </Button>
-          <span class="text-muted-foreground">|</span>
-          <button
-            type="button"
-            class="rounded px-1.5 py-0.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
-            @click="openFolder(null)"
-          >
-            {{ t('documents.allFolders') }}
-          </button>
-          <template v-for="(crumb, idx) in breadcrumbPath" :key="crumb.id">
-            <Icon name="i-lucide-chevron-right" class="size-3.5 text-muted-foreground" />
+    <MotionReveal :delay="80">
+      <Transition name="fade-swap" mode="out-in">
+        <div
+          v-if="currentFolder && !isSearching"
+          :key="currentFolder.id"
+          class="motion-card flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/30 px-3 py-2"
+        >
+          <div class="flex flex-wrap items-center gap-1.5 text-sm">
+            <Button variant="ghost" size="sm" class="pressable h-8 px-2" @click="goBackFolder">
+              <Icon name="i-lucide-arrow-left" class="mr-1 size-4" />
+              {{ t('documents.back') }}
+            </Button>
+            <span class="text-muted-foreground">|</span>
             <button
               type="button"
-              class="rounded px-1.5 py-0.5 text-xs font-medium transition-colors"
-              :class="idx === breadcrumbPath.length - 1 ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-muted hover:text-foreground'"
-              @click="openFolder(crumb.id)"
+              class="pressable motion-pill rounded px-1.5 py-0.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+              @click="openFolder(null)"
             >
-              {{ crumb.name }}
+              {{ t('documents.allFolders') }}
             </button>
-          </template>
+            <template v-for="(crumb, idx) in breadcrumbPath" :key="crumb.id">
+              <Icon name="i-lucide-chevron-right" class="size-3.5 text-muted-foreground" />
+              <button
+                type="button"
+                class="pressable motion-pill rounded px-1.5 py-0.5 text-xs font-medium transition-colors"
+                :class="idx === breadcrumbPath.length - 1 ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-muted hover:text-foreground'"
+                @click="openFolder(crumb.id)"
+              >
+                {{ crumb.name }}
+              </button>
+            </template>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <Badge v-if="currentFolder.is_public" variant="default" class="text-[11px]">
+              <Icon name="i-lucide-globe" class="mr-1 size-3" />
+              {{ t('documents.public') }}
+            </Badge>
+            <Badge v-if="currentFolder.grade" variant="outline" class="text-[11px]">
+              {{ currentFolder.grade }}
+            </Badge>
+            <Badge v-if="currentFolder.academic_year" variant="outline" class="font-mono text-[11px]">
+              {{ currentFolder.academic_year }}
+            </Badge>
+            <Button variant="ghost" size="sm" class="pressable h-7 px-2 text-xs" @click="openEditFolder(currentFolder)">
+              <Icon name="i-lucide-pencil" class="mr-1 size-3" />
+              Edit Folder
+            </Button>
+          </div>
         </div>
-        <div class="flex flex-wrap items-center gap-1.5">
-          <Badge v-if="currentFolder.is_public" variant="default" class="text-[11px]">
-            <Icon name="i-lucide-globe" class="mr-1 size-3" />
-            {{ t('documents.public') }}
-          </Badge>
-          <Badge v-if="currentFolder.grade" variant="outline" class="text-[11px]">
-            {{ currentFolder.grade }}
-          </Badge>
-          <Badge v-if="currentFolder.academic_year" variant="outline" class="font-mono text-[11px]">
-            {{ currentFolder.academic_year }}
-          </Badge>
-          <Button variant="ghost" size="sm" class="pressable h-7 px-2 text-xs" @click="openEditFolder(currentFolder)">
-            <Icon name="i-lucide-pencil" class="mr-1 size-3" />
-            Edit Folder
-          </Button>
-        </div>
-      </div>
+      </Transition>
     </MotionReveal>
 
     <Alert v-if="error" variant="destructive">
@@ -550,322 +556,331 @@ function handleDocumentsChanged() {
     </Alert>
 
     <MotionReveal :delay="100" class="space-y-6">
-      <MotionCardSkeleton v-if="(pending && !documents) || (pendingFolders && !folders)" :count="3" />
+      <Transition name="tab-swap" mode="out-in">
+        <MotionCardSkeleton v-if="(pending && !documents) || (pendingFolders && !folders)" key="loading" :count="3" />
 
-      <template v-else>
-        <!-- Subfolders Grid -->
-        <section v-if="displayedFolders.length > 0" class="space-y-3">
-          <div class="flex items-center gap-2">
-            <Icon name="i-lucide-folder" class="size-4 text-primary" />
-            <h2 class="text-sm font-semibold tracking-wide uppercase">
-              {{ isSearching ? 'Matching Folders' : (currentFolder ? 'Subfolders' : 'Folders') }}
-            </h2>
-            <span class="text-xs text-muted-foreground tabular-nums">
-              · {{ displayedFolders.length }}
-            </span>
-          </div>
-
-          <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            <Card
-              v-for="folder in displayedFolders"
-              :key="folder.id"
-              class="motion-card group cursor-pointer transition-colors hover:border-primary/40"
-              @click="openFolder(folder.id)"
-            >
-              <CardContent class="flex items-start justify-between gap-2 p-4">
-                <div class="flex min-w-0 items-start gap-3">
-                  <div class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                    <Icon :name="folder.is_public ? 'i-lucide-folder-heart' : 'i-lucide-folder'" class="size-5" />
-                  </div>
-                  <div class="min-w-0 space-y-1">
-                    <p class="truncate font-semibold leading-snug group-hover:text-primary">
-                      {{ folder.name }}
-                    </p>
-                    <p v-if="isSearching && folder.parent_id" class="truncate text-[11px] text-muted-foreground">
-                      {{ folderPathMap.get(folder.id) }}
-                    </p>
-                    <div class="flex flex-wrap items-center gap-1">
-                      <Badge v-if="folder.is_public" variant="default" class="text-[10px]">
-                        {{ t('documents.public') }}
-                      </Badge>
-                      <Badge v-if="folder.grade" variant="outline" class="text-[10px]">
-                        {{ folder.grade }}
-                      </Badge>
-                      <Badge v-if="folder.academic_year" variant="outline" class="font-mono text-[10px]">
-                        {{ folder.academic_year }}
-                      </Badge>
-                    </div>
-                    <p class="text-xs text-muted-foreground tabular-nums">
-                      {{ folder.subfolderCount > 0 ? `${folder.subfolderCount} folder(s) · ` : '' }}{{ folder.documentCount }} file(s)
-                    </p>
-                  </div>
-                </div>
-
-                <DropdownMenu>
-                  <DropdownMenuTrigger as-child>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      class="size-8 shrink-0 text-muted-foreground"
-                      aria-label="Folder actions"
-                      @click.stop
-                    >
-                      <Icon name="i-lucide-more-horizontal" class="size-4" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" @click.stop>
-                    <DropdownMenuItem @click="openFolder(folder.id)">
-                      <Icon name="i-lucide-folder-open" class="mr-2 size-4" />
-                      {{ t('documents.openFolder') }}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem @click="openEditFolder(folder)">
-                      <Icon name="i-lucide-pencil" class="mr-2 size-4" />
-                      Edit / Move
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem class="text-destructive focus:text-destructive" @click="requestRemoveFolder(folder)">
-                      <Icon name="i-lucide-trash-2" class="mr-2 size-4" />
-                      Delete Folder
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </CardContent>
-            </Card>
-          </div>
-        </section>
-
-        <!-- Empty State (only when both folders and files are empty in current view) -->
-        <MotionEmptyState
-          v-if="displayedFolders.length === 0 && groupedByYear.length === 0"
-          illustration="empty-docs"
-          card
-          :description="hasActiveFilter ? 'No folders or documents match your filter.' : (currentFolder ? 'This folder is empty yet.' : 'No folders or documents uploaded yet.')"
+        <TransitionGroup
+          v-else
+          :key="`${currentFolderId ?? 'root'}-${isSearching ? 'search' : 'browse'}`"
+          name="list"
+          tag="div"
+          class="space-y-6"
         >
-          <template v-if="!hasActiveFilter" #action>
-            <div class="flex flex-wrap justify-center gap-2">
-              <Button variant="outline" class="pressable" @click="openCreateFolder">
-                <Icon name="i-lucide-folder-plus" class="mr-2 size-4" />
-                {{ t('documents.newFolder') }}
-              </Button>
-              <Button class="pressable" @click="openUploadFor()">
-                <Icon name="i-lucide-upload" class="mr-2 size-4" />
-                Upload File
-              </Button>
-            </div>
-          </template>
-        </MotionEmptyState>
-
-        <!-- Files grouped by Academic Year -->
-        <section
-          v-for="group in groupedByYear"
-          :key="group.year"
-          class="space-y-3"
-        >
-          <div class="flex flex-wrap items-center justify-between gap-2">
+          <!-- Subfolders Grid -->
+          <section v-if="displayedFolders.length > 0" key="folders-section" class="space-y-3">
             <div class="flex items-center gap-2">
-              <Icon name="i-lucide-calendar" class="size-4 text-primary" />
+              <Icon name="i-lucide-folder" class="size-4 text-primary" />
               <h2 class="text-sm font-semibold tracking-wide uppercase">
-                {{ group.year }}
+                {{ isSearching ? 'Matching Folders' : (currentFolder ? 'Subfolders' : 'Folders') }}
               </h2>
-              <Badge v-if="group.isCurrent" variant="default" class="text-[11px]">
-                {{ t('documents.currentYear') }}
-              </Badge>
-              <Badge v-else-if="group.year !== 'Unassigned Year'" variant="outline" class="text-[11px]">
-                {{ t('documents.pastYear') }}
-              </Badge>
               <span class="text-xs text-muted-foreground tabular-nums">
-                · {{ group.docs.length }} file(s)
+                · {{ displayedFolders.length }}
               </span>
             </div>
-            <Button
-              v-if="group.year !== 'Unassigned Year'"
-              variant="ghost"
-              size="sm"
-              class="pressable h-8 text-xs"
-              @click="openUploadFor(group.year)"
-            >
-              <Icon name="i-lucide-plus" class="mr-1.5 size-3.5" />
-              Upload to {{ group.year }}
-            </Button>
-          </div>
 
-          <!-- Mobile cards -->
-          <TransitionGroup
-            name="list"
-            tag="div"
-            class="flex flex-col gap-3 md:hidden"
-          >
-            <Card v-for="doc in group.docs" :key="doc.id" class="motion-card">
-              <CardContent class="space-y-3 p-4">
-                <div class="flex items-start justify-between gap-2">
-                  <div class="flex min-w-0 items-start gap-2.5">
-                    <Icon :name="documentFileIcon(doc.mime_type, doc.title)" class="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-                    <div class="min-w-0">
-                      <p class="truncate font-medium leading-snug">
-                        {{ doc.title }}
+            <TransitionGroup name="list" tag="div" class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <Card
+                v-for="folder in displayedFolders"
+                :key="folder.id"
+                class="motion-card pressable group cursor-pointer transition-colors hover:border-primary/40"
+                @click="openFolder(folder.id)"
+              >
+                <CardContent class="flex items-start justify-between gap-2 p-4">
+                  <div class="flex min-w-0 items-start gap-3">
+                    <div class="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                      <Icon :name="folder.is_public ? 'i-lucide-folder-heart' : 'i-lucide-folder'" class="size-5" />
+                    </div>
+                    <div class="min-w-0 space-y-1">
+                      <p class="truncate font-semibold leading-snug group-hover:text-primary">
+                        {{ folder.name }}
                       </p>
-                      <p v-if="doc.description" class="text-xs text-muted-foreground">
-                        {{ doc.description }}
+                      <p v-if="isSearching && folder.parent_id" class="truncate text-[11px] text-muted-foreground">
+                        {{ folderPathMap.get(folder.id) }}
                       </p>
-                      <p v-if="isSearching && doc.folder_id" class="mt-0.5 text-xs text-primary">
-                        📁 {{ folderPathMap.get(doc.folder_id) }}
-                      </p>
-                      <p class="mt-1 text-xs text-muted-foreground">
-                        {{ formatDate(doc.created_at) }} · {{ formatBytes(doc.size_bytes) }}
+                      <div class="flex flex-wrap items-center gap-1">
+                        <Badge v-if="folder.is_public" variant="default" class="text-[10px]">
+                          {{ t('documents.public') }}
+                        </Badge>
+                        <Badge v-if="folder.grade" variant="outline" class="text-[10px]">
+                          {{ folder.grade }}
+                        </Badge>
+                        <Badge v-if="folder.academic_year" variant="outline" class="font-mono text-[10px]">
+                          {{ folder.academic_year }}
+                        </Badge>
+                      </div>
+                      <p class="text-xs text-muted-foreground tabular-nums">
+                        {{ folder.subfolderCount > 0 ? `${folder.subfolderCount} folder(s) · ` : '' }}{{ folder.documentCount }} file(s)
                       </p>
                     </div>
                   </div>
-                  <div class="flex flex-wrap justify-end gap-1">
-                    <Badge v-if="doc.is_public" variant="default" class="shrink-0">
-                      {{ t('documents.public') }}
-                    </Badge>
-                    <Badge v-if="doc.grade" variant="outline" class="shrink-0">
-                      {{ doc.grade }}
-                    </Badge>
-                    <Badge v-if="doc.academic_year" variant="outline" class="shrink-0 font-mono text-[11px]">
-                      {{ doc.academic_year }}
-                    </Badge>
-                    <Badge variant="secondary" class="shrink-0">
-                      {{ documentCategoryLabel(doc.category) }}
-                    </Badge>
-                  </div>
-                </div>
-                <p v-if="doc.classInfo" class="text-xs text-muted-foreground">
-                  {{ formatClassLabel(doc.classInfo) }} · {{ doc.classInfo.teacher_name }}
-                </p>
-                <div class="flex flex-wrap gap-2">
-                  <Button variant="outline" size="sm" class="pressable" as-child>
-                    <a
-                      :href="`/api/documents/${doc.id}/download?redirect=1&inline=1`"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      View
-                    </a>
-                  </Button>
-                  <Button variant="outline" size="sm" class="pressable flex-1" as-child>
-                    <a :href="`/api/documents/${doc.id}/download?redirect=1`">
-                      Download
-                    </a>
-                  </Button>
-                  <Button variant="ghost" size="sm" class="pressable" @click="editingDoc = doc">
-                    Edit
-                  </Button>
-                  <Button variant="ghost" size="sm" class="pressable text-destructive" @click="requestRemoveDoc(doc)">
-                    Delete
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
-          </TransitionGroup>
 
-          <!-- Desktop table -->
-          <Card class="hidden overflow-hidden md:block">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Document</TableHead>
-                  <TableHead>Grade &amp; Visibility</TableHead>
-                  <TableHead>{{ t('documents.academicYear') }}</TableHead>
-                  <TableHead>Type</TableHead>
-                  <TableHead>Size</TableHead>
-                  <TableHead>Uploaded</TableHead>
-                  <TableHead class="text-right">
-                    Actions
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-              <TransitionGroup
-                tag="tbody"
-                name="list"
-                data-slot="table-body"
-                class="[&_tr:last-child]:border-0"
+                  <DropdownMenu>
+                    <DropdownMenuTrigger as-child>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        class="size-8 shrink-0 text-muted-foreground"
+                        aria-label="Folder actions"
+                        @click.stop
+                      >
+                        <Icon name="i-lucide-more-horizontal" class="size-4" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" @click.stop>
+                      <DropdownMenuItem @click="openFolder(folder.id)">
+                        <Icon name="i-lucide-folder-open" class="mr-2 size-4" />
+                        {{ t('documents.openFolder') }}
+                      </DropdownMenuItem>
+                      <DropdownMenuItem @click="openEditFolder(folder)">
+                        <Icon name="i-lucide-pencil" class="mr-2 size-4" />
+                        Edit / Move
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem class="text-destructive focus:text-destructive" @click="requestRemoveFolder(folder)">
+                        <Icon name="i-lucide-trash-2" class="mr-2 size-4" />
+                        Delete Folder
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </CardContent>
+              </Card>
+            </TransitionGroup>
+          </section>
+
+          <!-- Empty State (only when both folders and files are empty in current view) -->
+          <MotionEmptyState
+            v-if="displayedFolders.length === 0 && groupedByYear.length === 0"
+            key="empty-state"
+            illustration="empty-docs"
+            card
+            :description="hasActiveFilter ? 'No folders or documents match your filter.' : (currentFolder ? 'This folder is empty yet.' : 'No folders or documents uploaded yet.')"
+          >
+            <template v-if="!hasActiveFilter" #action>
+              <div class="flex flex-wrap justify-center gap-2">
+                <Button variant="outline" class="pressable" @click="openCreateFolder">
+                  <Icon name="i-lucide-folder-plus" class="mr-2 size-4" />
+                  {{ t('documents.newFolder') }}
+                </Button>
+                <Button class="pressable" @click="openUploadFor()">
+                  <Icon name="i-lucide-upload" class="mr-2 size-4" />
+                  Upload File
+                </Button>
+              </div>
+            </template>
+          </MotionEmptyState>
+
+          <!-- Files grouped by Academic Year -->
+          <section
+            v-for="group in groupedByYear"
+            :key="group.year"
+            class="space-y-3"
+          >
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <Icon name="i-lucide-calendar" class="size-4 text-primary" />
+                <h2 class="text-sm font-semibold tracking-wide uppercase">
+                  {{ group.year }}
+                </h2>
+                <Badge v-if="group.isCurrent" variant="default" class="text-[11px]">
+                  {{ t('documents.currentYear') }}
+                </Badge>
+                <Badge v-else-if="group.year !== 'Unassigned Year'" variant="outline" class="text-[11px]">
+                  {{ t('documents.pastYear') }}
+                </Badge>
+                <span class="text-xs text-muted-foreground tabular-nums">
+                  · {{ group.docs.length }} file(s)
+                </span>
+              </div>
+              <Button
+                v-if="group.year !== 'Unassigned Year'"
+                variant="ghost"
+                size="sm"
+                class="pressable h-8 text-xs"
+                @click="openUploadFor(group.year)"
               >
-                <TableRow v-for="doc in group.docs" :key="doc.id">
-                  <TableCell>
-                    <div class="flex items-start gap-2.5">
+                <Icon name="i-lucide-plus" class="mr-1.5 size-3.5" />
+                Upload to {{ group.year }}
+              </Button>
+            </div>
+
+            <!-- Mobile cards -->
+            <TransitionGroup
+              name="list"
+              tag="div"
+              class="flex flex-col gap-3 md:hidden"
+            >
+              <Card v-for="doc in group.docs" :key="doc.id" class="motion-card">
+                <CardContent class="space-y-3 p-4">
+                  <div class="flex items-start justify-between gap-2">
+                    <div class="flex min-w-0 items-start gap-2.5">
                       <Icon :name="documentFileIcon(doc.mime_type, doc.title)" class="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-                      <div>
-                        <p class="font-medium leading-snug">
+                      <div class="min-w-0">
+                        <p class="truncate font-medium leading-snug">
                           {{ doc.title }}
                         </p>
                         <p v-if="doc.description" class="text-xs text-muted-foreground">
                           {{ doc.description }}
                         </p>
-                        <button
-                          v-if="isSearching && doc.folder_id"
-                          type="button"
-                          class="mt-0.5 text-xs text-primary hover:underline"
-                          @click="search = ''; openFolder(doc.folder_id)"
-                        >
+                        <p v-if="isSearching && doc.folder_id" class="mt-0.5 text-xs text-primary">
                           📁 {{ folderPathMap.get(doc.folder_id) }}
-                        </button>
+                        </p>
+                        <p class="mt-1 text-xs text-muted-foreground">
+                          {{ formatDate(doc.created_at) }} · {{ formatBytes(doc.size_bytes) }}
+                        </p>
                       </div>
                     </div>
-                  </TableCell>
-                  <TableCell>
-                    <div class="space-y-0.5">
-                      <div class="flex flex-wrap items-center gap-1">
-                        <Badge v-if="doc.is_public" variant="default">
-                          {{ t('documents.public') }}
-                        </Badge>
-                        <Badge v-if="doc.grade" variant="outline">
-                          {{ doc.grade }}
-                        </Badge>
-                        <span v-else-if="!doc.is_public" class="text-xs text-muted-foreground">General</span>
+                    <div class="flex flex-wrap justify-end gap-1">
+                      <Badge v-if="doc.is_public" variant="default" class="shrink-0">
+                        {{ t('documents.public') }}
+                      </Badge>
+                      <Badge v-if="doc.grade" variant="outline" class="shrink-0">
+                        {{ doc.grade }}
+                      </Badge>
+                      <Badge v-if="doc.academic_year" variant="outline" class="shrink-0 font-mono text-[11px]">
+                        {{ doc.academic_year }}
+                      </Badge>
+                      <Badge variant="secondary" class="shrink-0">
+                        {{ documentCategoryLabel(doc.category) }}
+                      </Badge>
+                    </div>
+                  </div>
+                  <p v-if="doc.classInfo" class="text-xs text-muted-foreground">
+                    {{ formatClassLabel(doc.classInfo) }} · {{ doc.classInfo.teacher_name }}
+                  </p>
+                  <div class="flex flex-wrap gap-2">
+                    <Button variant="outline" size="sm" class="pressable" as-child>
+                      <a
+                        :href="`/api/documents/${doc.id}/download?redirect=1&inline=1`"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        View
+                      </a>
+                    </Button>
+                    <Button variant="outline" size="sm" class="pressable flex-1" as-child>
+                      <a :href="`/api/documents/${doc.id}/download?redirect=1`">
+                        Download
+                      </a>
+                    </Button>
+                    <Button variant="ghost" size="sm" class="pressable" @click="editingDoc = doc">
+                      Edit
+                    </Button>
+                    <Button variant="ghost" size="sm" class="pressable text-destructive" @click="requestRemoveDoc(doc)">
+                      Delete
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+            </TransitionGroup>
+
+            <!-- Desktop table -->
+            <Card class="motion-card hidden overflow-hidden md:block">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Document</TableHead>
+                    <TableHead>Grade &amp; Visibility</TableHead>
+                    <TableHead>{{ t('documents.academicYear') }}</TableHead>
+                    <TableHead>Type</TableHead>
+                    <TableHead>Size</TableHead>
+                    <TableHead>Uploaded</TableHead>
+                    <TableHead class="text-right">
+                      Actions
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TransitionGroup
+                  tag="tbody"
+                  name="list"
+                  data-slot="table-body"
+                  class="[&_tr:last-child]:border-0"
+                >
+                  <TableRow v-for="doc in group.docs" :key="doc.id" class="motion-row">
+                    <TableCell>
+                      <div class="flex items-start gap-2.5">
+                        <Icon :name="documentFileIcon(doc.mime_type, doc.title)" class="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                        <div>
+                          <p class="font-medium leading-snug">
+                            {{ doc.title }}
+                          </p>
+                          <p v-if="doc.description" class="text-xs text-muted-foreground">
+                            {{ doc.description }}
+                          </p>
+                          <button
+                            v-if="isSearching && doc.folder_id"
+                            type="button"
+                            class="mt-0.5 text-xs text-primary hover:underline"
+                            @click="search = ''; openFolder(doc.folder_id)"
+                          >
+                            📁 {{ folderPathMap.get(doc.folder_id) }}
+                          </button>
+                        </div>
                       </div>
-                      <p v-if="doc.classInfo" class="text-xs text-muted-foreground">
-                        {{ formatClassLabel(doc.classInfo) }}
-                      </p>
-                      <p v-else-if="doc.grade && !doc.is_public" class="text-xs text-muted-foreground">
-                        {{ t('documents.allGroupsInGrade') }}
-                      </p>
-                    </div>
-                  </TableCell>
-                  <TableCell>
-                    <Badge v-if="doc.academic_year" variant="outline" class="font-mono text-xs">
-                      {{ doc.academic_year }}
-                    </Badge>
-                    <span v-else class="text-xs text-muted-foreground">—</span>
-                  </TableCell>
-                  <TableCell>
-                    <Badge variant="secondary">
-                      {{ documentCategoryLabel(doc.category) }}
-                    </Badge>
-                  </TableCell>
-                  <TableCell>{{ formatBytes(doc.size_bytes) }}</TableCell>
-                  <TableCell>{{ formatDate(doc.created_at) }}</TableCell>
-                  <TableCell class="text-right">
-                    <div class="flex flex-wrap justify-end gap-1.5">
-                      <Button variant="ghost" size="sm" class="pressable" as-child>
-                        <a
-                          :href="`/api/documents/${doc.id}/download?redirect=1&inline=1`"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                        >
-                          View
-                        </a>
-                      </Button>
-                      <Button variant="outline" size="sm" class="pressable" as-child>
-                        <a :href="`/api/documents/${doc.id}/download?redirect=1`">
-                          Download
-                        </a>
-                      </Button>
-                      <Button variant="ghost" size="sm" class="pressable" @click="editingDoc = doc">
-                        Edit
-                      </Button>
-                      <Button variant="ghost" size="sm" class="pressable text-destructive" @click="requestRemoveDoc(doc)">
-                        Delete
-                      </Button>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              </TransitionGroup>
-            </Table>
-          </Card>
-        </section>
-      </template>
+                    </TableCell>
+                    <TableCell>
+                      <div class="space-y-0.5">
+                        <div class="flex flex-wrap items-center gap-1">
+                          <Badge v-if="doc.is_public" variant="default">
+                            {{ t('documents.public') }}
+                          </Badge>
+                          <Badge v-if="doc.grade" variant="outline">
+                            {{ doc.grade }}
+                          </Badge>
+                          <span v-else-if="!doc.is_public" class="text-xs text-muted-foreground">General</span>
+                        </div>
+                        <p v-if="doc.classInfo" class="text-xs text-muted-foreground">
+                          {{ formatClassLabel(doc.classInfo) }}
+                        </p>
+                        <p v-else-if="doc.grade && !doc.is_public" class="text-xs text-muted-foreground">
+                          {{ t('documents.allGroupsInGrade') }}
+                        </p>
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <Badge v-if="doc.academic_year" variant="outline" class="font-mono text-xs">
+                        {{ doc.academic_year }}
+                      </Badge>
+                      <span v-else class="text-xs text-muted-foreground">—</span>
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant="secondary">
+                        {{ documentCategoryLabel(doc.category) }}
+                      </Badge>
+                    </TableCell>
+                    <TableCell>{{ formatBytes(doc.size_bytes) }}</TableCell>
+                    <TableCell>{{ formatDate(doc.created_at) }}</TableCell>
+                    <TableCell class="text-right">
+                      <div class="flex flex-wrap justify-end gap-1.5">
+                        <Button variant="ghost" size="sm" class="pressable" as-child>
+                          <a
+                            :href="`/api/documents/${doc.id}/download?redirect=1&inline=1`"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            View
+                          </a>
+                        </Button>
+                        <Button variant="outline" size="sm" class="pressable" as-child>
+                          <a :href="`/api/documents/${doc.id}/download?redirect=1`">
+                            Download
+                          </a>
+                        </Button>
+                        <Button variant="ghost" size="sm" class="pressable" @click="editingDoc = doc">
+                          Edit
+                        </Button>
+                        <Button variant="ghost" size="sm" class="pressable text-destructive" @click="requestRemoveDoc(doc)">
+                          Delete
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                </TransitionGroup>
+              </Table>
+            </Card>
+          </section>
+        </TransitionGroup>
+      </Transition>
     </MotionReveal>
 
     <ContentDocumentFolderDialog

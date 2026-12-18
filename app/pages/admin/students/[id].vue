@@ -324,312 +324,325 @@ function paymentStatusVariant(status: string): 'default' | 'secondary' | 'destru
       <AlertDescription>{{ error.message }}</AlertDescription>
     </Alert>
 
-    <div v-if="pending && !data" class="space-y-4">
-      <Skeleton class="h-10 w-64" />
-      <Skeleton class="h-56 w-full" />
-    </div>
-
-    <template v-else-if="data">
-      <MotionPageHeader :title="data.student.full_name">
-        <template #leading>
-          <Button variant="outline" size="icon" class="pressable" as-child>
-            <NuxtLink to="/admin/students">
-              <Icon name="i-lucide-arrow-left" class="size-4" />
-            </NuxtLink>
-          </Button>
-        </template>
-        <template #badge>
-          <div class="flex flex-wrap items-center gap-1.5">
-            <Badge v-if="data.student.student_code" variant="secondary" class="font-mono text-xs">
-              {{ data.student.student_code }}
-            </Badge>
-            <Badge :variant="data.student.active ? 'default' : 'secondary'">
-              {{ data.student.active ? t('common.active') : t('common.inactive') }}
-            </Badge>
-            <Badge
-              v-for="cls in data.student.classes"
-              :key="cls.id"
-              variant="outline"
-            >
-              {{ formatClassLabel(cls) }}
-            </Badge>
-          </div>
-        </template>
-        <template #description>
-          {{ data.student.contact || data.student.parent_phone || 'No contact on file' }}
-          <template v-if="data.student.linkedUser">
-            · Telegram: {{ data.student.linkedUser.username ? `@${data.student.linkedUser.username}` : data.student.linkedUser.name }}
-          </template>
-        </template>
-        <template #actions>
-          <Button size="sm" class="pressable" @click="openRecordPayment">
-            <Icon name="i-lucide-credit-card" class="mr-1.5 size-3.5" />
-            {{ t('students.recordPayment') }}
-          </Button>
-          <Button variant="outline" size="sm" class="pressable" @click="openEdit">
-            {{ t('common.edit') }}
-          </Button>
-          <Button variant="outline" size="sm" class="pressable" @click="toggleActive">
-            {{ data.student.active ? 'Deactivate' : 'Activate' }}
-          </Button>
-          <Button variant="destructive" size="sm" class="pressable" @click="requestDelete">
-            {{ t('common.delete') }}
-          </Button>
-        </template>
-      </MotionPageHeader>
-
-      <!-- Profile & Effective Tuition Breakdown -->
-      <div class="grid gap-4 lg:grid-cols-2">
-        <Card class="motion-card">
-          <CardHeader>
-            <CardTitle class="text-base">
-              Student Profile
-            </CardTitle>
-          </CardHeader>
-          <CardContent class="grid grid-cols-2 gap-y-2.5 text-sm">
-            <span class="text-muted-foreground">{{ t('students.code') }}</span>
-            <span class="text-right font-mono">{{ data.student.student_code || '—' }}</span>
-
-            <span class="text-muted-foreground">{{ t('students.gender') }}</span>
-            <span class="text-right capitalize">{{ data.student.gender || '—' }}</span>
-
-            <span class="text-muted-foreground">{{ t('students.contact') }}</span>
-            <span class="text-right">{{ data.student.contact || '—' }}</span>
-
-            <span class="text-muted-foreground">{{ t('students.parentPhone') }}</span>
-            <span class="text-right">{{ data.student.parent_phone || '—' }}</span>
-
-            <span class="text-muted-foreground">{{ t('students.enrollmentDate') }}</span>
-            <span class="text-right">{{ formatDate(data.student.enrollment_date) }}</span>
-
-            <span class="text-muted-foreground">{{ t('students.studyTime') }}</span>
-            <span class="text-right">{{ data.student.study_time || data.student.classInfo?.schedule_time || '—' }}</span>
-
-            <span class="text-muted-foreground">{{ t('students.address') }}</span>
-            <span class="text-right">{{ data.student.address || '—' }}</span>
-
-            <template v-if="data.student.notes">
-              <span class="text-muted-foreground">{{ t('students.notes') }}</span>
-              <span class="text-right">{{ data.student.notes }}</span>
-            </template>
-          </CardContent>
-        </Card>
-
-        <Card class="motion-card">
-          <CardHeader>
-            <CardTitle class="text-base">
-              {{ t('students.effectiveFee') }}
-            </CardTitle>
-          </CardHeader>
-          <CardContent class="space-y-3 text-sm">
-            <div class="grid grid-cols-2 gap-y-2">
-              <span class="text-muted-foreground">
-                {{ data.student.classes.length > 1 ? `Classes (${data.student.classes.length})` : 'Class Monthly Price' }}
-              </span>
-              <span class="text-right tabular-nums">
-                {{ formatMoney(sumClassesTuition(data.student.classes, { exchangeRateKhr }).total, sumClassesTuition(data.student.classes, { exchangeRateKhr }).currency) }}
-              </span>
-
-              <span class="text-muted-foreground">{{ t('students.customFee') }}</span>
-              <span class="text-right tabular-nums">
-                {{ data.student.custom_fee_override !== null ? formatMoney(data.student.custom_fee_override, sumClassesTuition(data.student.classes, { exchangeRateKhr }).currency) : '—' }}
-              </span>
-
-              <span class="text-muted-foreground">{{ t('students.discount') }}</span>
-              <span class="text-right tabular-nums">
-                -{{ formatMoney(data.student.discount_amount, sumClassesTuition(data.student.classes, { exchangeRateKhr }).currency) }}
-              </span>
-
-              <span class="text-muted-foreground">{{ t('students.freeTuition') }}</span>
-              <span class="text-right">
-                <Badge :variant="data.student.is_free_tuition ? 'default' : 'outline'">
-                  {{ data.student.is_free_tuition ? 'Yes' : 'No' }}
-                </Badge>
-              </span>
-            </div>
-
-            <div class="flex items-center justify-between rounded-lg border bg-primary/5 px-4 py-3">
-              <span class="font-medium">{{ t('students.effectiveFee') }}</span>
-              <span class="text-lg font-bold text-primary tabular-nums">
-                {{ data.student.is_free_tuition ? t('status.waived') : formatMoney(data.student.effectiveMonthlyFee, sumClassesTuition(data.student.classes, { exchangeRateKhr }).currency) }}
-              </span>
-            </div>
-          </CardContent>
-        </Card>
+    <Transition name="fade-swap" mode="out-in">
+      <div v-if="pending && !data" key="student-detail-loading" class="space-y-4">
+        <Skeleton class="h-10 w-64" />
+        <Skeleton class="h-56 w-full" />
       </div>
 
-      <!-- Enrolled Classes Management -->
-      <Card class="motion-card">
-        <CardHeader class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <CardTitle class="text-base">
-              {{ t('nav.classes') }} ({{ data.student.classes.length }})
-            </CardTitle>
-            <CardDescription>
-              A student can attend multiple classes; monthly tuition combines all enrolled classes unless overridden.
-            </CardDescription>
-          </div>
-          <div v-if="availableToAddClasses.length > 0" class="flex items-center gap-2">
-            <Select v-model="addingClassId">
-              <SelectTrigger class="w-56">
-                <SelectValue placeholder="Add class..." />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="__none__">
-                  Select a class...
-                </SelectItem>
-                <SelectItem v-for="cls in availableToAddClasses" :key="cls.id" :value="cls.id">
-                  {{ formatClassLabel(cls) }} · {{ formatMoney(cls.price, cls.currency) }}
-                </SelectItem>
-              </SelectContent>
-            </Select>
-            <Button
-              size="sm"
-              class="pressable"
-              :disabled="addingClassId === '__none__' || Boolean(classBusyId)"
-              @click="addClassToStudent"
-            >
-              Add
+      <div v-else-if="data" :key="`student-detail-${data.student.id}`" class="flex flex-col gap-6">
+        <MotionPageHeader :title="data.student.full_name">
+          <template #leading>
+            <Button variant="outline" size="icon" class="pressable" as-child>
+              <NuxtLink to="/admin/students">
+                <Icon name="i-lucide-arrow-left" class="size-4" />
+              </NuxtLink>
             </Button>
-          </div>
-        </CardHeader>
-        <CardContent>
-          <p v-if="data.student.classes.length === 0" class="text-sm text-muted-foreground">
-            Not enrolled in any classes yet.
-          </p>
-          <div v-else class="divide-y">
-            <div
-              v-for="cls in data.student.classes"
-              :key="cls.id"
-              class="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm first:pt-0 last:pb-0"
-            >
-              <div class="min-w-0">
-                <NuxtLink :to="`/admin/payments?classId=${cls.id}`" class="font-medium hover:underline">
-                  {{ formatClassLabel(cls) }}
-                </NuxtLink>
-                <p class="text-xs text-muted-foreground">
-                  {{ cls.teacher_name }} · {{ cls.schedule_time }}
-                </p>
+          </template>
+          <template #badge>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <Badge v-if="data.student.student_code" variant="secondary" class="font-mono text-xs">
+                {{ data.student.student_code }}
+              </Badge>
+              <Badge :variant="data.student.active ? 'default' : 'secondary'">
+                {{ data.student.active ? t('common.active') : t('common.inactive') }}
+              </Badge>
+              <Badge
+                v-for="cls in data.student.classes"
+                :key="cls.id"
+                variant="outline"
+              >
+                {{ formatClassLabel(cls) }}
+              </Badge>
+            </div>
+          </template>
+          <template #description>
+            {{ data.student.contact || data.student.parent_phone || 'No contact on file' }}
+            <template v-if="data.student.linkedUser">
+              · Telegram: {{ data.student.linkedUser.username ? `@${data.student.linkedUser.username}` : data.student.linkedUser.name }}
+            </template>
+          </template>
+          <template #actions>
+            <Button size="sm" class="pressable" @click="openRecordPayment">
+              <Icon name="i-lucide-credit-card" class="mr-1.5 size-3.5" />
+              {{ t('students.recordPayment') }}
+            </Button>
+            <Button variant="outline" size="sm" class="pressable" @click="openEdit">
+              {{ t('common.edit') }}
+            </Button>
+            <Button variant="outline" size="sm" class="pressable" @click="toggleActive">
+              {{ data.student.active ? 'Deactivate' : 'Activate' }}
+            </Button>
+            <Button variant="destructive" size="sm" class="pressable" @click="requestDelete">
+              {{ t('common.delete') }}
+            </Button>
+          </template>
+        </MotionPageHeader>
+
+        <!-- Profile & Effective Tuition Breakdown -->
+        <div class="grid gap-4 lg:grid-cols-2">
+          <MotionReveal :delay="30">
+            <Card class="motion-card h-full">
+              <CardHeader>
+                <CardTitle class="text-base">
+                  Student Profile
+                </CardTitle>
+              </CardHeader>
+              <CardContent class="grid grid-cols-2 gap-y-2.5 text-sm">
+                <span class="text-muted-foreground">{{ t('students.code') }}</span>
+                <span class="text-right font-mono">{{ data.student.student_code || '—' }}</span>
+
+                <span class="text-muted-foreground">{{ t('students.gender') }}</span>
+                <span class="text-right capitalize">{{ data.student.gender || '—' }}</span>
+
+                <span class="text-muted-foreground">{{ t('students.contact') }}</span>
+                <span class="text-right">{{ data.student.contact || '—' }}</span>
+
+                <span class="text-muted-foreground">{{ t('students.parentPhone') }}</span>
+                <span class="text-right">{{ data.student.parent_phone || '—' }}</span>
+
+                <span class="text-muted-foreground">{{ t('students.enrollmentDate') }}</span>
+                <span class="text-right">{{ formatDate(data.student.enrollment_date) }}</span>
+
+                <span class="text-muted-foreground">{{ t('students.studyTime') }}</span>
+                <span class="text-right">{{ data.student.study_time || data.student.classInfo?.schedule_time || '—' }}</span>
+
+                <span class="text-muted-foreground">{{ t('students.address') }}</span>
+                <span class="text-right">{{ data.student.address || '—' }}</span>
+
+                <template v-if="data.student.notes">
+                  <span class="text-muted-foreground">{{ t('students.notes') }}</span>
+                  <span class="text-right">{{ data.student.notes }}</span>
+                </template>
+              </CardContent>
+            </Card>
+          </MotionReveal>
+
+          <MotionReveal :delay="70">
+            <Card class="motion-card h-full">
+              <CardHeader>
+                <CardTitle class="text-base">
+                  {{ t('students.effectiveFee') }}
+                </CardTitle>
+              </CardHeader>
+              <CardContent class="space-y-3 text-sm">
+                <div class="grid grid-cols-2 gap-y-2">
+                  <span class="text-muted-foreground">
+                    {{ data.student.classes.length > 1 ? `Classes (${data.student.classes.length})` : 'Class Monthly Price' }}
+                  </span>
+                  <span class="text-right tabular-nums">
+                    {{ formatMoney(sumClassesTuition(data.student.classes, { exchangeRateKhr }).total, sumClassesTuition(data.student.classes, { exchangeRateKhr }).currency) }}
+                  </span>
+
+                  <span class="text-muted-foreground">{{ t('students.customFee') }}</span>
+                  <span class="text-right tabular-nums">
+                    {{ data.student.custom_fee_override !== null ? formatMoney(data.student.custom_fee_override, sumClassesTuition(data.student.classes, { exchangeRateKhr }).currency) : '—' }}
+                  </span>
+
+                  <span class="text-muted-foreground">{{ t('students.discount') }}</span>
+                  <span class="text-right tabular-nums">
+                    -{{ formatMoney(data.student.discount_amount, sumClassesTuition(data.student.classes, { exchangeRateKhr }).currency) }}
+                  </span>
+
+                  <span class="text-muted-foreground">{{ t('students.freeTuition') }}</span>
+                  <span class="text-right">
+                    <Badge :variant="data.student.is_free_tuition ? 'default' : 'outline'">
+                      {{ data.student.is_free_tuition ? 'Yes' : 'No' }}
+                    </Badge>
+                  </span>
+                </div>
+
+                <div class="flex items-center justify-between rounded-lg border bg-primary/5 px-4 py-3">
+                  <span class="font-medium">{{ t('students.effectiveFee') }}</span>
+                  <span class="text-lg font-bold text-primary tabular-nums">
+                    {{ data.student.is_free_tuition ? t('status.waived') : formatMoney(data.student.effectiveMonthlyFee, sumClassesTuition(data.student.classes, { exchangeRateKhr }).currency) }}
+                  </span>
+                </div>
+              </CardContent>
+            </Card>
+          </MotionReveal>
+        </div>
+
+        <!-- Enrolled Classes Management -->
+        <MotionReveal :delay="110">
+          <Card class="motion-card">
+            <CardHeader class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <CardTitle class="text-base">
+                  {{ t('nav.classes') }} ({{ data.student.classes.length }})
+                </CardTitle>
+                <CardDescription>
+                  A student can attend multiple classes; monthly tuition combines all enrolled classes unless overridden.
+                </CardDescription>
               </div>
-              <div class="flex items-center gap-2">
-                <span class="font-medium tabular-nums">
-                  {{ formatMoney(cls.price, cls.currency) }}/mo
-                </span>
-                <Button variant="ghost" size="sm" class="h-7 px-2 text-xs text-muted-foreground" as-child>
-                  <NuxtLink :to="cls.grade ? `/admin/documents?grade=${encodeURIComponent(cls.grade)}` : `/admin/documents?classId=${cls.id}`">
-                    Docs
-                  </NuxtLink>
-                </Button>
+              <div v-if="availableToAddClasses.length > 0" class="flex items-center gap-2">
+                <Select v-model="addingClassId">
+                  <SelectTrigger class="w-56">
+                    <SelectValue placeholder="Add class..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__none__">
+                      Select a class...
+                    </SelectItem>
+                    <SelectItem v-for="cls in availableToAddClasses" :key="cls.id" :value="cls.id">
+                      {{ formatClassLabel(cls) }} · {{ formatMoney(cls.price, cls.currency) }}
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
                 <Button
                   size="sm"
-                  variant="ghost"
-                  class="h-7 px-2 text-xs text-destructive"
-                  :disabled="classBusyId === cls.id"
-                  @click="removeClassFromStudent(cls.id)"
+                  class="pressable"
+                  :disabled="addingClassId === '__none__' || Boolean(classBusyId)"
+                  @click="addClassToStudent"
                 >
-                  Remove
+                  Add
                 </Button>
               </div>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      <!-- Payment History -->
-      <MotionReveal :delay="80">
-        <Card class="motion-card overflow-hidden">
-          <CardHeader class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <CardTitle>{{ t('students.paymentHistory') }}</CardTitle>
-              <CardDescription>Monthly tuition records with instant receipt printing</CardDescription>
-            </div>
-            <div class="flex flex-wrap gap-2">
-              <Button size="sm" class="pressable w-fit" @click="openRecordPayment">
-                <Icon name="i-lucide-credit-card" class="mr-1.5 size-3.5" />
-                {{ t('students.recordPayment') }}
-              </Button>
-              <Button variant="outline" size="sm" class="pressable w-fit" as-child>
-                <NuxtLink :to="`/admin/payments?search=${encodeURIComponent(data.student.student_code || data.student.full_name)}`">
-                  {{ t('dashboard.managePayments') }}
-                </NuxtLink>
-              </Button>
-            </div>
-          </CardHeader>
-          <CardContent>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Month</TableHead>
-                  <TableHead>Fee</TableHead>
-                  <TableHead>Paid</TableHead>
-                  <TableHead>{{ t('payments.remaining') }}</TableHead>
-                  <TableHead>{{ t('payments.method') }}</TableHead>
-                  <TableHead>{{ t('common.status') }}</TableHead>
-                  <TableHead>{{ t('common.note') }}</TableHead>
-                  <TableHead class="text-right">
-                    {{ t('dashboard.viewReceipt') }}
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
+            </CardHeader>
+            <CardContent>
+              <p v-if="data.student.classes.length === 0" class="text-sm text-muted-foreground">
+                Not enrolled in any classes yet.
+              </p>
               <TransitionGroup
-                tag="tbody"
+                v-else
                 name="list"
-                data-slot="table-body"
-                class="[&_tr:last-child]:border-0"
+                tag="div"
+                class="divide-y"
               >
-                <TableRow v-for="p in data.payments" :key="p.id">
-                  <TableCell class="font-medium">
-                    {{ p.period.slice(0, 7) }}
-                  </TableCell>
-                  <TableCell class="tabular-nums">
-                    {{ formatMoney(p.amount, p.currency) }}
-                  </TableCell>
-                  <TableCell class="tabular-nums">
-                    {{ formatMoney(p.paid_amount, p.currency) }}
-                  </TableCell>
-                  <TableCell class="tabular-nums">
-                    {{ formatMoney(Math.max(0, Number((p.amount - p.paid_amount).toFixed(2))), p.currency) }}
-                  </TableCell>
-                  <TableCell>
-                    <div>{{ formatPaymentMethod(p.payment_method) }}</div>
-                    <p v-if="p.reference_no" class="font-mono text-[11px] text-muted-foreground">
-                      {{ p.reference_no }}
+                <div
+                  v-for="cls in data.student.classes"
+                  :key="cls.id"
+                  class="motion-row -mx-2 flex flex-wrap items-center justify-between gap-2 rounded-md px-2 py-2.5 text-sm first:pt-2 last:pb-2"
+                >
+                  <div class="min-w-0">
+                    <NuxtLink :to="`/admin/payments?classId=${cls.id}`" class="font-medium hover:underline">
+                      {{ formatClassLabel(cls) }}
+                    </NuxtLink>
+                    <p class="text-xs text-muted-foreground">
+                      {{ cls.teacher_name }} · {{ cls.schedule_time }}
                     </p>
-                  </TableCell>
-                  <TableCell>
-                    <Badge :variant="paymentStatusVariant(p.status)" class="capitalize">
-                      {{ t(`status.${p.status}` as any) }}
-                    </Badge>
-                  </TableCell>
-                  <TableCell class="text-muted-foreground">
-                    {{ p.note || '—' }}
-                  </TableCell>
-                  <TableCell class="text-right">
-                    <Button
-                      v-if="p.receiptId"
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      class="pressable"
-                      @click="openReceipt(p.receiptId)"
-                    >
-                      <Icon name="i-lucide-receipt" class="mr-1.5 size-3.5" />
-                      {{ p.receiptNumber || t('dashboard.viewReceipt') }}
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <span class="font-medium tabular-nums">
+                      {{ formatMoney(cls.price, cls.currency) }}/mo
+                    </span>
+                    <Button variant="ghost" size="sm" class="pressable h-7 px-2 text-xs text-muted-foreground" as-child>
+                      <NuxtLink :to="cls.grade ? `/admin/documents?grade=${encodeURIComponent(cls.grade)}` : `/admin/documents?classId=${cls.id}`">
+                        Docs
+                      </NuxtLink>
                     </Button>
-                    <span v-else class="text-xs text-muted-foreground">—</span>
-                  </TableCell>
-                </TableRow>
-                <TableRow v-if="data.payments.length === 0" key="empty-payment-history">
-                  <TableCell colspan="8" class="py-6 text-center text-muted-foreground">
-                    No payment records yet.
-                  </TableCell>
-                </TableRow>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      class="pressable h-7 px-2 text-xs text-destructive"
+                      :disabled="classBusyId === cls.id"
+                      @click="removeClassFromStudent(cls.id)"
+                    >
+                      Remove
+                    </Button>
+                  </div>
+                </div>
               </TransitionGroup>
-            </Table>
-          </CardContent>
-        </Card>
-      </MotionReveal>
-    </template>
+            </CardContent>
+          </Card>
+        </MotionReveal>
+
+        <!-- Payment History -->
+        <MotionReveal :delay="150">
+          <Card class="motion-card overflow-hidden">
+            <CardHeader class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <CardTitle>{{ t('students.paymentHistory') }}</CardTitle>
+                <CardDescription>Monthly tuition records with instant receipt printing</CardDescription>
+              </div>
+              <div class="flex flex-wrap gap-2">
+                <Button size="sm" class="pressable w-fit" @click="openRecordPayment">
+                  <Icon name="i-lucide-credit-card" class="mr-1.5 size-3.5" />
+                  {{ t('students.recordPayment') }}
+                </Button>
+                <Button variant="outline" size="sm" class="pressable w-fit" as-child>
+                  <NuxtLink :to="`/admin/payments?search=${encodeURIComponent(data.student.student_code || data.student.full_name)}`">
+                    {{ t('dashboard.managePayments') }}
+                  </NuxtLink>
+                </Button>
+              </div>
+            </CardHeader>
+            <CardContent>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Month</TableHead>
+                    <TableHead>Fee</TableHead>
+                    <TableHead>Paid</TableHead>
+                    <TableHead>{{ t('payments.remaining') }}</TableHead>
+                    <TableHead>{{ t('payments.method') }}</TableHead>
+                    <TableHead>{{ t('common.status') }}</TableHead>
+                    <TableHead>{{ t('common.note') }}</TableHead>
+                    <TableHead class="text-right">
+                      {{ t('dashboard.viewReceipt') }}
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TransitionGroup
+                  tag="tbody"
+                  name="list"
+                  data-slot="table-body"
+                  class="[&_tr:last-child]:border-0"
+                >
+                  <TableRow v-for="p in data.payments" :key="p.id" class="motion-row">
+                    <TableCell class="font-medium">
+                      {{ p.period.slice(0, 7) }}
+                    </TableCell>
+                    <TableCell class="tabular-nums">
+                      {{ formatMoney(p.amount, p.currency) }}
+                    </TableCell>
+                    <TableCell class="tabular-nums">
+                      {{ formatMoney(p.paid_amount, p.currency) }}
+                    </TableCell>
+                    <TableCell class="tabular-nums">
+                      {{ formatMoney(Math.max(0, Number((p.amount - p.paid_amount).toFixed(2))), p.currency) }}
+                    </TableCell>
+                    <TableCell>
+                      <div>{{ formatPaymentMethod(p.payment_method) }}</div>
+                      <p v-if="p.reference_no" class="font-mono text-[11px] text-muted-foreground">
+                        {{ p.reference_no }}
+                      </p>
+                    </TableCell>
+                    <TableCell>
+                      <Badge :variant="paymentStatusVariant(p.status)" class="capitalize">
+                        {{ t(`status.${p.status}` as any) }}
+                      </Badge>
+                    </TableCell>
+                    <TableCell class="text-muted-foreground">
+                      {{ p.note || '—' }}
+                    </TableCell>
+                    <TableCell class="text-right">
+                      <Button
+                        v-if="p.receiptId"
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        class="pressable"
+                        @click="openReceipt(p.receiptId)"
+                      >
+                        <Icon name="i-lucide-receipt" class="mr-1.5 size-3.5" />
+                        {{ p.receiptNumber || t('dashboard.viewReceipt') }}
+                      </Button>
+                      <span v-else class="text-xs text-muted-foreground">—</span>
+                    </TableCell>
+                  </TableRow>
+                  <TableRow v-if="data.payments.length === 0" key="empty-payment-history">
+                    <TableCell colspan="8" class="py-6 text-center text-muted-foreground">
+                      No payment records yet.
+                    </TableCell>
+                  </TableRow>
+                </TransitionGroup>
+              </Table>
+            </CardContent>
+          </Card>
+        </MotionReveal>
+      </div>
+    </Transition>
 
     <StudentsStudentFormDialog
       v-model:open="showEdit"

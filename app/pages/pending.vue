@@ -47,27 +47,37 @@ async function checkStatus(silent = false) {
 
 <template>
   <div class="flex min-h-svh items-center justify-center bg-muted/30 p-4">
-    <MotionReveal class="w-full max-w-md">
+    <MotionReveal class="w-full max-w-md" variant="scale">
       <Card class="motion-card text-center">
         <CardHeader class="space-y-3">
-          <MotionStateIllustration name="waiting" size="lg" class="mx-auto" />
-          <CardTitle class="text-2xl">
-            Waiting for approval
-          </CardTitle>
-          <CardDescription>
-            Your Telegram account has been registered and is waiting for your teacher to approve access. This page opens automatically once approved, or tap Check Approval Status.
-          </CardDescription>
+          <MotionReveal :delay="40" variant="scale">
+            <MotionStateIllustration name="waiting" size="lg" class="mx-auto" />
+          </MotionReveal>
+          <MotionReveal :delay="90" class="space-y-2">
+            <CardTitle class="text-2xl">
+              Waiting for approval
+            </CardTitle>
+            <CardDescription>
+              Your Telegram account has been registered and is waiting for your teacher to approve access. This page opens automatically once approved, or tap Check Approval Status.
+            </CardDescription>
+          </MotionReveal>
         </CardHeader>
-        <CardFooter class="flex flex-wrap justify-center gap-3">
-          <Button class="pressable h-11 px-5" :disabled="checking" @click="() => checkStatus(false)">
-            <Icon name="i-lucide-refresh-cw" class="mr-2 size-4" :class="{ 'animate-spin': checking }" />
-            Check Approval Status
-          </Button>
-          <Button variant="outline" class="pressable h-11 px-5" @click="logout">
-            <Icon name="i-lucide-log-out" class="mr-2 size-4" />
-            Log out
-          </Button>
-        </CardFooter>
+        <MotionReveal :delay="140">
+          <CardFooter class="flex flex-wrap justify-center gap-3">
+            <Button class="pressable h-11 px-5" :disabled="checking" @click="() => checkStatus(false)">
+              <Transition name="fade-swap" mode="out-in">
+                <span :key="checking ? 'checking' : 'idle'" class="inline-flex items-center">
+                  <Icon name="i-lucide-refresh-cw" class="mr-2 size-4" :class="{ 'animate-spin': checking }" />
+                  {{ checking ? 'Checking...' : 'Check Approval Status' }}
+                </span>
+              </Transition>
+            </Button>
+            <Button variant="outline" class="pressable h-11 px-5" @click="logout">
+              <Icon name="i-lucide-log-out" class="mr-2 size-4" />
+              Log out
+            </Button>
+          </CardFooter>
+        </MotionReveal>
       </Card>
     </MotionReveal>
   </div>

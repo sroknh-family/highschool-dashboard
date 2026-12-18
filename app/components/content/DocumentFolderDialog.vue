@@ -221,99 +221,108 @@ async function handleSubmit() {
       </DialogHeader>
 
       <form class="space-y-4" @submit.prevent="handleSubmit">
-        <div class="grid gap-4 sm:grid-cols-2">
-          <div class="space-y-2 sm:col-span-2">
-            <Label for="folder-name">{{ t('documents.folderName') }}</Label>
-            <Input
-              id="folder-name"
-              v-model="name"
-              placeholder="e.g. Chapter 1: Equations, BacII Past Exams"
-              maxlength="120"
-              required
-            />
+        <div>
+          <div class="grid gap-4 sm:grid-cols-2">
+            <div class="space-y-2 sm:col-span-2">
+              <Label for="folder-name">{{ t('documents.folderName') }}</Label>
+              <Input
+                id="folder-name"
+                v-model="name"
+                placeholder="e.g. Chapter 1: Equations, BacII Past Exams"
+                maxlength="120"
+                required
+              />
+            </div>
+
+            <div class="space-y-2 sm:col-span-2">
+              <Label for="folder-parent">{{ t('documents.parentFolder') }}</Label>
+              <Select v-model="parentId">
+                <SelectTrigger id="folder-parent" class="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__root__">
+                    {{ t('documents.rootFolder') }}
+                  </SelectItem>
+                  <SelectItem v-for="item in availableParentFolders" :key="item.id" :value="item.id">
+                    {{ item.label }}
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div class="space-y-2">
+              <Label for="folder-grade">Grade Level</Label>
+              <Select v-model="grade">
+                <SelectTrigger id="folder-grade" class="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none__">
+                    {{ t('documents.generalAllStudents') }}
+                  </SelectItem>
+                  <SelectItem v-for="g in CLASS_GRADES" :key="g.value" :value="g.value">
+                    {{ g.label }}
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div class="space-y-2">
+              <Label for="folder-year">{{ t('documents.academicYear') }}</Label>
+              <Select v-model="academicYearSelection">
+                <SelectTrigger id="folder-year" class="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem v-for="yr in yearOptions" :key="yr" :value="yr">
+                    {{ yr }}{{ yr === settings.academic_year ? ` (${t('documents.currentYear')})` : '' }}
+                  </SelectItem>
+                  <SelectItem value="__custom__">
+                    Custom year...
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
           </div>
 
-          <div class="space-y-2 sm:col-span-2">
-            <Label for="folder-parent">{{ t('documents.parentFolder') }}</Label>
-            <Select v-model="parentId">
-              <SelectTrigger id="folder-parent" class="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="__root__">
-                  {{ t('documents.rootFolder') }}
-                </SelectItem>
-                <SelectItem v-for="item in availableParentFolders" :key="item.id" :value="item.id">
-                  {{ item.label }}
-                </SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
+          <MotionSmoothCollapse
+            :open="academicYearSelection === '__custom__'"
+            :inert="academicYearSelection !== '__custom__'"
+          >
+            <div class="space-y-2 pt-4">
+              <Label for="folder-custom-year">Custom Academic Year</Label>
+              <Input
+                id="folder-custom-year"
+                v-model="customAcademicYear"
+                placeholder="e.g. 2023-2024"
+                maxlength="32"
+              />
+            </div>
+          </MotionSmoothCollapse>
 
-          <div class="space-y-2">
-            <Label for="folder-grade">Grade Level</Label>
-            <Select v-model="grade">
-              <SelectTrigger id="folder-grade" class="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="__none__">
-                  {{ t('documents.generalAllStudents') }}
-                </SelectItem>
-                <SelectItem v-for="g in CLASS_GRADES" :key="g.value" :value="g.value">
-                  {{ g.label }}
-                </SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div class="space-y-2">
-            <Label for="folder-year">{{ t('documents.academicYear') }}</Label>
-            <Select v-model="academicYearSelection">
-              <SelectTrigger id="folder-year" class="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem v-for="yr in yearOptions" :key="yr" :value="yr">
-                  {{ yr }}{{ yr === settings.academic_year ? ` (${t('documents.currentYear')})` : '' }}
-                </SelectItem>
-                <SelectItem value="__custom__">
-                  Custom year...
-                </SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div v-if="academicYearSelection === '__custom__'" class="space-y-2 sm:col-span-2">
-            <Label for="folder-custom-year">Custom Academic Year</Label>
-            <Input
-              id="folder-custom-year"
-              v-model="customAcademicYear"
-              placeholder="e.g. 2023-2024"
-              maxlength="32"
-            />
-          </div>
-
-          <div v-if="!isPublic" class="space-y-2 sm:col-span-2">
-            <Label for="folder-class">Specific Group (optional)</Label>
-            <Select v-model="classId">
-              <SelectTrigger id="folder-class" class="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="__none__">
-                  {{ grade !== '__none__' ? t('documents.allGroupsInGrade') : t('documents.generalAllStudents') }}
-                </SelectItem>
-                <SelectItem v-for="cls in filteredClasses" :key="cls.id" :value="cls.id">
-                  {{ formatClassLabel(cls) }} · {{ cls.teacher_name }}
-                </SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
+          <MotionSmoothCollapse :open="!isPublic" :inert="isPublic">
+            <div class="space-y-2 pt-4">
+              <Label for="folder-class">Specific Group (optional)</Label>
+              <Select v-model="classId">
+                <SelectTrigger id="folder-class" class="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none__">
+                    {{ grade !== '__none__' ? t('documents.allGroupsInGrade') : t('documents.generalAllStudents') }}
+                  </SelectItem>
+                  <SelectItem v-for="cls in filteredClasses" :key="cls.id" :value="cls.id">
+                    {{ formatClassLabel(cls) }} · {{ cls.teacher_name }}
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </MotionSmoothCollapse>
         </div>
 
-        <div class="space-y-2 rounded-lg border bg-muted/30 p-3">
-          <label class="flex cursor-pointer items-start gap-2.5 text-sm">
+        <div class="rounded-lg border bg-muted/30 p-3">
+          <label class="motion-row -m-1.5 flex cursor-pointer items-start gap-2.5 rounded-md p-1.5 text-sm">
             <input v-model="isPublic" type="checkbox" class="mt-0.5 size-4 rounded border-input accent-primary">
             <span class="space-y-0.5">
               <span class="block font-medium">Make folder public</span>
@@ -323,10 +332,12 @@ async function handleSubmit() {
             </span>
           </label>
 
-          <label v-if="visibilityChanged" class="flex cursor-pointer items-center gap-2.5 pl-6 text-xs text-muted-foreground">
-            <input v-model="cascadeVisibility" type="checkbox" class="size-3.5 rounded border-input accent-primary">
-            <span>Also update all subfolders &amp; documents inside this folder</span>
-          </label>
+          <MotionSmoothCollapse :open="visibilityChanged" :inert="!visibilityChanged">
+            <label class="flex cursor-pointer items-center gap-2.5 pt-2.5 pl-6 text-xs text-muted-foreground">
+              <input v-model="cascadeVisibility" type="checkbox" class="size-3.5 rounded border-input accent-primary">
+              <span>Also update all subfolders &amp; documents inside this folder</span>
+            </label>
+          </MotionSmoothCollapse>
         </div>
 
         <DialogFooter>

@@ -77,8 +77,8 @@ function handleSelectLink(link: string) {
 
 <template>
   <SidebarMenuButton as-child :tooltip="t('nav.quickJump')">
-    <Button variant="outline" size="sm" class="text-xs" @click="openCommand = !openCommand">
-      <Icon name="i-lucide-search" />
+    <Button variant="outline" size="sm" class="motion-pill pressable group text-xs" @click="openCommand = !openCommand">
+      <Icon name="i-lucide-search" class="motion-safe:transition-transform motion-safe:duration-200 group-hover:scale-105" />
       <span class="font-normal group-data-[collapsible=icon]:hidden">{{ t('nav.quickJump') }}</span>
       <div class="ml-auto flex items-center space-x-0.5 group-data-[collapsible=icon]:hidden">
         <Kbd>{{ modifierLabel }}</Kbd>
@@ -96,25 +96,29 @@ function handleSelectLink(link: string) {
           v-for="item in navItems"
           :key="item.link"
           :value="`${item.title} ${getLabel(item)}`"
-          class="gap-2"
+          class="motion-row pressable gap-2"
           @select="handleSelectLink(item.link)"
         >
           <Icon v-if="item.icon" :name="item.icon" />
           <span class="flex-1">{{ getLabel(item) }}</span>
-          <Badge
-            v-if="item.badgeKey === 'pendingApprovals' && pendingApprovalsCount > 0"
-            variant="destructive"
-            class="h-5 min-w-5 justify-center px-1.5 text-[11px] tabular-nums"
-          >
-            {{ pendingApprovalsCount }}
-          </Badge>
-          <Badge
-            v-else-if="item.badgeKey === 'unpaidAlerts' && unpaidAlertsCount > 0"
-            variant="secondary"
-            class="h-5 min-w-5 justify-center px-1.5 text-[11px] tabular-nums"
-          >
-            {{ unpaidAlertsCount }}
-          </Badge>
+          <Transition name="fade-swap" mode="out-in">
+            <Badge
+              v-if="item.badgeKey === 'pendingApprovals' && pendingApprovalsCount > 0"
+              :key="`approvals-${pendingApprovalsCount}`"
+              variant="destructive"
+              class="h-5 min-w-5 justify-center px-1.5 text-[11px] tabular-nums"
+            >
+              {{ pendingApprovalsCount }}
+            </Badge>
+            <Badge
+              v-else-if="item.badgeKey === 'unpaidAlerts' && unpaidAlertsCount > 0"
+              :key="`alerts-${unpaidAlertsCount}`"
+              variant="secondary"
+              class="h-5 min-w-5 justify-center px-1.5 text-[11px] tabular-nums"
+            >
+              {{ unpaidAlertsCount }}
+            </Badge>
+          </Transition>
         </CommandItem>
       </CommandGroup>
 
@@ -123,7 +127,7 @@ function handleSelectLink(link: string) {
           v-for="stu in quickStudents"
           :key="stu.id"
           :value="`student ${stu.full_name} ${stu.student_code || ''} ${stu.linkedUser?.username || ''}`"
-          class="gap-2"
+          class="motion-row pressable gap-2"
           @select="handleSelectLink(`/admin/students/${stu.id}`)"
         >
           <Icon name="i-lucide-user" class="text-muted-foreground" />
@@ -139,7 +143,7 @@ function handleSelectLink(link: string) {
           v-for="cls in quickClasses"
           :key="cls.id"
           :value="`class ${formatClassLabel(cls)} ${cls.teacher_name}`"
-          class="gap-2"
+          class="motion-row pressable gap-2"
           @select="handleSelectLink(`/admin/payments?classId=${cls.id}`)"
         >
           <Icon name="i-lucide-book-open" class="text-muted-foreground" />

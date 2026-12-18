@@ -9,6 +9,12 @@ export type ApprovalAction = 'approve_student' | 'approve_admin' | 'reject'
 export type ClassRequestApprovalAction = 'approve_class_req' | 'reject_class_req'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const ADMIN_LOGIN_CODE_CMD_RE = /^\/(?:app|login|code)(?:@\w+)?\b/i
+
+/** Check whether an incoming Telegram message invokes an admin mobile login code command. */
+export function isAdminLoginCodeCommand(text: string): boolean {
+  return ADMIN_LOGIN_CODE_CMD_RE.test(String(text || '').trim())
+}
 
 /**
  * Constant-time string comparison using Web-standard TextEncoder (no Node crypto).

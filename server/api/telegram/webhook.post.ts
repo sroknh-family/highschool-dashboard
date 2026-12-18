@@ -6,7 +6,7 @@ import { reviewClassEnrollmentRequest } from '../../services/classRequests.servi
  * POST /api/telegram/webhook
  *
  * Handles:
- * 1. `/app` and `/login` bot commands to issue one-time Android Admin login codes.
+ * 1. `/app`, `/login`, and `/code` bot commands to issue one-time Android Admin login codes.
  * 2. `callback_query` button presses for pending user approvals.
  *
  * Verifies the `X-Telegram-Bot-Api-Secret-Token` header and ensures ONLY
@@ -61,9 +61,9 @@ export default defineEventHandler(async (event) => {
   const update = await readBody<TelegramUpdate>(event).catch(() => null)
   const supabase = createSupabaseAdmin(event)
 
-  // Handle `/app` or `/login` command for approved admins
+  // Handle `/app`, `/login`, or `/code` command for approved admins
   const incomingText = update?.message?.text?.trim() || ''
-  if (/^\/(?:app|login)(?:@\w+)?\b/i.test(incomingText) && update?.message?.from?.id && update.message.chat?.id) {
+  if (isAdminLoginCodeCommand(incomingText) && update?.message?.from?.id && update.message.chat?.id) {
     const isPrivateChat = update.message.chat.id === update.message.from.id || update.message.chat.type === 'private'
     if (!isPrivateChat) {
       await telegramBotCall(botToken, 'sendMessage', {

@@ -14,7 +14,7 @@ const duration = computed(() => {
 </script>
 
 <template>
-  <div class="flex min-w-0 items-center gap-3 py-2.5">
+  <div class="motion-row flex min-w-0 items-center gap-3 rounded-lg px-1.5 py-2.5">
     <span :data-tone="studentSubjectTone(session.classroom?.subject || '')" class="student-tone grid size-10 shrink-0 place-items-center rounded-xl">
       <Icon name="i-lucide-clock-3" class="size-[18px]" />
     </span>

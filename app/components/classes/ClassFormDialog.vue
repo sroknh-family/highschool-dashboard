@@ -260,18 +260,22 @@ function handleSubmit() {
               />
             </div>
 
-            <div class="space-y-1.5">
-              <Label for="class-teacher">Teacher</Label>
-              <Input
-                id="class-teacher"
-                v-model="teacherName"
-                placeholder="e.g. Chan Vesna"
-                required
-                @blur="teacherTouched = true"
-              />
-              <p v-if="teacherTouched && !teacherName.trim()" class="text-xs text-destructive">
-                Teacher name is required.
-              </p>
+            <div>
+              <div class="space-y-1.5">
+                <Label for="class-teacher">Teacher</Label>
+                <Input
+                  id="class-teacher"
+                  v-model="teacherName"
+                  placeholder="e.g. Chan Vesna"
+                  required
+                  @blur="teacherTouched = true"
+                />
+              </div>
+              <MotionSmoothCollapse :open="teacherTouched && !teacherName.trim()" :inert="!(teacherTouched && !teacherName.trim())">
+                <p class="pt-1.5 text-xs text-destructive">
+                  Teacher name is required.
+                </p>
+              </MotionSmoothCollapse>
             </div>
           </div>
         </div>
@@ -281,145 +285,167 @@ function handleSubmit() {
             Schedule
           </p>
 
-          <div class="space-y-2">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <Label>Class Days</Label>
-              <div class="flex flex-wrap items-center gap-1">
+          <div>
+            <div class="space-y-2">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <Label>Class Days</Label>
+                <div class="flex flex-wrap items-center gap-1">
+                  <button
+                    v-for="preset in DAY_PRESETS"
+                    :key="preset.label"
+                    type="button"
+                    class="motion-pill pressable rounded border border-transparent px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:border-border hover:bg-muted hover:text-foreground"
+                    @click="applyDayPreset(preset.days)"
+                  >
+                    {{ preset.label }}
+                  </button>
+                </div>
+              </div>
+
+              <div class="flex flex-wrap gap-1.5">
                 <button
-                  v-for="preset in DAY_PRESETS"
-                  :key="preset.label"
+                  v-for="day in CLASS_DAY_OPTIONS"
+                  :key="day.key"
                   type="button"
-                  class="rounded border border-transparent px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:border-border hover:bg-muted hover:text-foreground"
-                  @click="applyDayPreset(preset.days)"
+                  :aria-pressed="selectedDays.includes(day.key)"
+                  class="motion-pill pressable inline-flex h-9 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors"
+                  :class="selectedDays.includes(day.key)
+                    ? 'border-primary bg-primary text-primary-foreground'
+                    : 'border-input bg-background text-muted-foreground hover:bg-muted hover:text-foreground'"
+                  @click="toggleDay(day.key)"
                 >
-                  {{ preset.label }}
+                  <Icon v-if="selectedDays.includes(day.key)" name="i-lucide-check" class="size-3.5 shrink-0" />
+                  <span>{{ day.label }}</span>
                 </button>
               </div>
             </div>
-
-            <div class="flex flex-wrap gap-1.5">
-              <button
-                v-for="day in CLASS_DAY_OPTIONS"
-                :key="day.key"
-                type="button"
-                :aria-pressed="selectedDays.includes(day.key)"
-                class="pressable inline-flex h-9 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors"
-                :class="selectedDays.includes(day.key)
-                  ? 'border-primary bg-primary text-primary-foreground'
-                  : 'border-input bg-background text-muted-foreground hover:bg-muted hover:text-foreground'"
-                @click="toggleDay(day.key)"
-              >
-                <Icon v-if="selectedDays.includes(day.key)" name="i-lucide-check" class="size-3.5 shrink-0" />
-                <span>{{ day.label }}</span>
-              </button>
-            </div>
-            <p v-if="selectedDays.length === 0" class="text-xs text-destructive">
-              Select at least one day.
-            </p>
+            <MotionSmoothCollapse :open="selectedDays.length === 0" :inert="selectedDays.length > 0">
+              <p class="pt-2 text-xs text-destructive">
+                Select at least one day.
+              </p>
+            </MotionSmoothCollapse>
           </div>
 
-          <div class="space-y-2">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <Label>Time</Label>
-              <div class="flex flex-wrap items-center gap-1">
-                <button
-                  v-for="tp in TIME_PRESETS"
-                  :key="tp.label"
-                  type="button"
-                  class="rounded border px-1.5 py-0.5 text-[11px] font-medium transition-colors"
-                  :class="startTime === tp.start && endTime === tp.end
-                    ? 'border-primary/50 bg-primary/10 text-primary'
-                    : 'border-transparent text-muted-foreground hover:border-border hover:bg-muted hover:text-foreground'"
-                  @click="applyTimePreset(tp.start, tp.end)"
-                >
-                  {{ tp.label }}
-                </button>
+          <div>
+            <div class="space-y-2">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <Label>Time</Label>
+                <div class="flex flex-wrap items-center gap-1">
+                  <button
+                    v-for="tp in TIME_PRESETS"
+                    :key="tp.label"
+                    type="button"
+                    class="motion-pill pressable rounded border px-1.5 py-0.5 text-[11px] font-medium transition-colors"
+                    :class="startTime === tp.start && endTime === tp.end
+                      ? 'border-primary/50 bg-primary/10 text-primary'
+                      : 'border-transparent text-muted-foreground hover:border-border hover:bg-muted hover:text-foreground'"
+                    @click="applyTimePreset(tp.start, tp.end)"
+                  >
+                    {{ tp.label }}
+                  </button>
+                </div>
+              </div>
+
+              <div class="grid gap-3.5 sm:grid-cols-2">
+                <div class="space-y-1.5">
+                  <Label for="class-time-start" class="text-xs text-muted-foreground">From</Label>
+                  <Input
+                    id="class-time-start"
+                    v-model="startTime"
+                    type="time"
+                    required
+                  />
+                </div>
+
+                <div class="space-y-1.5">
+                  <Label for="class-time-end" class="text-xs text-muted-foreground">To</Label>
+                  <Input
+                    id="class-time-end"
+                    v-model="endTime"
+                    type="time"
+                    required
+                  />
+                </div>
               </div>
             </div>
 
-            <div class="grid gap-3.5 sm:grid-cols-2">
-              <div class="space-y-1.5">
-                <Label for="class-time-start" class="text-xs text-muted-foreground">From</Label>
-                <Input
-                  id="class-time-start"
-                  v-model="startTime"
-                  type="time"
-                  required
-                />
+            <MotionSmoothCollapse :open="!isTimeRangeValid || Boolean(formattedSchedule)" :inert="isTimeRangeValid && !formattedSchedule">
+              <div class="pt-2">
+                <Transition name="fade-swap" mode="out-in">
+                  <p v-if="!isTimeRangeValid" key="time-error" class="text-xs text-destructive">
+                    End time must be after start time.
+                  </p>
+                  <div
+                    v-else-if="formattedSchedule"
+                    key="time-preview"
+                    class="flex items-center gap-2 rounded-md border bg-muted/40 px-3 py-2 text-xs text-muted-foreground"
+                  >
+                    <Icon name="i-lucide-clock" class="size-3.5 shrink-0 text-primary" />
+                    <span class="font-medium text-foreground">{{ formattedSchedule }}</span>
+                  </div>
+                  <div v-else key="time-empty" />
+                </Transition>
               </div>
-
-              <div class="space-y-1.5">
-                <Label for="class-time-end" class="text-xs text-muted-foreground">To</Label>
-                <Input
-                  id="class-time-end"
-                  v-model="endTime"
-                  type="time"
-                  required
-                />
-              </div>
-            </div>
-
-            <p v-if="!isTimeRangeValid" class="text-xs text-destructive">
-              End time must be after start time.
-            </p>
-            <div
-              v-else-if="formattedSchedule"
-              class="flex items-center gap-2 rounded-md border bg-muted/40 px-3 py-2 text-xs text-muted-foreground"
-            >
-              <Icon name="i-lucide-clock" class="size-3.5 shrink-0 text-primary" />
-              <span class="font-medium text-foreground">{{ formattedSchedule }}</span>
-            </div>
+            </MotionSmoothCollapse>
           </div>
         </div>
 
-        <div class="space-y-3 border-t pt-4">
-          <p class="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
-            Tuition &amp; Notes
-          </p>
+        <div class="border-t pt-4">
+          <div class="space-y-3">
+            <p class="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+              Tuition &amp; Notes
+            </p>
 
-          <div class="grid gap-3.5 sm:grid-cols-2">
-            <div class="space-y-1.5">
-              <Label for="class-price">{{ priceLabel }}</Label>
-              <Input
-                id="class-price"
-                v-model="price"
-                type="number"
-                min="0"
-                :step="currency === 'KHR' ? '100' : '0.01'"
-                required
-                @input="priceTouched = true"
-              />
-              <p v-if="!isPriceValid" class="text-xs text-destructive">
-                Enter a valid non-negative price.
-              </p>
-            </div>
+            <div class="grid gap-3.5 sm:grid-cols-2">
+              <div>
+                <div class="space-y-1.5">
+                  <Label for="class-price">{{ priceLabel }}</Label>
+                  <Input
+                    id="class-price"
+                    v-model="price"
+                    type="number"
+                    min="0"
+                    :step="currency === 'KHR' ? '100' : '0.01'"
+                    required
+                    @input="priceTouched = true"
+                  />
+                </div>
+                <MotionSmoothCollapse :open="!isPriceValid" :inert="isPriceValid">
+                  <p class="pt-1.5 text-xs text-destructive">
+                    Enter a valid non-negative price.
+                  </p>
+                </MotionSmoothCollapse>
+              </div>
 
-            <div class="space-y-1.5">
-              <Label for="class-currency">Currency</Label>
-              <Select v-model="currency">
-                <SelectTrigger id="class-currency" class="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="USD">
-                    USD ($)
-                  </SelectItem>
-                  <SelectItem value="KHR">
-                    KHR (៛)
-                  </SelectItem>
-                  <SelectItem v-if="legacyCurrency" :value="legacyCurrency">
-                    {{ legacyCurrency }} (Legacy)
-                  </SelectItem>
-                </SelectContent>
-              </Select>
+              <div class="space-y-1.5">
+                <Label for="class-currency">Currency</Label>
+                <Select v-model="currency">
+                  <SelectTrigger id="class-currency" class="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="USD">
+                      USD ($)
+                    </SelectItem>
+                    <SelectItem value="KHR">
+                      KHR (៛)
+                    </SelectItem>
+                    <SelectItem v-if="legacyCurrency" :value="legacyCurrency">
+                      {{ legacyCurrency }} (Legacy)
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
           </div>
 
-          <p v-if="isEditing" class="rounded-md border border-primary/20 bg-primary/5 px-3 py-2 text-xs text-muted-foreground">
-            {{ t('classes.priceChangeHint') }}
-          </p>
+          <MotionSmoothCollapse :open="isEditing" :inert="!isEditing">
+            <p class="mt-3 rounded-md border border-primary/20 bg-primary/5 px-3 py-2 text-xs text-muted-foreground">
+              {{ t('classes.priceChangeHint') }}
+            </p>
+          </MotionSmoothCollapse>
 
-          <div class="space-y-1.5">
+          <div class="mt-3 space-y-1.5">
             <Label for="class-description">Description (optional)</Label>
             <Textarea
               id="class-description"
@@ -429,10 +455,12 @@ function handleSubmit() {
             />
           </div>
 
-          <label v-if="isEditing" class="flex cursor-pointer items-center gap-2 pt-1 text-sm">
-            <input v-model="active" type="checkbox" class="size-4 rounded border-input accent-primary">
-            <span>Active class (visible to students)</span>
-          </label>
+          <MotionSmoothCollapse :open="isEditing" :inert="!isEditing">
+            <label class="mt-3 flex cursor-pointer items-center gap-2 rounded-md px-1 py-1 text-sm motion-row">
+              <input v-model="active" type="checkbox" class="size-4 rounded border-input accent-primary">
+              <span>Active class (visible to students)</span>
+            </label>
+          </MotionSmoothCollapse>
         </div>
 
         <DialogFooter>

@@ -299,12 +299,12 @@ function selectSection(id: string) {
         </div>
 
         <div class="flex items-center gap-2">
-          <Button variant="ghost" size="sm" as-child>
+          <Button variant="ghost" size="sm" class="pressable" as-child>
             <NuxtLink to="/library">
               Public Library
             </NuxtLink>
           </Button>
-          <Button variant="outline" size="sm" as-child>
+          <Button variant="outline" size="sm" class="pressable" as-child>
             <NuxtLink :to="homeLink">
               {{ user?.status === 'approved' ? 'Open App' : 'Sign In' }}
             </NuxtLink>
@@ -313,7 +313,7 @@ function selectSection(id: string) {
             type="button"
             variant="ghost"
             size="icon"
-            class="size-8"
+            class="pressable size-8"
             title="Toggle theme"
             @click="toggleColorMode"
           >
@@ -333,116 +333,118 @@ function selectSection(id: string) {
         />
 
         <!-- Mobile Select Pills -->
-        <div class="flex gap-1.5 overflow-x-auto pb-1 lg:hidden">
+        <TransitionGroup name="list" tag="div" class="flex gap-1.5 overflow-x-auto pb-1 lg:hidden">
           <button
             v-for="sec in filteredSections"
             :key="sec.id"
             type="button"
-            class="shrink-0 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors"
+            class="pressable motion-pill shrink-0 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors"
             :class="activeSection.id === sec.id ? 'border-primary bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-muted'"
             @click="selectSection(sec.id)"
           >
             {{ sec.title }}
           </button>
-        </div>
+        </TransitionGroup>
 
         <!-- Desktop Sidebar Tree -->
-        <nav class="hidden space-y-5 lg:block">
+        <TransitionGroup name="list" tag="nav" class="hidden space-y-5 lg:block">
           <div v-for="grp in groupedNav" :key="grp.group" class="space-y-1.5">
             <p class="px-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
               {{ grp.group }}
             </p>
-            <div class="space-y-0.5">
+            <TransitionGroup name="list" tag="div" class="space-y-0.5">
               <button
                 v-for="sec in grp.items"
                 :key="sec.id"
                 type="button"
-                class="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-sm transition-colors"
+                class="pressable motion-pill flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-sm transition-colors"
                 :class="activeSection.id === sec.id ? 'bg-primary/10 font-medium text-primary' : 'text-muted-foreground hover:bg-muted hover:text-foreground'"
                 @click="selectSection(sec.id)"
               >
                 <span class="truncate">{{ sec.title }}</span>
               </button>
-            </div>
+            </TransitionGroup>
           </div>
-        </nav>
+        </TransitionGroup>
       </aside>
 
       <!-- Main Documentation Article -->
       <main class="min-w-0 space-y-8 pb-10">
-        <article v-if="activeSection" class="space-y-6">
-          <div class="space-y-2 border-b pb-4">
-            <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-              <span>{{ activeSection.group }}</span>
-              <span>/</span>
-              <Badge variant="outline" class="text-[11px]">
-                {{ activeSection.role }}
-              </Badge>
-              <code v-if="activeSection.route" class="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-foreground">
-                {{ activeSection.route }}
-              </code>
-            </div>
-            <h1 class="text-2xl font-bold tracking-tight sm:text-3xl">
-              {{ activeSection.title }}
-            </h1>
-            <p class="text-sm leading-relaxed text-muted-foreground sm:text-base">
-              {{ activeSection.summary }}
-            </p>
-          </div>
-
-          <div class="space-y-3">
-            <h2 class="text-sm font-semibold tracking-wide text-muted-foreground uppercase">
-              How It Works
-            </h2>
-            <ol class="space-y-2.5 text-sm leading-relaxed">
-              <li
-                v-for="(step, idx) in activeSection.steps"
-                :key="idx"
-                class="flex items-start gap-3 rounded-lg border bg-card p-3.5"
-              >
-                <span class="flex size-5 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary tabular-nums">
-                  {{ idx + 1 }}
-                </span>
-                <span>{{ step }}</span>
-              </li>
-            </ol>
-          </div>
-
-          <Alert v-if="activeSection.notes && activeSection.notes.length > 0" class="bg-muted/40">
-            <Icon name="i-lucide-info" class="size-4 text-primary" />
-            <AlertTitle>Good to know</AlertTitle>
-            <AlertDescription class="space-y-1 text-xs text-muted-foreground">
-              <p v-for="note in activeSection.notes" :key="note">
-                {{ note }}
+        <Transition name="tab-swap" mode="out-in">
+          <article v-if="activeSection" :key="activeSection.id" class="space-y-6">
+            <div class="space-y-2 border-b pb-4">
+              <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                <span>{{ activeSection.group }}</span>
+                <span>/</span>
+                <Badge variant="outline" class="text-[11px]">
+                  {{ activeSection.role }}
+                </Badge>
+                <code v-if="activeSection.route" class="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-foreground">
+                  {{ activeSection.route }}
+                </code>
+              </div>
+              <h1 class="text-2xl font-bold tracking-tight sm:text-3xl">
+                {{ activeSection.title }}
+              </h1>
+              <p class="text-sm leading-relaxed text-muted-foreground sm:text-base">
+                {{ activeSection.summary }}
               </p>
-            </AlertDescription>
-          </Alert>
+            </div>
 
-          <div class="flex items-center justify-between gap-3 border-t pt-4">
-            <Button
-              v-if="prevSection"
-              variant="outline"
-              size="sm"
-              class="pressable"
-              @click="selectSection(prevSection.id)"
-            >
-              <Icon name="i-lucide-arrow-left" class="mr-1.5 size-3.5" />
-              {{ prevSection.title }}
-            </Button>
-            <span v-else />
+            <div class="space-y-3">
+              <h2 class="text-sm font-semibold tracking-wide text-muted-foreground uppercase">
+                How It Works
+              </h2>
+              <ol class="space-y-2.5 text-sm leading-relaxed">
+                <li
+                  v-for="(step, idx) in activeSection.steps"
+                  :key="idx"
+                  class="motion-card flex items-start gap-3 rounded-lg border bg-card p-3.5"
+                >
+                  <span class="flex size-5 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary tabular-nums">
+                    {{ idx + 1 }}
+                  </span>
+                  <span>{{ step }}</span>
+                </li>
+              </ol>
+            </div>
 
-            <Button
-              v-if="nextSection"
-              variant="outline"
-              size="sm"
-              class="pressable"
-              @click="selectSection(nextSection.id)"
-            >
-              {{ nextSection.title }}
-              <Icon name="i-lucide-arrow-right" class="ml-1.5 size-3.5" />
-            </Button>
-          </div>
-        </article>
+            <Alert v-if="activeSection.notes && activeSection.notes.length > 0" class="motion-card bg-muted/40">
+              <Icon name="i-lucide-info" class="size-4 text-primary" />
+              <AlertTitle>Good to know</AlertTitle>
+              <AlertDescription class="space-y-1 text-xs text-muted-foreground">
+                <p v-for="note in activeSection.notes" :key="note">
+                  {{ note }}
+                </p>
+              </AlertDescription>
+            </Alert>
+
+            <div class="flex items-center justify-between gap-3 border-t pt-4">
+              <Button
+                v-if="prevSection"
+                variant="outline"
+                size="sm"
+                class="pressable"
+                @click="selectSection(prevSection.id)"
+              >
+                <Icon name="i-lucide-arrow-left" class="mr-1.5 size-3.5" />
+                {{ prevSection.title }}
+              </Button>
+              <span v-else />
+
+              <Button
+                v-if="nextSection"
+                variant="outline"
+                size="sm"
+                class="pressable"
+                @click="selectSection(nextSection.id)"
+              >
+                {{ nextSection.title }}
+                <Icon name="i-lucide-arrow-right" class="ml-1.5 size-3.5" />
+              </Button>
+            </div>
+          </article>
+        </Transition>
 
         <!-- Always-available Quick Troubleshooting Table -->
         <section class="space-y-3 border-t pt-6">
@@ -454,7 +456,7 @@ function selectSection(id: string) {
               Most common issues and how to verify them with System Health in /admin/settings.
             </p>
           </div>
-          <Card class="overflow-hidden">
+          <Card class="motion-card overflow-hidden">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -464,7 +466,7 @@ function selectSection(id: string) {
                 </TableRow>
               </TableHeader>
               <tbody>
-                <TableRow v-for="row in TROUBLESHOOTING_ROWS" :key="row.symptom">
+                <TableRow v-for="row in TROUBLESHOOTING_ROWS" :key="row.symptom" class="motion-row">
                   <TableCell class="font-medium text-xs sm:text-sm">
                     {{ row.symptom }}
                   </TableCell>

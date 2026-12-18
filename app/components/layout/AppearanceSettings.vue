@@ -21,15 +21,18 @@ const modeOptions = [
           :key="preset.id"
           type="button"
           variant="outline"
-          class="justify-start gap-2"
+          class="motion-pill pressable justify-start gap-2"
           :class="{ 'border-2 border-primary bg-primary/10': prefs.accent === preset.id }"
           @click="setAccent(preset.id)"
         >
           <span
-            class="flex size-4 shrink-0 items-center justify-center rounded-full border border-white/60"
+            class="flex size-4 shrink-0 items-center justify-center rounded-full border border-white/60 transition-transform duration-200"
+            :class="{ 'scale-105': prefs.accent === preset.id }"
             :style="{ backgroundColor: preset.swatch }"
           >
-            <Icon v-if="prefs.accent === preset.id" name="i-lucide-check" class="size-3 text-white" />
+            <Transition name="fade-swap" mode="out-in">
+              <Icon v-if="prefs.accent === preset.id" key="checked" name="i-lucide-check" class="size-3 text-white" />
+            </Transition>
           </span>
           <span class="truncate text-xs">{{ preset.label }}</span>
         </Button>
@@ -44,7 +47,7 @@ const modeOptions = [
           :key="option"
           type="button"
           variant="outline"
-          class="justify-center"
+          class="motion-pill pressable justify-center"
           :class="{ 'border-2 border-primary bg-primary/10': prefs.density === option }"
           @click="setDensity(option)"
         >
@@ -61,7 +64,7 @@ const modeOptions = [
           :key="mode.value"
           type="button"
           variant="outline"
-          class="justify-center gap-1.5"
+          class="motion-pill pressable justify-center gap-1.5"
           :class="{ 'border-2 border-primary bg-primary/10': colorMode.preference === mode.value }"
           @click="colorMode.preference = mode.value"
         >

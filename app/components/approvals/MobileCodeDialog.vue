@@ -26,13 +26,15 @@ const { formatDateTime } = useFormatters()
       <div class="flex flex-col items-center gap-3 py-2">
         <Transition name="fade-swap" mode="out-in">
           <Skeleton v-if="loading" key="code-loading" class="h-12 w-48" />
-          <div v-else key="code-ready" class="flex flex-col items-center gap-2">
-            <div class="rounded-lg border bg-muted px-5 py-3 font-mono text-2xl font-bold tracking-widest">
+          <div v-else :key="`code-ready-${code}`" class="flex flex-col items-center">
+            <div class="motion-reveal-scale rounded-lg border bg-muted px-5 py-3 font-mono text-2xl font-bold tracking-widest">
               {{ code }}
             </div>
-            <p v-if="expiresAt" class="text-xs text-muted-foreground">
-              Expires {{ formatDateTime(expiresAt) }}
-            </p>
+            <MotionSmoothCollapse :open="Boolean(expiresAt)" :inert="!expiresAt">
+              <p class="pt-2 text-xs text-muted-foreground">
+                Expires {{ formatDateTime(expiresAt) }}
+              </p>
+            </MotionSmoothCollapse>
           </div>
         </Transition>
       </div>

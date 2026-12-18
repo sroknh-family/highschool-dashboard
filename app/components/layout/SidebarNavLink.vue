@@ -32,26 +32,31 @@ const isActive = computed(() => {
       <SidebarMenuButton as-child :tooltip="label" :size="size" :data-active="isActive">
         <NuxtLink
           :to="item.link"
+          class="motion-pill pressable group"
           @mouseenter="prefetchRouteData(item.link)"
           @focus="prefetchRouteData(item.link)"
           @click="setOpenMobile(false)"
         >
-          <Icon :name="item.icon || ''" />
+          <Icon :name="item.icon || ''" class="motion-safe:transition-transform motion-safe:duration-200 group-hover:scale-105" />
           <span class="truncate">{{ label }}</span>
-          <Badge
-            v-if="item.badgeKey === 'pendingApprovals' && pendingApprovalsCount > 0"
-            variant="destructive"
-            class="ml-auto h-5 min-w-5 justify-center px-1.5 text-[11px] tabular-nums"
-          >
-            {{ pendingApprovalsCount }}
-          </Badge>
-          <Badge
-            v-else-if="item.badgeKey === 'unpaidAlerts' && unpaidAlertsCount > 0"
-            variant="secondary"
-            class="ml-auto h-5 min-w-5 justify-center px-1.5 text-[11px] tabular-nums"
-          >
-            {{ unpaidAlertsCount }}
-          </Badge>
+          <Transition name="fade-swap" mode="out-in">
+            <Badge
+              v-if="item.badgeKey === 'pendingApprovals' && pendingApprovalsCount > 0"
+              :key="`approvals-${pendingApprovalsCount}`"
+              variant="destructive"
+              class="ml-auto h-5 min-w-5 justify-center px-1.5 text-[11px] tabular-nums"
+            >
+              {{ pendingApprovalsCount }}
+            </Badge>
+            <Badge
+              v-else-if="item.badgeKey === 'unpaidAlerts' && unpaidAlertsCount > 0"
+              :key="`alerts-${unpaidAlertsCount}`"
+              variant="secondary"
+              class="ml-auto h-5 min-w-5 justify-center px-1.5 text-[11px] tabular-nums"
+            >
+              {{ unpaidAlertsCount }}
+            </Badge>
+          </Transition>
         </NuxtLink>
       </SidebarMenuButton>
     </SidebarMenuItem>

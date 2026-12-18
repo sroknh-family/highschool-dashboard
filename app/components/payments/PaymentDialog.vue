@@ -179,143 +179,160 @@ async function handleSave() {
       </DialogHeader>
 
       <form class="space-y-4" @submit.prevent="handleSave">
-        <!-- Top Summary Card -->
-        <div class="space-y-3 rounded-xl border bg-muted/30 p-3.5">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="flex items-center gap-2">
-              <Badge
-                :variant="preview.status === 'paid' || preview.status === 'waived' ? 'default' : preview.status === 'partial' ? 'secondary' : 'destructive'"
-                class="capitalize"
-              >
-                {{ t(`status.${preview.status}` as any) }}
-              </Badge>
-              <span class="rounded-md border bg-background px-2 py-0.5 text-xs font-medium text-muted-foreground tabular-nums">
-                {{ month }}
-              </span>
+        <div>
+          <!-- Top Summary Card -->
+          <div class="rounded-xl border bg-muted/30 p-3.5">
+            <div class="space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <Badge
+                    :variant="preview.status === 'paid' || preview.status === 'waived' ? 'default' : preview.status === 'partial' ? 'secondary' : 'destructive'"
+                    class="capitalize"
+                  >
+                    {{ t(`status.${preview.status}` as any) }}
+                  </Badge>
+                  <span class="rounded-md border bg-background px-2 py-0.5 text-xs font-medium text-muted-foreground tabular-nums">
+                    {{ month }}
+                  </span>
+                </div>
+
+                <Transition name="fade-swap" mode="out-in">
+                  <Button
+                    v-if="showClassFeeSync && enrolledClasses.length > 0"
+                    key="class-fee-sync"
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    class="motion-pill pressable h-7 px-2.5 text-xs"
+                    @click="applyClassFee"
+                  >
+                    <Icon name="i-lucide-refresh-cw" class="mr-1.5 size-3" />
+                    Use class fee ({{ formatMoney(combinedClassesPrice, combinedClassesCurrency) }})
+                  </Button>
+                </Transition>
+              </div>
+
+              <div class="grid grid-cols-3 gap-2 text-center sm:text-left">
+                <div class="rounded-lg border bg-background px-3 py-2">
+                  <p class="text-[11px] text-muted-foreground">
+                    Tuition Fee
+                  </p>
+                  <p class="text-sm font-semibold tabular-nums">
+                    {{ formatMoney(preview.amount, itemCurrency) }}
+                  </p>
+                </div>
+                <div class="rounded-lg border bg-background px-3 py-2">
+                  <p class="text-[11px] text-muted-foreground">
+                    Paid
+                  </p>
+                  <p class="text-sm font-semibold text-emerald-600 tabular-nums">
+                    {{ formatMoney(preview.paidAmount, itemCurrency) }}
+                  </p>
+                </div>
+                <div class="rounded-lg border bg-background px-3 py-2">
+                  <p class="text-[11px] text-muted-foreground">
+                    {{ t('payments.remaining') }}
+                  </p>
+                  <p class="text-sm font-semibold tabular-nums" :class="preview.remaining > 0 ? 'text-destructive' : ''">
+                    {{ formatMoney(preview.remaining, itemCurrency) }}
+                  </p>
+                </div>
+              </div>
+
+              <MotionProgressBar
+                :value="preview.paidAmount"
+                :max="preview.amount"
+                :tone="preview.status === 'paid' || preview.status === 'waived' ? 'emerald' : preview.status === 'partial' ? 'amber' : 'destructive'"
+              />
             </div>
 
-            <Button
-              v-if="showClassFeeSync && enrolledClasses.length > 0"
-              type="button"
-              variant="outline"
-              size="sm"
-              class="h-7 px-2.5 text-xs"
-              @click="applyClassFee"
+            <MotionSmoothCollapse
+              :open="Boolean(isWaived || discountAmount > 0 || adjustmentAmount !== 0 || dueDate || referenceNo.trim())"
+              :inert="!(isWaived || discountAmount > 0 || adjustmentAmount !== 0 || dueDate || referenceNo.trim())"
             >
-              <Icon name="i-lucide-refresh-cw" class="mr-1.5 size-3" />
-              Use class fee ({{ formatMoney(combinedClassesPrice, combinedClassesCurrency) }})
-            </Button>
+              <div class="flex flex-wrap gap-1.5 pt-3 text-[11px]">
+                <Badge v-if="isWaived" variant="outline">
+                  {{ t('students.freeTuition') }}
+                </Badge>
+                <Badge v-if="discountAmount > 0" variant="outline" class="tabular-nums">
+                  {{ t('payments.discount') }}: -{{ formatMoney(discountAmount, itemCurrency) }}
+                </Badge>
+                <Badge v-if="adjustmentAmount !== 0" variant="outline" class="tabular-nums">
+                  {{ t('payments.adjustment') }}: {{ adjustmentAmount > 0 ? '+' : '' }}{{ formatMoney(adjustmentAmount, itemCurrency) }}
+                </Badge>
+                <Badge v-if="dueDate" variant="outline" class="tabular-nums">
+                  {{ t('payments.dueDate') }}: {{ dueDate }}
+                </Badge>
+                <Badge v-if="referenceNo.trim()" variant="outline" class="font-mono">
+                  Ref: {{ referenceNo.trim() }}
+                </Badge>
+              </div>
+            </MotionSmoothCollapse>
           </div>
 
-          <div class="grid grid-cols-3 gap-2 text-center sm:text-left">
-            <div class="rounded-lg border bg-background px-3 py-2">
-              <p class="text-[11px] text-muted-foreground">
-                Tuition Fee
-              </p>
-              <p class="text-sm font-semibold tabular-nums">
-                {{ formatMoney(preview.amount, itemCurrency) }}
-              </p>
+          <!-- Primary Section: Paid Amount + Quick Actions -->
+          <MotionSmoothCollapse :open="!isWaived" :inert="isWaived">
+            <div class="pt-4">
+              <div class="space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <Label for="pay-paid">Paid Amount ({{ itemCurrency }})</Label>
+                  <span v-if="showKhrHint" class="text-xs text-muted-foreground tabular-nums">
+                    ≈ {{ formatMoney(paidAmount, itemCurrency) }}
+                  </span>
+                </div>
+                <Input id="pay-paid" v-model.number="paidAmount" type="number" min="0" step="0.01" :required="!isWaived" :disabled="isWaived" />
+
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    class="motion-pill pressable h-7 px-2.5 text-xs"
+                    @click="paidAmount = calculatedFee.netAmount"
+                  >
+                    Pay Full ({{ formatMoney(calculatedFee.netAmount, itemCurrency) }})
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    class="motion-pill pressable h-7 px-2.5 text-xs"
+                    @click="showPartialAdd = !showPartialAdd"
+                  >
+                    + Add Partial
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    class="motion-pill pressable h-7 px-2.5 text-xs text-muted-foreground"
+                    @click="paidAmount = 0"
+                  >
+                    Reset
+                  </Button>
+                </div>
+              </div>
+
+              <MotionSmoothCollapse :open="showPartialAdd" :inert="!showPartialAdd">
+                <div class="pt-2">
+                  <div class="flex items-center gap-2 rounded-lg border bg-muted/20 p-2">
+                    <Input
+                      id="pay-quick-add"
+                      v-model.number="addAmount"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      :placeholder="`Add amount (${itemCurrency})`"
+                      class="h-8 text-sm"
+                    />
+                    <Button type="button" size="sm" class="pressable h-8 shrink-0" @click="applyQuickAdd">
+                      + Apply
+                    </Button>
+                  </div>
+                </div>
+              </MotionSmoothCollapse>
             </div>
-            <div class="rounded-lg border bg-background px-3 py-2">
-              <p class="text-[11px] text-muted-foreground">
-                Paid
-              </p>
-              <p class="text-sm font-semibold text-emerald-600 tabular-nums">
-                {{ formatMoney(preview.paidAmount, itemCurrency) }}
-              </p>
-            </div>
-            <div class="rounded-lg border bg-background px-3 py-2">
-              <p class="text-[11px] text-muted-foreground">
-                {{ t('payments.remaining') }}
-              </p>
-              <p class="text-sm font-semibold tabular-nums" :class="preview.remaining > 0 ? 'text-destructive' : ''">
-                {{ formatMoney(preview.remaining, itemCurrency) }}
-              </p>
-            </div>
-          </div>
-
-          <MotionProgressBar
-            :value="preview.paidAmount"
-            :max="preview.amount"
-            :tone="preview.status === 'paid' || preview.status === 'waived' ? 'emerald' : preview.status === 'partial' ? 'amber' : 'destructive'"
-          />
-
-          <div
-            v-if="isWaived || discountAmount > 0 || adjustmentAmount !== 0 || dueDate || referenceNo.trim()"
-            class="flex flex-wrap gap-1.5 pt-0.5 text-[11px]"
-          >
-            <Badge v-if="isWaived" variant="outline">
-              {{ t('students.freeTuition') }}
-            </Badge>
-            <Badge v-if="discountAmount > 0" variant="outline" class="tabular-nums">
-              {{ t('payments.discount') }}: -{{ formatMoney(discountAmount, itemCurrency) }}
-            </Badge>
-            <Badge v-if="adjustmentAmount !== 0" variant="outline" class="tabular-nums">
-              {{ t('payments.adjustment') }}: {{ adjustmentAmount > 0 ? '+' : '' }}{{ formatMoney(adjustmentAmount, itemCurrency) }}
-            </Badge>
-            <Badge v-if="dueDate" variant="outline" class="tabular-nums">
-              {{ t('payments.dueDate') }}: {{ dueDate }}
-            </Badge>
-            <Badge v-if="referenceNo.trim()" variant="outline" class="font-mono">
-              Ref: {{ referenceNo.trim() }}
-            </Badge>
-          </div>
-        </div>
-
-        <!-- Primary Section: Paid Amount + Quick Actions -->
-        <div v-if="!isWaived" class="space-y-2">
-          <div class="flex items-center justify-between gap-2">
-            <Label for="pay-paid">Paid Amount ({{ itemCurrency }})</Label>
-            <span v-if="showKhrHint" class="text-xs text-muted-foreground tabular-nums">
-              ≈ {{ formatMoney(paidAmount, itemCurrency) }}
-            </span>
-          </div>
-          <Input id="pay-paid" v-model.number="paidAmount" type="number" min="0" step="0.01" required />
-
-          <div class="flex flex-wrap items-center gap-1.5">
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              class="h-7 px-2.5 text-xs"
-              @click="paidAmount = calculatedFee.netAmount"
-            >
-              Pay Full ({{ formatMoney(calculatedFee.netAmount, itemCurrency) }})
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              class="h-7 px-2.5 text-xs"
-              @click="showPartialAdd = !showPartialAdd"
-            >
-              + Add Partial
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              class="h-7 px-2.5 text-xs text-muted-foreground"
-              @click="paidAmount = 0"
-            >
-              Reset
-            </Button>
-          </div>
-
-          <div v-if="showPartialAdd" class="flex items-center gap-2 rounded-lg border bg-muted/20 p-2">
-            <Input
-              id="pay-quick-add"
-              v-model.number="addAmount"
-              type="number"
-              min="0"
-              step="0.01"
-              :placeholder="`Add amount (${itemCurrency})`"
-              class="h-8 text-sm"
-            />
-            <Button type="button" size="sm" class="h-8 shrink-0" @click="applyQuickAdd">
-              + Apply
-            </Button>
-          </div>
+          </MotionSmoothCollapse>
         </div>
 
         <!-- Primary Section: Payment Method & Date -->
@@ -329,7 +346,7 @@ async function handleSave() {
                 type="button"
                 size="sm"
                 :variant="paymentMethod === m ? 'default' : 'outline'"
-                class="h-8 px-2.5 text-xs"
+                class="motion-pill pressable h-8 px-2.5 text-xs"
                 @click="paymentMethod = m"
               >
                 {{ formatPaymentMethod(m) }}
@@ -350,70 +367,72 @@ async function handleSave() {
         </div>
 
         <!-- Progressive Disclosure: Fee Adjustments & Details -->
-        <Collapsible v-model:open="showAdvanced" class="rounded-lg border">
-          <CollapsibleTrigger as-child>
-            <button
-              type="button"
-              class="flex w-full items-center justify-between px-3.5 py-2.5 text-left text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground"
-            >
-              <span>Fee Adjustments &amp; Details</span>
-              <Icon
-                name="i-lucide-chevron-down"
-                class="size-4 transition-transform duration-200"
-                :class="showAdvanced ? 'rotate-180' : ''"
-              />
-            </button>
-          </CollapsibleTrigger>
-          <CollapsibleContent class="space-y-3 border-t px-3.5 py-3">
-            <div class="grid grid-cols-3 gap-3">
-              <div class="space-y-1.5">
-                <div class="flex items-center justify-between gap-1">
-                  <Label for="pay-base" class="text-xs">{{ t('payments.baseFee') }} ({{ itemCurrency }})</Label>
+        <div class="rounded-lg border">
+          <button
+            type="button"
+            :aria-expanded="showAdvanced"
+            class="motion-row flex w-full items-center justify-between rounded-lg px-3.5 py-2.5 text-left text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+            @click="showAdvanced = !showAdvanced"
+          >
+            <span>Fee Adjustments &amp; Details</span>
+            <Icon
+              name="i-lucide-chevron-down"
+              class="size-4 transition-transform duration-200"
+              :class="showAdvanced ? 'rotate-180' : ''"
+            />
+          </button>
+          <MotionSmoothCollapse :open="showAdvanced" :inert="!showAdvanced">
+            <div class="space-y-3 border-t px-3.5 py-3">
+              <div class="grid grid-cols-3 gap-3">
+                <div class="space-y-1.5">
+                  <div class="flex items-center justify-between gap-1">
+                    <Label for="pay-base" class="text-xs">{{ t('payments.baseFee') }} ({{ itemCurrency }})</Label>
+                  </div>
+                  <Input id="pay-base" v-model.number="baseAmount" type="number" min="0" step="0.01" :disabled="isWaived" />
+                  <p v-if="showKhrHint" class="text-[11px] text-muted-foreground tabular-nums">
+                    ≈ {{ formatMoney(baseAmount, itemCurrency) }}
+                  </p>
                 </div>
-                <Input id="pay-base" v-model.number="baseAmount" type="number" min="0" step="0.01" :disabled="isWaived" />
-                <p v-if="showKhrHint" class="text-[11px] text-muted-foreground tabular-nums">
-                  ≈ {{ formatMoney(baseAmount, itemCurrency) }}
-                </p>
+                <div class="space-y-1.5">
+                  <Label for="pay-discount" class="text-xs">{{ t('payments.discount') }} ({{ itemCurrency }})</Label>
+                  <Input id="pay-discount" v-model.number="discountAmount" type="number" min="0" step="0.01" :disabled="isWaived" />
+                  <p v-if="showKhrHint" class="text-[11px] text-muted-foreground tabular-nums">
+                    ≈ {{ formatMoney(discountAmount, itemCurrency) }}
+                  </p>
+                </div>
+                <div class="space-y-1.5">
+                  <Label for="pay-adjust" class="text-xs">{{ t('payments.adjustment') }} ({{ itemCurrency }})</Label>
+                  <Input id="pay-adjust" v-model.number="adjustmentAmount" type="number" step="0.01" :disabled="isWaived" />
+                  <p v-if="showKhrHint" class="text-[11px] text-muted-foreground tabular-nums">
+                    ≈ {{ formatMoney(adjustmentAmount, itemCurrency) }}
+                  </p>
+                </div>
               </div>
-              <div class="space-y-1.5">
-                <Label for="pay-discount" class="text-xs">{{ t('payments.discount') }} ({{ itemCurrency }})</Label>
-                <Input id="pay-discount" v-model.number="discountAmount" type="number" min="0" step="0.01" :disabled="isWaived" />
-                <p v-if="showKhrHint" class="text-[11px] text-muted-foreground tabular-nums">
-                  ≈ {{ formatMoney(discountAmount, itemCurrency) }}
-                </p>
-              </div>
-              <div class="space-y-1.5">
-                <Label for="pay-adjust" class="text-xs">{{ t('payments.adjustment') }} ({{ itemCurrency }})</Label>
-                <Input id="pay-adjust" v-model.number="adjustmentAmount" type="number" step="0.01" :disabled="isWaived" />
-                <p v-if="showKhrHint" class="text-[11px] text-muted-foreground tabular-nums">
-                  ≈ {{ formatMoney(adjustmentAmount, itemCurrency) }}
-                </p>
+
+              <label class="motion-row flex cursor-pointer items-center justify-between rounded-md border bg-muted/20 px-3 py-2 text-sm">
+                <span class="font-medium">{{ t('students.freeTuition') }}</span>
+                <input v-model="isWaived" type="checkbox" class="size-4 rounded border-input accent-primary">
+              </label>
+
+              <div class="grid gap-3 sm:grid-cols-2">
+                <div class="space-y-1.5">
+                  <Label for="pay-due" class="text-xs">{{ t('payments.dueDate') }}</Label>
+                  <Input id="pay-due" v-model="dueDate" type="date" />
+                </div>
+                <div class="space-y-1.5">
+                  <Label for="pay-ref" class="text-xs">{{ t('payments.referenceNo') }}</Label>
+                  <Input id="pay-ref" v-model="referenceNo" placeholder="Optional TXN / receipt ref" />
+                </div>
               </div>
             </div>
-
-            <label class="flex cursor-pointer items-center justify-between rounded-md border bg-muted/20 px-3 py-2 text-sm">
-              <span class="font-medium">{{ t('students.freeTuition') }}</span>
-              <input v-model="isWaived" type="checkbox" class="size-4 rounded border-input accent-primary">
-            </label>
-
-            <div class="grid gap-3 sm:grid-cols-2">
-              <div class="space-y-1.5">
-                <Label for="pay-due" class="text-xs">{{ t('payments.dueDate') }}</Label>
-                <Input id="pay-due" v-model="dueDate" type="date" />
-              </div>
-              <div class="space-y-1.5">
-                <Label for="pay-ref" class="text-xs">{{ t('payments.referenceNo') }}</Label>
-                <Input id="pay-ref" v-model="referenceNo" placeholder="Optional TXN / receipt ref" />
-              </div>
-            </div>
-          </CollapsibleContent>
-        </Collapsible>
+          </MotionSmoothCollapse>
+        </div>
 
         <DialogFooter>
-          <Button type="button" variant="outline" @click="emit('close')">
+          <Button type="button" variant="outline" class="pressable" @click="emit('close')">
             {{ t('common.cancel') }}
           </Button>
-          <Button type="submit" :disabled="saving">
+          <Button type="submit" class="pressable" :disabled="saving">
             {{ saving ? t('common.saving') : t('common.save') }}
           </Button>
         </DialogFooter>

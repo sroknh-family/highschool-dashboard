@@ -15,6 +15,15 @@ const modelValue = defineModel<DateRange>({
     end: today(getLocalTimeZone()),
   }),
 })
+
+const rangeLabel = computed(() => {
+  if (!modelValue.value?.start)
+    return 'Pick a date'
+  const startStr = df.format(modelValue.value.start.toDate(getLocalTimeZone()))
+  if (modelValue.value.end)
+    return `${startStr} - ${df.format(modelValue.value.end.toDate(getLocalTimeZone()))}`
+  return startStr
+})
 </script>
 
 <template>
@@ -25,24 +34,17 @@ const modelValue = defineModel<DateRange>({
           id="date"
           variant="outline"
           :class="cn(
-            'justify-start text-left font-normal',
+            'motion-pill pressable group justify-start text-left font-normal',
             !modelValue?.start && 'text-muted-foreground',
           )"
         >
-          <CalendarIcon class="mr-2 h-4 w-4" />
+          <CalendarIcon class="mr-2 h-4 w-4 motion-safe:transition-transform motion-safe:duration-200 group-hover:scale-105" />
 
-          <template v-if="modelValue?.start">
-            <template v-if="modelValue.end">
-              {{ df.format(modelValue.start.toDate(getLocalTimeZone())) }} - {{ df.format(modelValue.end.toDate(getLocalTimeZone())) }}
-            </template>
-
-            <template v-else>
-              {{ df.format(modelValue.start.toDate(getLocalTimeZone())) }}
-            </template>
-          </template>
-          <template v-else>
-            Pick a date
-          </template>
+          <Transition name="fade-swap" mode="out-in">
+            <span :key="rangeLabel" class="truncate">
+              {{ rangeLabel }}
+            </span>
+          </Transition>
         </Button>
       </PopoverTrigger>
       <PopoverContent class="w-auto p-0" align="end">

@@ -63,7 +63,7 @@ const barTone = computed(() => {
           <div class="mt-1 flex flex-wrap items-center gap-1.5">
             <button
               type="button"
-              class="inline-flex flex-wrap items-center gap-1 rounded-md border px-2 py-0.5 text-left text-[11px] transition-colors hover:bg-muted"
+              class="motion-pill pressable inline-flex flex-wrap items-center gap-1 rounded-md border px-2 py-0.5 text-left text-[11px] transition-colors hover:bg-muted"
               :class="item.classes.length > 0 ? 'border-border text-foreground' : 'border-dashed border-muted-foreground/40 text-muted-foreground'"
               @click="$emit('editClass', item)"
             >
@@ -101,7 +101,7 @@ const barTone = computed(() => {
                 type="button"
                 variant="ghost"
                 size="icon"
-                class="size-7 text-muted-foreground"
+                class="pressable size-7 text-muted-foreground"
                 :disabled="busy"
                 aria-label="More actions"
               >

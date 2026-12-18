@@ -159,120 +159,128 @@ function handleViewMaterials(classId: string) {
 
 <template>
   <div class="space-y-3">
-    <MotionCardSkeleton v-if="loading && classes.length === 0" :count="2" />
+    <Transition name="fade-swap" mode="out-in">
+      <MotionCardSkeleton v-if="loading && classes.length === 0" key="loading" :count="2" />
 
-    <MotionEmptyState
-      v-else-if="!hasAnythingToShow"
-      illustration="empty-docs"
-      :title="t('timetable.studentEmptyTitle')"
-      :description="t('timetable.studentEmptyDesc')"
-    />
+      <MotionEmptyState
+        v-else-if="!hasAnythingToShow"
+        key="empty"
+        illustration="empty-docs"
+        :title="t('timetable.studentEmptyTitle')"
+        :description="t('timetable.studentEmptyDesc')"
+      />
 
-    <template v-else>
-      <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card px-3 py-2 shadow-xs">
-        <div class="flex flex-wrap items-center gap-2">
-          <h2 class="text-sm font-semibold tracking-tight sm:text-base">
-            {{ t('timetable.studentScheduleTitle') }}
-          </h2>
-          <div class="flex items-center gap-1">
-            <Button variant="outline" size="sm" class="h-8 w-8 p-0" @click="goPrev">
-              <Icon name="i-lucide-chevron-left" class="size-4" />
-              <span class="sr-only">{{ t('timetable.prev') }}</span>
-            </Button>
-            <Button variant="outline" size="sm" class="h-8 px-2.5 text-xs" @click="goToday">
-              {{ t('timetable.today') }}
-            </Button>
-            <Button variant="outline" size="sm" class="h-8 w-8 p-0" @click="goNext">
-              <Icon name="i-lucide-chevron-right" class="size-4" />
-              <span class="sr-only">{{ t('timetable.next') }}</span>
+      <div v-else key="content" class="space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card px-3 py-2 shadow-xs">
+          <div class="flex flex-wrap items-center gap-2">
+            <h2 class="text-sm font-semibold tracking-tight sm:text-base">
+              {{ t('timetable.studentScheduleTitle') }}
+            </h2>
+            <div class="flex items-center gap-1">
+              <Button variant="outline" size="sm" class="pressable h-8 w-8 p-0" @click="goPrev">
+                <Icon name="i-lucide-chevron-left" class="size-4" />
+                <span class="sr-only">{{ t('timetable.prev') }}</span>
+              </Button>
+              <Button variant="outline" size="sm" class="motion-pill pressable h-8 px-2.5 text-xs" @click="goToday">
+                {{ t('timetable.today') }}
+              </Button>
+              <Button variant="outline" size="sm" class="pressable h-8 w-8 p-0" @click="goNext">
+                <Icon name="i-lucide-chevron-right" class="size-4" />
+                <span class="sr-only">{{ t('timetable.next') }}</span>
+              </Button>
+            </div>
+            <Transition name="fade-swap" mode="out-in">
+              <span :key="dateRangeLabel" class="text-xs font-semibold text-foreground sm:text-sm">
+                {{ dateRangeLabel }}
+              </span>
+            </Transition>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="inline-flex rounded-lg bg-muted p-0.5">
+              <button
+                type="button"
+                class="motion-pill pressable rounded-md px-2.5 py-1 text-xs font-medium"
+                :class="calendarView === 'week' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'"
+                @click="setView('week')"
+              >
+                {{ t('timetable.weekView') }}
+              </button>
+              <button
+                type="button"
+                class="motion-pill pressable rounded-md px-2.5 py-1 text-xs font-medium"
+                :class="calendarView === 'day' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'"
+                @click="setView('day')"
+              >
+                {{ t('timetable.dayView') }}
+              </button>
+            </div>
+
+            <Button variant="outline" size="sm" class="pressable h-8 px-2.5 text-xs" @click="showExportDialog = true">
+              <Icon name="i-lucide-calendar-arrow-down" class="mr-1.5 size-3.5" />
+              {{ t('timetable.exportCalendar') }}
             </Button>
           </div>
-          <span class="text-xs font-semibold text-foreground sm:text-sm">
-            {{ dateRangeLabel }}
+        </div>
+
+        <div class="flex flex-wrap items-center gap-3 px-1 text-xs text-muted-foreground">
+          <span class="inline-flex items-center gap-1.5">
+            <span class="size-2 rounded-full bg-blue-500" />
+            {{ t('timetable.legendClasses') }}
+          </span>
+          <span class="inline-flex items-center gap-1.5">
+            <span class="size-2 rounded-full bg-emerald-500" />
+            {{ t('timetable.legendMakeup') }}
+          </span>
+          <span class="inline-flex items-center gap-1.5">
+            <span class="size-2 rounded-full bg-amber-500" />
+            {{ t('timetable.legendNotices') }}
+          </span>
+          <span class="inline-flex items-center gap-1.5">
+            <span class="size-2 rounded-full bg-rose-500" />
+            {{ t('timetable.legendCancelled') }}
           </span>
         </div>
 
-        <div class="flex flex-wrap items-center gap-2">
-          <div class="inline-flex rounded-lg bg-muted p-0.5">
-            <button
-              type="button"
-              class="rounded-md px-2.5 py-1 text-xs font-medium transition-colors"
-              :class="calendarView === 'week' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'"
-              @click="setView('week')"
-            >
-              {{ t('timetable.weekView') }}
-            </button>
-            <button
-              type="button"
-              class="rounded-md px-2.5 py-1 text-xs font-medium transition-colors"
-              :class="calendarView === 'day' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'"
-              @click="setView('day')"
-            >
-              {{ t('timetable.dayView') }}
-            </button>
-          </div>
-
-          <Button variant="outline" size="sm" class="pressable h-8 px-2.5 text-xs" @click="showExportDialog = true">
-            <Icon name="i-lucide-calendar-arrow-down" class="mr-1.5 size-3.5" />
-            {{ t('timetable.exportCalendar') }}
-          </Button>
-        </div>
-      </div>
-
-      <div class="flex flex-wrap items-center gap-3 px-1 text-xs text-muted-foreground">
-        <span class="inline-flex items-center gap-1.5">
-          <span class="size-2 rounded-full bg-blue-500" />
-          {{ t('timetable.legendClasses') }}
-        </span>
-        <span class="inline-flex items-center gap-1.5">
-          <span class="size-2 rounded-full bg-emerald-500" />
-          {{ t('timetable.legendMakeup') }}
-        </span>
-        <span class="inline-flex items-center gap-1.5">
-          <span class="size-2 rounded-full bg-amber-500" />
-          {{ t('timetable.legendNotices') }}
-        </span>
-        <span class="inline-flex items-center gap-1.5">
-          <span class="size-2 rounded-full bg-rose-500" />
-          {{ t('timetable.legendCancelled') }}
-        </span>
-      </div>
-
-      <div
-        v-if="weekChanges.length > 0"
-        class="rounded-xl border border-amber-500/30 bg-amber-500/5 px-3.5 py-2.5 text-xs space-y-1.5"
-      >
-        <div class="flex items-center gap-1.5 font-semibold text-amber-800 dark:text-amber-300">
-          <Icon name="i-lucide-calendar-clock" class="size-3.5 shrink-0" />
-          <span>{{ t('timetable.weekUpdatesTitle') }}</span>
-        </div>
-        <div class="flex flex-wrap gap-2">
+        <Transition name="fade-swap" mode="out-in">
           <div
-            v-for="chg in weekChanges"
-            :key="chg.id"
-            class="inline-flex flex-wrap items-center gap-1.5 rounded-md border bg-background/80 px-2.5 py-1"
+            v-if="weekChanges.length > 0"
+            key="changes"
+            class="rounded-xl border border-amber-500/30 bg-amber-500/5 px-3.5 py-2.5 text-xs space-y-1.5"
           >
-            <span class="font-medium text-foreground">{{ chg.label }}</span>
-            <span class="text-muted-foreground">({{ chg.originalDate }})</span>
-            <span :class="chg.status === 'rescheduled' ? 'text-emerald-700 dark:text-emerald-400 font-medium' : 'text-rose-600 dark:text-rose-400 font-medium'">
-              · {{ chg.statusText }}
-            </span>
-            <span v-if="chg.reason" class="text-muted-foreground">— {{ chg.reason }}</span>
+            <div class="flex items-center gap-1.5 font-semibold text-amber-800 dark:text-amber-300">
+              <Icon name="i-lucide-calendar-clock" class="size-3.5 shrink-0" />
+              <span>{{ t('timetable.weekUpdatesTitle') }}</span>
+            </div>
+            <TransitionGroup name="list" tag="div" class="relative flex flex-wrap gap-2">
+              <div
+                v-for="chg in weekChanges"
+                :key="chg.id"
+                class="motion-pill inline-flex flex-wrap items-center gap-1.5 rounded-md border bg-background/80 px-2.5 py-1"
+              >
+                <span class="font-medium text-foreground">{{ chg.label }}</span>
+                <span class="text-muted-foreground">({{ chg.originalDate }})</span>
+                <span :class="chg.status === 'rescheduled' ? 'text-emerald-700 dark:text-emerald-400 font-medium' : 'text-rose-600 dark:text-rose-400 font-medium'">
+                  · {{ chg.statusText }}
+                </span>
+                <span v-if="chg.reason" class="text-muted-foreground">— {{ chg.reason }}</span>
+              </div>
+            </TransitionGroup>
           </div>
+        </Transition>
+
+        <div class="h-[calc(100dvh-18rem)] min-h-[460px] max-h-[760px]">
+          <TimetableCalendar
+            :occurrences="occurrences"
+            :selected-date="selectedDate"
+            :view="calendarView"
+            :readonly="true"
+            :show-unpaid-badges="false"
+            @event-click="occ => { selectedOccurrence = occ }"
+          />
         </div>
       </div>
-
-      <div class="h-[calc(100dvh-18rem)] min-h-[460px] max-h-[760px]">
-        <TimetableCalendar
-          :occurrences="occurrences"
-          :selected-date="selectedDate"
-          :view="calendarView"
-          :readonly="true"
-          :show-unpaid-badges="false"
-          @event-click="occ => { selectedOccurrence = occ }"
-        />
-      </div>
-    </template>
+    </Transition>
 
     <TimetablePopover
       :occurrence="selectedOccurrence"

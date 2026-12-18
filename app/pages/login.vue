@@ -47,68 +47,83 @@ const errorMsg = computed(() => {
         type="button"
         variant="outline"
         size="sm"
-        class="pressable h-8 px-2.5 text-xs"
+        class="motion-pill pressable h-8 px-2.5 text-xs"
         @click="toggleLocale"
       >
         <Icon name="i-lucide-languages" class="mr-1.5 size-3.5 text-primary" />
-        {{ locale === 'en' ? 'EN / ខ្មែរ' : 'ខ្មែរ / EN' }}
+        <Transition name="fade-swap" mode="out-in">
+          <span :key="locale">
+            {{ locale === 'en' ? 'EN / ខ្មែរ' : 'ខ្មែរ / EN' }}
+          </span>
+        </Transition>
       </Button>
     </div>
 
-    <MotionReveal class="w-full max-w-sm">
+    <MotionReveal variant="scale" class="w-full max-w-sm">
       <Card class="motion-card">
         <CardHeader class="space-y-2 text-center">
-          <img
-            v-if="settings.logo_url"
-            :src="settings.logo_url"
-            alt="School logo"
-            class="mx-auto size-16 rounded-2xl border object-cover shadow-xs"
-          >
-          <MotionStateIllustration v-else name="telegram" size="lg" class="mx-auto" />
-          <CardTitle class="text-2xl">
-            {{ settings.school_name || 'Class Manager' }}
-          </CardTitle>
-          <CardDescription>
-            {{ locale === 'km' ? 'ចូលប្រើដោយគណនី Telegram របស់អ្នកដើម្បីចូលទៅកាន់ថ្នាក់រៀន។' : 'Sign in with your Telegram account to access your class.' }}
-          </CardDescription>
+          <MotionReveal variant="scale" :delay="40">
+            <Transition name="fade-swap" mode="out-in">
+              <img
+                v-if="settings.logo_url"
+                key="logo"
+                :src="settings.logo_url"
+                alt="School logo"
+                class="mx-auto size-16 rounded-2xl border object-cover shadow-xs"
+              >
+              <MotionStateIllustration v-else key="illustration" name="telegram" size="lg" class="mx-auto" />
+            </Transition>
+          </MotionReveal>
+          <MotionReveal :delay="80" class="space-y-1.5">
+            <CardTitle class="text-2xl">
+              {{ settings.school_name || 'Class Manager' }}
+            </CardTitle>
+            <CardDescription>
+              {{ locale === 'km' ? 'ចូលប្រើដោយគណនី Telegram របស់អ្នកដើម្បីចូលទៅកាន់ថ្នាក់រៀន។' : 'Sign in with your Telegram account to access your class.' }}
+            </CardDescription>
+          </MotionReveal>
         </CardHeader>
         <CardContent class="space-y-3">
-          <Transition name="fade-swap">
-            <Alert v-if="errorMsg" variant="destructive" class="text-sm">
+          <Transition name="fade-swap" mode="out-in">
+            <Alert v-if="errorMsg" :key="`${String(route.query.error ?? '')}-${locale}`" variant="destructive" class="text-sm">
               <Icon name="i-lucide-alert-circle" class="size-4" />
               <AlertTitle>{{ errorTitle }}</AlertTitle>
               <AlertDescription>{{ errorMsg }}</AlertDescription>
             </Alert>
           </Transition>
 
-          <!--
-            Plain anchor tag pointing to our server-side Telegram OIDC redirect.
-          -->
-          <a href="/api/auth/telegram/start" class="block">
-            <Button class="pressable h-11 w-full gap-2 text-base">
-              <Icon name="i-lucide-send" class="size-4" />
-              {{ locale === 'km' ? 'ចូលប្រើតាម Telegram' : 'Log in with Telegram' }}
-            </Button>
-          </a>
+          <MotionReveal :delay="120" class="space-y-3">
+            <!--
+              Plain anchor tag pointing to our server-side Telegram OIDC redirect.
+            -->
+            <a href="/api/auth/telegram/start" class="block">
+              <Button class="motion-pill pressable group h-11 w-full gap-2 text-base">
+                <Icon name="i-lucide-send" class="motion-icon-nudge size-4" />
+                {{ locale === 'km' ? 'ចូលប្រើតាម Telegram' : 'Log in with Telegram' }}
+              </Button>
+            </a>
 
-          <Button variant="outline" class="pressable h-10 w-full gap-2 text-sm" as-child>
-            <NuxtLink to="/library">
-              <Icon name="i-lucide-folder-open" class="size-4 text-primary" />
-              {{ locale === 'km' ? 'បើកមើលបណ្ណាល័យសិក្សាសាធារណៈ' : 'Browse Public Study Library' }}
-            </NuxtLink>
-          </Button>
+            <Button variant="outline" class="motion-pill pressable group h-10 w-full gap-2 text-sm" as-child>
+              <NuxtLink to="/library">
+                <Icon name="i-lucide-folder-open" class="motion-icon-nudge size-4 text-primary" />
+                {{ locale === 'km' ? 'បើកមើលបណ្ណាល័យសិក្សាសាធារណៈ' : 'Browse Public Study Library' }}
+              </NuxtLink>
+            </Button>
+          </MotionReveal>
         </CardContent>
-        <CardFooter class="flex flex-col gap-1.5 text-center">
-          <p class="text-xs text-muted-foreground">
-            {{ locale === 'km' ? 'មានតែគណនីដែលអនុម័តដោយគ្រូប៉ុណ្ណោះដែលអាចចូលប្រើបាន។' : 'Only accounts approved by the teacher can access the portal.' }}
-          </p>
-          <NuxtLink to="/docs" class="text-xs text-primary hover:underline">
-            Read Feature Docs
-          </NuxtLink>
-          <p class="pt-1 text-[11px] text-muted-foreground/80">
-            © {{ new Date().getFullYear() }} Sroknh Family
-          </p>
-        </CardFooter>
+        <MotionReveal variant="fade" :delay="160">
+          <CardFooter class="flex flex-col gap-1.5 text-center">
+            <p class="text-xs text-muted-foreground">
+              {{ locale === 'km' ? 'មានតែគណនីដែលអនុម័តដោយគ្រូប៉ុណ្ណោះដែលអាចចូលប្រើបាន។' : 'Only accounts approved by the teacher can access the portal.' }}
+            </p>
+            <NuxtLink to="/docs" class="motion-pill pressable text-xs text-primary hover:underline">
+              Read Feature Docs
+            </NuxtLink>
+            <p class="pt-1 text-[11px] text-muted-foreground/80">
+              © {{ new Date().getFullYear() }} Sroknh Family
+            </p>
+          </CardFooter>
+        </MotionReveal>
       </Card>
     </MotionReveal>
   </div>

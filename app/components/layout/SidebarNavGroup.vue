@@ -25,8 +25,8 @@ const openCollapsible = ref(false)
     >
       <SidebarMenuItem>
         <CollapsibleTrigger as-child>
-          <SidebarMenuButton :tooltip="item.title" :size="size">
-            <Icon :name="item.icon || ''" mode="svg" />
+          <SidebarMenuButton :tooltip="item.title" :size="size" class="motion-pill pressable group">
+            <Icon :name="item.icon || ''" mode="svg" class="motion-safe:transition-transform motion-safe:duration-200 group-hover:scale-105" />
             <span>{{ item.title }}</span>
             <span v-if="item.new" class="rounded-md bg-[#adfa1d] px-1.5 py-0.5 text-xs text-black leading-none no-underline group-hover:no-underline">
               New
@@ -34,13 +34,13 @@ const openCollapsible = ref(false)
             <Icon name="i-lucide-chevron-right" class="ml-auto transition-transform duration-200 group-data-[state=open]/collapsible:rotate-90" />
           </SidebarMenuButton>
         </CollapsibleTrigger>
-        <CollapsibleContent>
+        <MotionSmoothCollapse :open="openCollapsible">
           <SidebarMenuSub>
             <SidebarMenuSubItem
               v-for="subItem in item.children"
               :key="subItem.title"
             >
-              <SidebarMenuSubButton as-child :data-active="subItem.link === $route.path">
+              <SidebarMenuSubButton as-child :data-active="subItem.link === $route.path" class="motion-pill pressable">
                 <NuxtLink :to="subItem.link" @click="setOpenMobile(false)">
                   <span>{{ subItem.title }}</span>
                   <span v-if="subItem.new" class="rounded-md bg-[#adfa1d] px-1.5 py-0.5 text-xs text-black leading-none no-underline group-hover:no-underline">
@@ -50,7 +50,7 @@ const openCollapsible = ref(false)
               </SidebarMenuSubButton>
             </SidebarMenuSubItem>
           </SidebarMenuSub>
-        </CollapsibleContent>
+        </MotionSmoothCollapse>
       </SidebarMenuItem>
     </Collapsible>
   </SidebarMenu>
