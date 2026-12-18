@@ -1,7 +1,7 @@
 export type DocumentCategory = 'general' | 'notes' | 'homework' | 'exam' | 'syllabus'
 export type AnnouncementCategory = 'general' | 'homework' | 'exam' | 'schedule' | 'reminder'
 export type PaymentStatus = 'paid' | 'partial' | 'unpaid' | 'overdue' | 'waived'
-export type PaymentMethod = 'cash' | 'bank_transfer' | 'khqr'
+export type PaymentMethod = 'cash' | 'bank_transfer' | 'khqr' | 'card'
 export type StudentGender = 'male' | 'female' | 'other'
 export type AppLocale = 'en' | 'km'
 export type AppCurrency = 'USD' | 'KHR'
@@ -74,6 +74,7 @@ export interface StudentDTO {
   effectiveMonthlyFee: number
   active: boolean
   app_user_id: string | null
+  teacher_id?: string | null
   class_id: string | null
   classIds: string[]
   classInfo: ClassSummaryDTO | null
@@ -103,6 +104,27 @@ export interface ReceiptDTO {
   created_at: string
 }
 
+export interface PayWayTransactionDTO {
+  id: string
+  tran_id: string
+  student_id: string
+  teacher_id: string | null
+  class_id: string | null
+  billing_month: string | null
+  expected_amount: number | null
+  amount: number
+  currency: string
+  method: 'card' | 'khqr'
+  provider: string
+  status: string
+  payer_masked: string | null
+  apv: string | null
+  bank_ref: string | null
+  created_at: string
+  paid_at: string | null
+  expires_at: string
+}
+
 export interface StudentDetailDTO {
   student: StudentDTO
   payments: Array<{
@@ -118,12 +140,14 @@ export interface StudentDetailDTO {
     due_date: string | null
     payment_method: PaymentMethod
     reference_no: string | null
+    payer_masked?: string | null
     paid_at: string | null
     note: string | null
     receiptId: string | null
     receiptNumber: string | null
   }>
   receipts: ReceiptDTO[]
+  paywayTransactions?: PayWayTransactionDTO[]
 }
 
 export interface PaymentItemDTO {
@@ -253,6 +277,7 @@ export interface StudentLinkOptionDTO {
   full_name: string
   active: boolean
   app_user_id: string | null
+  teacher_id?: string | null
   class_id: string | null
   classIds?: string[]
   classInfo: ClassSummaryDTO | null
@@ -464,10 +489,47 @@ export interface PayWayStatusDTO {
   invoiceCurrency: string
   chargedAmount: number
   chargedCurrency: string
+  payerMasked?: string | null
+  method?: 'card' | 'khqr'
   receiptId: string | null
   receiptNumber: string | null
   receipt: ReceiptDTO | null
   alreadySettled?: boolean
+}
+
+export interface PayWayCardCheckoutDTO {
+  paymentId: string
+  tranId: string
+  studentId: string
+  teacherId: string | null
+  classId: string | null
+  billingMonth: string
+  expectedAmount: number
+  amount: number
+  currency: 'USD'
+  method: 'card'
+  status: 'pending'
+  isSandbox: boolean
+  purchaseUrl: string
+  fields: Record<string, string>
+  expiresAt: string
+}
+
+export interface PayWayVerifyResultDTO {
+  paymentId: string
+  tranId: string
+  status: PayWayTransactionStatus
+  paymentStatus: PaymentStatus | null
+  amount: number
+  currency: string
+  payerMasked: string | null
+  apv: string | null
+  bankRef: string | null
+  paidAt: string | null
+  alreadySettled: boolean
+  receiptId: string | null
+  receiptNumber: string | null
+  receipt: ReceiptDTO | null
 }
 
 export interface StudentPortalMeDTO {

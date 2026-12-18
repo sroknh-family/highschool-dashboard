@@ -109,6 +109,8 @@ export function useFormatters() {
       return t('method.bank_transfer')
     if (method === 'khqr')
       return t('method.khqr')
+    if (method === 'card')
+      return t('method.card')
     return t('method.cash')
   }
 

@@ -23,7 +23,8 @@ import {
 
 const CLASS_MIGRATION_HINT = 'Assigning a class requires running supabase/migrations/0005_class_grade_and_student_class.sql in Supabase SQL Editor first.'
 
-const FULL_STUDENT_SELECT = 'id, student_code, full_name, gender, contact, parent_phone, address, enrollment_date, study_time, custom_fee_override, discount_amount, is_free_tuition, notes, active, app_user_id, class_id, created_at'
+const FULL_STUDENT_SELECT = 'id, student_code, full_name, gender, contact, parent_phone, address, enrollment_date, study_time, custom_fee_override, discount_amount, is_free_tuition, notes, active, app_user_id, teacher_id, class_id, created_at'
+const FULL_NO_TEACHER_STUDENT_SELECT = 'id, student_code, full_name, gender, contact, parent_phone, address, enrollment_date, study_time, custom_fee_override, discount_amount, is_free_tuition, notes, active, app_user_id, class_id, created_at'
 const FULL_NO_CLASS_STUDENT_SELECT = 'id, student_code, full_name, gender, contact, parent_phone, address, enrollment_date, study_time, custom_fee_override, discount_amount, is_free_tuition, notes, active, app_user_id, created_at'
 const CLASS_STUDENT_SELECT = 'id, full_name, contact, active, app_user_id, class_id, created_at'
 const LEGACY_STUDENT_SELECT = 'id, full_name, contact, active, app_user_id, created_at'
@@ -89,6 +90,7 @@ function normalizeStudentRow(
     effectiveMonthlyFee: tuition.netAmount,
     active: Boolean(row.active),
     app_user_id: row.app_user_id ?? null,
+    teacher_id: row.teacher_id ?? null,
     class_id: classId,
     classIds,
     classInfo,
@@ -217,6 +219,7 @@ export async function listStudents(
   let rawRows: Array<Record<string, any>>
   if (isMissingSchemaError(primaryRes.error)) {
     const selects = [
+      FULL_NO_TEACHER_STUDENT_SELECT,
       FULL_NO_CLASS_STUDENT_SELECT,
       CLASS_STUDENT_SELECT,
       LEGACY_STUDENT_SELECT,
@@ -343,6 +346,17 @@ export async function createStudent(supabase: SupabaseClient, input: CreateStude
         throw createError({ statusCode: 400, message: CLASS_MIGRATION_HINT })
       }
 
+      const noTeacherRes = await supabase
+        .from('students')
+        .insert(fullPayload)
+        .select(FULL_NO_TEACHER_STUDENT_SELECT)
+        .single()
+
+      if (!noTeacherRes.error) {
+        createdRow = noTeacherRes.data
+        break
+      }
+
       const noClassPayload = { ...fullPayload }
       delete noClassPayload.class_id
       const noClassRes = await supabase
@@ -446,7 +460,7 @@ export async function getStudentDetail(supabase: SupabaseClient, studentId: stri
       .maybeSingle(),
     supabase
       .from('payments')
-      .select('id, period, base_amount, discount_amount, adjustment_amount, amount, paid_amount, currency, status, due_date, payment_method, reference_no, paid_at, note')
+      .select('id, period, base_amount, discount_amount, adjustment_amount, amount, paid_amount, currency, status, due_date, payment_method, reference_no, payer_masked, paid_at, note')
       .eq('student_id', studentId)
       .order('period', { ascending: false }),
     listReceiptsByStudent(supabase, studentId),
@@ -455,6 +469,7 @@ export async function getStudentDetail(supabase: SupabaseClient, studentId: stri
   let studentRow: Record<string, any> | null = null
   if (isMissingSchemaError(primaryStudentRes.error)) {
     const selects = [
+      FULL_NO_TEACHER_STUDENT_SELECT,
       FULL_NO_CLASS_STUDENT_SELECT,
       CLASS_STUDENT_SELECT,
       LEGACY_STUDENT_SELECT,
@@ -493,29 +508,40 @@ export async function getStudentDetail(supabase: SupabaseClient, studentId: stri
 
   let rawPayments: Array<Record<string, any>>
   if (isMissingSchemaError(primaryPayRes.error)) {
-    const withPartialRes = await supabase
+    const withRefRes = await supabase
       .from('payments')
-      .select('id, period, amount, paid_amount, currency, status, paid_at, note')
+      .select('id, period, base_amount, discount_amount, adjustment_amount, amount, paid_amount, currency, status, due_date, payment_method, reference_no, paid_at, note')
       .eq('student_id', studentId)
       .order('period', { ascending: false })
 
-    if (!withPartialRes.error) {
-      rawPayments = withPartialRes.data ?? []
+    if (!withRefRes.error) {
+      rawPayments = withRefRes.data ?? []
     }
-    else if (isMissingSchemaError(withPartialRes.error)) {
-      const fallbackPay = await supabase
+    else {
+      const withPartialRes = await supabase
         .from('payments')
-        .select('id, period, amount, currency, status, paid_at, note')
+        .select('id, period, amount, paid_amount, currency, status, paid_at, note')
         .eq('student_id', studentId)
         .order('period', { ascending: false })
 
-      if (fallbackPay.error)
-        throw createError({ statusCode: 500, message: fallbackPay.error.message })
+      if (!withPartialRes.error) {
+        rawPayments = withPartialRes.data ?? []
+      }
+      else if (isMissingSchemaError(withPartialRes.error)) {
+        const fallbackPay = await supabase
+          .from('payments')
+          .select('id, period, amount, currency, status, paid_at, note')
+          .eq('student_id', studentId)
+          .order('period', { ascending: false })
 
-      rawPayments = fallbackPay.data ?? []
-    }
-    else {
-      throw createError({ statusCode: 500, message: withPartialRes.error.message })
+        if (fallbackPay.error)
+          throw createError({ statusCode: 500, message: fallbackPay.error.message })
+
+        rawPayments = fallbackPay.data ?? []
+      }
+      else {
+        throw createError({ statusCode: 500, message: withPartialRes.error.message })
+      }
     }
   }
   else {
@@ -525,9 +551,38 @@ export async function getStudentDetail(supabase: SupabaseClient, studentId: stri
   }
 
   const paymentIds = rawPayments.map(p => p.id).filter(Boolean)
-  const receiptsMap = await listLatestReceiptsByPaymentIds(supabase, paymentIds)
+  const [receiptsMap, studentClassMap, rawPaywayTxs] = await Promise.all([
+    listLatestReceiptsByPaymentIds(supabase, paymentIds),
+    fetchStudentClassIdsMap(supabase, [studentRow as { id: string, class_id?: string | null }]),
+    (async (): Promise<Array<Record<string, any>>> => {
+      try {
+        const paywayTxRes = await supabase
+          .from('payway_transactions')
+          .select('id, tran_id, student_id, teacher_id, class_id, billing_month, period, expected_amount, charged_amount, charged_currency, method, payment_option, provider, status, payer_masked, payer_account, apv, bank_ref, created_at, paid_at, expires_at')
+          .eq('student_id', studentId)
+          .order('created_at', { ascending: false })
+          .limit(25)
 
-  const studentClassMap = await fetchStudentClassIdsMap(supabase, [studentRow as { id: string, class_id?: string | null }])
+        if (!paywayTxRes.error)
+          return paywayTxRes.data ?? []
+
+        if (isMissingSchemaError(paywayTxRes.error)) {
+          const legacyTxRes = await supabase
+            .from('payway_transactions')
+            .select('id, tran_id, student_id, period, charged_amount, charged_currency, payment_option, status, payer_account, apv, bank_ref, created_at, paid_at, expires_at')
+            .eq('student_id', studentId)
+            .order('created_at', { ascending: false })
+            .limit(25)
+          if (!legacyTxRes.error)
+            return legacyTxRes.data ?? []
+        }
+      }
+      catch {
+        // Older deployments or mock DBs without payway_transactions table
+      }
+      return []
+    })(),
+  ])
 
   return {
     student: normalizeStudentRow(studentRow, classMap, studentClassMap.get(studentRow.id), exchangeRateKhr),
@@ -556,6 +611,7 @@ export async function getStudentDetail(supabase: SupabaseClient, studentId: stri
         due_date: p.due_date ?? null,
         payment_method: (p.payment_method || 'cash') as PaymentMethod,
         reference_no: p.reference_no ?? null,
+        payer_masked: p.payer_masked ?? null,
         paid_at: p.paid_at ?? null,
         note: p.note ?? null,
         receiptId: latestReceipt?.id ?? null,
@@ -563,6 +619,26 @@ export async function getStudentDetail(supabase: SupabaseClient, studentId: stri
       }
     }),
     receipts,
+    paywayTransactions: rawPaywayTxs.map(tx => ({
+      id: String(tx.id),
+      tran_id: String(tx.tran_id),
+      student_id: String(tx.student_id),
+      teacher_id: tx.teacher_id ? String(tx.teacher_id) : null,
+      class_id: tx.class_id ? String(tx.class_id) : null,
+      billing_month: tx.billing_month ? String(tx.billing_month) : (tx.period ? String(tx.period).slice(0, 7) : null),
+      expected_amount: tx.expected_amount !== undefined && tx.expected_amount !== null ? roundCurrency(Number(tx.expected_amount)) : null,
+      amount: roundCurrency(Number(tx.charged_amount) || 0),
+      currency: String(tx.charged_currency || 'USD'),
+      method: (tx.method === 'card' || tx.payment_option === 'cards') ? 'card' : 'khqr',
+      provider: String(tx.provider || 'payway'),
+      status: String(tx.status || 'pending'),
+      payer_masked: tx.payer_masked ? String(tx.payer_masked) : (tx.payer_account ? String(tx.payer_account) : null),
+      apv: tx.apv ? String(tx.apv) : null,
+      bank_ref: tx.bank_ref ? String(tx.bank_ref) : null,
+      created_at: String(tx.created_at),
+      paid_at: tx.paid_at ? String(tx.paid_at) : null,
+      expires_at: String(tx.expires_at),
+    })),
   }
 }
 
@@ -617,27 +693,42 @@ export async function updateStudent(supabase: SupabaseClient, studentId: string,
       .maybeSingle()
 
     if (isMissingSchemaError(error)) {
-      const noClassFields = { ...updateFields }
-      delete noClassFields.class_id
+      const noTeacherRes = await supabase
+        .from('students')
+        .update(updateFields)
+        .eq('id', studentId)
+        .select(FULL_NO_TEACHER_STUDENT_SELECT)
+        .maybeSingle()
 
-      if (Object.keys(noClassFields).length > 0) {
-        const noClassRes = await supabase
-          .from('students')
-          .update(noClassFields)
-          .eq('id', studentId)
-          .select(FULL_NO_CLASS_STUDENT_SELECT)
-          .maybeSingle()
+      if (!noTeacherRes.error) {
+        if (!noTeacherRes.data)
+          throw createError({ statusCode: 404, message: 'Student not found' })
+        updatedRow = noTeacherRes.data
+      }
 
-        if (!noClassRes.error) {
-          if (!noClassRes.data)
-            throw createError({ statusCode: 404, message: 'Student not found' })
-          updatedRow = {
-            ...noClassRes.data,
-            class_id: null,
+      if (!updatedRow) {
+        const noClassFields = { ...updateFields }
+        delete noClassFields.class_id
+
+        if (Object.keys(noClassFields).length > 0) {
+          const noClassRes = await supabase
+            .from('students')
+            .update(noClassFields)
+            .eq('id', studentId)
+            .select(FULL_NO_CLASS_STUDENT_SELECT)
+            .maybeSingle()
+
+          if (!noClassRes.error) {
+            if (!noClassRes.data)
+              throw createError({ statusCode: 404, message: 'Student not found' })
+            updatedRow = {
+              ...noClassRes.data,
+              class_id: null,
+            }
           }
-        }
-        else if (!isMissingSchemaError(noClassRes.error)) {
-          throw createError({ statusCode: 500, message: noClassRes.error.message })
+          else if (!isMissingSchemaError(noClassRes.error)) {
+            throw createError({ statusCode: 500, message: noClassRes.error.message })
+          }
         }
       }
 

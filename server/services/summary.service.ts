@@ -446,6 +446,7 @@ export async function getAdminSummary(supabase: SupabaseClient): Promise<AdminSu
     ['khqr', { count: 0, amount: 0 }],
     ['cash', { count: 0, amount: 0 }],
     ['bank_transfer', { count: 0, amount: 0 }],
+    ['card', { count: 0, amount: 0 }],
   ])
   for (const item of monthPayments.items) {
     if (item.paidAmount <= 0)

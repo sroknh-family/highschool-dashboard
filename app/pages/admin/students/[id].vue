@@ -599,6 +599,9 @@ function paymentStatusVariant(status: string): 'default' | 'secondary' | 'destru
                     </TableCell>
                     <TableCell>
                       <div>{{ formatPaymentMethod(p.payment_method) }}</div>
+                      <p v-if="p.payer_masked" class="font-mono text-[11px] text-primary">
+                        {{ p.payer_masked }}
+                      </p>
                       <p v-if="p.reference_no" class="font-mono text-[11px] text-muted-foreground">
                         {{ p.reference_no }}
                       </p>
@@ -629,6 +632,62 @@ function paymentStatusVariant(status: string): 'default' | 'secondary' | 'destru
                   <TableRow v-if="data.payments.length === 0" key="empty-payment-history">
                     <TableCell colspan="8" class="py-6 text-center text-muted-foreground">
                       No payment records yet.
+                    </TableCell>
+                  </TableRow>
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+
+          <!-- PayWay Card & KHQR Transaction Attempts -->
+          <Card v-if="data.paywayTransactions && data.paywayTransactions.length > 0" class="motion-card">
+            <CardHeader>
+              <CardTitle class="text-base">
+                {{ t('portal.paywayHistory') }}
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Date</TableHead>
+                    <TableHead>Month</TableHead>
+                    <TableHead>Amount</TableHead>
+                    <TableHead>{{ t('payments.method') }}</TableHead>
+                    <TableHead>{{ t('common.status') }}</TableHead>
+                    <TableHead>{{ t('portal.cardLast4') }}</TableHead>
+                    <TableHead>Tran ID</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  <TableRow v-for="tx in data.paywayTransactions" :key="tx.id" class="motion-row">
+                    <TableCell class="text-xs text-muted-foreground tabular-nums">
+                      {{ (tx.paid_at || tx.created_at).slice(0, 16).replace('T', ' ') }}
+                    </TableCell>
+                    <TableCell class="font-medium tabular-nums">
+                      {{ tx.billing_month || '—' }}
+                    </TableCell>
+                    <TableCell class="tabular-nums">
+                      {{ formatMoney(tx.amount, tx.currency) }}
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant="outline" class="uppercase">
+                        {{ tx.method }}
+                      </Badge>
+                    </TableCell>
+                    <TableCell>
+                      <Badge
+                        :variant="tx.status === 'approved' ? 'default' : tx.status === 'pending' ? 'secondary' : 'destructive'"
+                        class="capitalize"
+                      >
+                        {{ tx.status === 'approved' ? t('status.paid') : tx.status }}
+                      </Badge>
+                    </TableCell>
+                    <TableCell class="font-mono text-xs">
+                      {{ tx.payer_masked || '—' }}
+                    </TableCell>
+                    <TableCell class="font-mono text-xs text-muted-foreground">
+                      {{ tx.tran_id }}
                     </TableCell>
                   </TableRow>
                 </TableBody>

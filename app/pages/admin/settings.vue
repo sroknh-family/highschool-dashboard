@@ -375,7 +375,7 @@ async function copySupportReport() {
                   <Label>{{ t('settings.paymentMethods') }}</Label>
                   <div class="flex flex-wrap gap-2">
                     <Button
-                      v-for="method in (['cash', 'bank_transfer', 'khqr'] as PaymentMethod[])"
+                      v-for="method in (['cash', 'bank_transfer', 'khqr', 'card'] as PaymentMethod[])"
                       :key="method"
                       type="button"
                       size="sm"

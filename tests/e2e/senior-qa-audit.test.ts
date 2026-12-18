@@ -505,6 +505,7 @@ describe('senior QA audit — multi-currency tuition, access controls & static s
     const apiFiles = collectFiles(join(repoRoot, 'server/api'), ['.ts'])
 
     const mutatingNoOriginAllowlist = new Set([
+      'server/api/payments/payway-return.post.ts',
       'server/api/payments/payway/webhook.post.ts',
       'server/api/telegram/webhook.post.ts',
       'server/api/auth/mobile-code/exchange.post.ts',
@@ -515,6 +516,7 @@ describe('senior QA audit — multi-currency tuition, access controls & static s
       'server/api/auth/mobile-code/exchange.post.ts',
       'server/api/auth/telegram/callback.get.ts',
       'server/api/auth/telegram/start.get.ts',
+      'server/api/payments/payway-return.post.ts',
       'server/api/payments/payway/webhook.post.ts',
       'server/api/public/documents/[id]/download.get.ts',
       'server/api/public/documents/index.get.ts',

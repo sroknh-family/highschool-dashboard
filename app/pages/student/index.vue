@@ -166,6 +166,10 @@ watch(() => portalMe.value?.receipts, (receipts) => {
 const showKhqrDialog = ref(false)
 const showPayWayDialog = ref(false)
 const paywayReturnTranId = ref<string | null>(null)
+const paywayMonth = ref('')
+const paywayRemaining = ref(0)
+const paywayCurrency = ref('USD')
+const paywayMethod = ref<'card' | 'khqr'>('card')
 const viewingReceiptId = ref<string | null>(null)
 const preloadedReceipt = ref<ReceiptDTO | null>(null)
 
@@ -692,6 +696,15 @@ async function handlePayWaySettled(payload: { receipt: ReceiptDTO | null, receip
   else if (payload.receiptId) {
     viewingReceiptId.value = payload.receiptId
   }
+}
+
+function openPayWayForMonth(month: string, remaining: number, currency: string, method: 'card' | 'khqr' = 'card') {
+  paywayMonth.value = month
+  paywayRemaining.value = remaining
+  paywayCurrency.value = currency || 'USD'
+  paywayMethod.value = method
+  paywayReturnTranId.value = null
+  showPayWayDialog.value = true
 }
 
 function handlePayWayOpenChange(val: boolean) {
@@ -1358,10 +1371,17 @@ function handlePayWayOpenChange(val: boolean) {
                     type="button"
                     size="sm"
                     class="pressable min-h-11 w-full sm:w-auto"
-                    @click="paywayReturnTranId = null; showPayWayDialog = true"
+                    @click="openPayWayForMonth(portalMe.currentMonth, portalMe.currentPayment.remaining, portalMe.currentPayment.currency, 'card')"
                   >
                     <Icon name="i-lucide-credit-card" class="mr-2 size-4" />
-                    {{ t('portal.payOnline') }}
+                    {{ t('portal.payByCard') }}
+                    <Badge
+                      v-if="portalMe.paywaySandbox"
+                      variant="secondary"
+                      class="ml-2 px-1.5 py-0 text-[9px] tracking-wider uppercase"
+                    >
+                      {{ t('portal.sandboxBadge') }}
+                    </Badge>
                   </Button>
                   <Button
                     v-if="!isStudentInactive && portalMe.paymentQrUrl && portalMe.currentPayment && portalMe.currentPayment.remaining > 0"
@@ -1399,13 +1419,26 @@ function handlePayWayOpenChange(val: boolean) {
                 >
                   {{ t(`status.${invoice.status}` as any) }}
                 </Badge>
-                <div class="text-end tabular-nums">
-                  <p class="font-semibold">
-                    {{ formatMoney(invoice.amount, invoice.currency) }}
-                  </p>
-                  <p class="text-xs text-muted-foreground">
-                    {{ t('payments.remaining') }} · {{ formatMoney(invoice.status === 'waived' ? 0 : Math.max(0, invoice.amount - invoice.paid_amount), invoice.currency) }}
-                  </p>
+                <div class="flex items-center gap-3 text-end tabular-nums">
+                  <div>
+                    <p class="font-semibold">
+                      {{ formatMoney(invoice.amount, invoice.currency) }}
+                    </p>
+                    <p class="text-xs text-muted-foreground">
+                      {{ t('payments.remaining') }} · {{ formatMoney(invoice.status === 'waived' ? 0 : Math.max(0, invoice.amount - invoice.paid_amount), invoice.currency) }}
+                    </p>
+                  </div>
+                  <Button
+                    v-if="!isStudentInactive && portalMe.paywayEnabled && invoice.status !== 'waived' && invoice.amount - invoice.paid_amount > 0.001"
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    class="pressable shrink-0"
+                    @click="openPayWayForMonth(invoice.period.slice(0, 7), Math.max(0, invoice.amount - invoice.paid_amount), invoice.currency, 'card')"
+                  >
+                    <Icon name="i-lucide-credit-card" class="mr-1.5 size-3.5" />
+                    {{ t('portal.payByCard') }}
+                  </Button>
                 </div>
               </article>
             </TransitionGroup>
@@ -1644,12 +1677,14 @@ function handlePayWayOpenChange(val: boolean) {
 
     <PaymentsPayWayCheckoutDialog
       :open="showPayWayDialog"
-      :month="portalMe?.currentMonth || ''"
-      :remaining="portalMe?.currentPayment?.remaining || 0"
-      :currency="portalMe?.currentPayment?.currency || 'USD'"
+      :month="paywayMonth || portalMe?.currentMonth || ''"
+      :class-id="portalMe?.student?.class_id || portalMe?.student?.classIds?.[0] || null"
+      :remaining="paywayMonth ? paywayRemaining : (portalMe?.currentPayment?.remaining || 0)"
+      :currency="paywayMonth ? paywayCurrency : (portalMe?.currentPayment?.currency || 'USD')"
       :school-name="portalMe?.schoolName || 'Class Manager'"
       :is-sandbox="Boolean(portalMe?.paywaySandbox)"
       :initial-tran-id="paywayReturnTranId"
+      :initial-method="paywayMethod"
       @update:open="handlePayWayOpenChange"
       @paid="handlePayWaySettled"
     />

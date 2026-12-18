@@ -414,7 +414,13 @@ export async function generateMonthlyInvoices(
 export async function upsertPayment(
   supabase: SupabaseClient,
   input: UpsertPaymentInput,
-  opts: { recordedById?: string, issuedByName?: string } = {},
+  opts: {
+    recordedById?: string
+    issuedByName?: string
+    teacherId?: string | null
+    classId?: string | null
+    payerMasked?: string | null
+  } = {},
 ) {
   const period = `${input.month}-01`
   const todayIso = new Date().toISOString().slice(0, 10)
@@ -505,31 +511,58 @@ export async function upsertPayment(
     }
   }
 
-  const primaryRes = await supabase
+  const baseUpsertPayload = {
+    student_id: input.studentId,
+    period,
+    base_amount: baseAmount,
+    discount_amount: discountAmount,
+    adjustment_amount: adjustmentAmount,
+    amount: resolved.amount,
+    paid_amount: resolved.paidAmount,
+    currency: input.currency,
+    status: resolved.status,
+    due_date: effectiveDueDate,
+    payment_method: paymentMethod,
+    reference_no: input.referenceNo !== undefined ? (input.referenceNo || null) : (existing?.reference_no ?? null),
+    recorded_by: opts.recordedById ?? existing?.recorded_by ?? null,
+    paid_at: paidAt,
+    note: input.note !== undefined ? (input.note || null) : (existing?.note ?? null),
+    updated_at: new Date().toISOString(),
+  }
+
+  const extendedUpsertPayload: Record<string, unknown> = {
+    ...baseUpsertPayload,
+    ...(opts.teacherId !== undefined ? { teacher_id: opts.teacherId } : {}),
+    ...(opts.classId !== undefined ? { class_id: opts.classId } : {}),
+    ...(opts.payerMasked !== undefined ? { payer_masked: opts.payerMasked } : {}),
+  }
+
+  let primaryRes = await supabase
     .from('payments')
-    .upsert(
-      {
-        student_id: input.studentId,
-        period,
-        base_amount: baseAmount,
-        discount_amount: discountAmount,
-        adjustment_amount: adjustmentAmount,
-        amount: resolved.amount,
-        paid_amount: resolved.paidAmount,
-        currency: input.currency,
-        status: resolved.status,
-        due_date: effectiveDueDate,
-        payment_method: paymentMethod,
-        reference_no: input.referenceNo !== undefined ? (input.referenceNo || null) : (existing?.reference_no ?? null),
-        recorded_by: opts.recordedById ?? existing?.recorded_by ?? null,
-        paid_at: paidAt,
-        note: input.note !== undefined ? (input.note || null) : (existing?.note ?? null),
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: 'student_id,period' },
-    )
+    .upsert(extendedUpsertPayload, { onConflict: 'student_id,period' })
     .select('id, student_id, period, base_amount, discount_amount, adjustment_amount, amount, paid_amount, currency, status, due_date, payment_method, reference_no, paid_at, note')
     .single()
+
+  // Retry without 0017 optional columns if migration 0017 has not been applied yet
+  if (primaryRes.error && isMissingColumnError(primaryRes.error) && (opts.teacherId !== undefined || opts.classId !== undefined || opts.payerMasked !== undefined)) {
+    primaryRes = await supabase
+      .from('payments')
+      .upsert(baseUpsertPayload, { onConflict: 'student_id,period' })
+      .select('id, student_id, period, base_amount, discount_amount, adjustment_amount, amount, paid_amount, currency, status, due_date, payment_method, reference_no, paid_at, note')
+      .single()
+  }
+
+  // Fallback to 'khqr' if payments_payment_method_check hasn't been expanded to include 'card' yet
+  if (primaryRes.error && isCheckConstraintError(primaryRes.error) && paymentMethod === 'card') {
+    primaryRes = await supabase
+      .from('payments')
+      .upsert({
+        ...baseUpsertPayload,
+        payment_method: 'khqr',
+      }, { onConflict: 'student_id,period' })
+      .select('id, student_id, period, base_amount, discount_amount, adjustment_amount, amount, paid_amount, currency, status, due_date, payment_method, reference_no, paid_at, note')
+      .single()
+  }
 
   let savedRow: Record<string, any>
   if (isMissingColumnError(primaryRes.error) || isCheckConstraintError(primaryRes.error)) {

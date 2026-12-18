@@ -12,6 +12,9 @@ export default defineNuxtConfig({
     sessionSecret: '', // NUXT_SESSION_SECRET
     appUrl: '', // NUXT_APP_URL
     initialAdminTelegramId: '', // NUXT_INITIAL_ADMIN_TELEGRAM_ID
+    paywayMerchantId: '', // NUXT_PAYWAY_MERCHANT_ID (server falls back to PAYWAY_MERCHANT_ID)
+    paywayApiKey: '', // NUXT_PAYWAY_API_KEY (server falls back to PAYWAY_API_KEY)
+    paywayEnv: '', // NUXT_PAYWAY_ENV (server falls back to PAYWAY_ENV)
     abaPaywayMerchantId: '', // NUXT_ABA_PAYWAY_MERCHANT_ID
     abaPaywayApiKey: '', // NUXT_ABA_PAYWAY_API_KEY
     abaPaywayApiUrl: '', // NUXT_ABA_PAYWAY_API_URL

@@ -5,7 +5,7 @@ export default defineEventHandler(async (event) => {
   enforceRateLimit(event, 'payway-webhook', 120, 60 * 1000)
 
   const runtimeCfg = useRuntimeConfig(event)
-  const paywayCfg = resolvePayWayConfigFromRuntime(runtimeCfg as unknown as Record<string, unknown>)
+  const paywayCfg = resolvePayWayConfigFromRuntime(runtimeCfg as unknown as Record<string, unknown>, event)
   if (!paywayCfg) {
     throw createError({ statusCode: 503, message: 'ABA PayWay is not configured.' })
   }

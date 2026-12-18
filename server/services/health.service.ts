@@ -1,6 +1,7 @@
 import type { SystemHealthDTO, SystemHealthTableCheckDTO } from '#shared/types/domain'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { resolvePayWayEndpoints } from '../utils/abaPayway'
+import { resolvePayWayConfigFromRuntime } from './payway.service'
 
 const MONITORED_TABLES: Array<{ table: string, migrationHint: string }> = [
   { table: 'app_users', migrationHint: '0001_init.sql' },
@@ -18,6 +19,7 @@ const MONITORED_TABLES: Array<{ table: string, migrationHint: string }> = [
   { table: 'payway_transactions', migrationHint: '0014_payway_transactions.sql' },
   { table: 'timetable_events', migrationHint: '0015_timetable_events.sql' },
   { table: 'class_session_overrides', migrationHint: '0016_class_overrides_and_announcement_schedule.sql' },
+  { table: 'payment_events', migrationHint: '0017_payway_cards_and_audit.sql' },
 ]
 
 function isMissingTableError(err: { code?: string, message?: string } | null): boolean {
@@ -120,13 +122,11 @@ export async function getSystemHealth(
 
   // Integrations check (booleans & mode only — never secrets)
   const telegramBotConfigured = Boolean(String(runtimeCfg.telegramBotToken ?? '').trim())
-  const paywayMerchant = String(runtimeCfg.abaPaywayMerchantId ?? '').trim()
-  const paywayKey = String(runtimeCfg.abaPaywayApiKey ?? '').trim()
-  const paywayApiUrl = String(runtimeCfg.abaPaywayApiUrl ?? '').trim()
-  const paywayConfigured = Boolean(paywayMerchant && paywayKey)
-  const paywayMode: 'sandbox' | 'live' | 'disabled' = !paywayConfigured
+  const paywayCfg = resolvePayWayConfigFromRuntime(runtimeCfg as Record<string, unknown>)
+  const paywayConfigured = Boolean(paywayCfg)
+  const paywayMode: 'sandbox' | 'live' | 'disabled' = !paywayCfg
     ? 'disabled'
-    : resolvePayWayEndpoints(paywayApiUrl).isSandbox
+    : resolvePayWayEndpoints(paywayCfg.apiUrl, paywayCfg.paywayEnv).isSandbox
       ? 'sandbox'
       : 'live'
   const appUrl = String(runtimeCfg.appUrl ?? '').trim()

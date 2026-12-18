@@ -2,7 +2,7 @@ import type { PaymentStatus } from '#shared/types/domain'
 import { z } from 'zod'
 
 export const paymentMonthSchema = z.string().regex(/^\d{4}-\d{2}$/, 'Invalid month (YYYY-MM)')
-export const paymentMethodSchema = z.enum(['cash', 'bank_transfer', 'khqr'])
+export const paymentMethodSchema = z.enum(['cash', 'bank_transfer', 'khqr', 'card'])
 export const paymentStatusSchema = z.enum(['paid', 'partial', 'unpaid', 'overdue', 'waived'])
 
 export const upsertPaymentSchema = z.object({

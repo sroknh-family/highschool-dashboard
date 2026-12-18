@@ -435,7 +435,7 @@ async function deletePayment(item: PaymentItemDTO) {
   busyStudentId.value = item.studentId
 
   try {
-    const forceFlag = item.referenceNo || item.paymentMethod === 'khqr' ? '?force=1' : ''
+    const forceFlag = item.referenceNo || item.paymentMethod === 'khqr' || item.paymentMethod === 'card' ? '?force=1' : ''
     await $fetch(`/api/payments/${item.paymentId}${forceFlag}`, { method: 'DELETE' })
     invalidateFetchCache('admin-summary')
     invalidateFetchCache('admin-reports-')
