@@ -29,7 +29,7 @@ const breadcrumbs = computed(() => {
 <template>
   <header class="sticky top-0 z-10 flex h-(--header-height) shrink-0 items-center gap-4 border-b bg-background px-4 md:static md:rounded-tl-xl md:rounded-tr-xl md:px-6">
     <div class="flex h-4 min-w-0 flex-1 items-center gap-4">
-      <SidebarTrigger class="pressable" />
+      <SidebarTrigger />
       <Separator orientation="vertical" />
       <BaseBreadcrumbCustom :links="breadcrumbs" />
     </div>

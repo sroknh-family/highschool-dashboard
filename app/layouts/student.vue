@@ -92,9 +92,7 @@ useLiveAuthChanged(async () => {
               </span>
               <span class="truncate">{{ settings.school_name }}</span>
             </NuxtLink>
-            <Transition name="fade-swap" mode="out-in">
-              <span :key="current" class="hidden text-sm font-medium text-muted-foreground lg:block">{{ s(current) }}</span>
-            </Transition>
+            <span class="hidden text-sm font-medium text-muted-foreground lg:block">{{ s(current) }}</span>
             <div class="flex shrink-0 gap-1">
               <NuxtLink
                 v-for="link in shortcuts"
