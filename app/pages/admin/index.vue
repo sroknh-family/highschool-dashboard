@@ -69,25 +69,11 @@ function openReceipt(id: string | null) {
 
 <template>
   <div class="flex flex-col gap-6">
-    <MotionPageHeader
-      :title="t('dashboard.title')"
-      :description="t('dashboard.description')"
-    >
-      <template #actions>
-        <Button variant="outline" class="pressable" as-child>
-          <NuxtLink to="/admin/payments">
-            <Icon name="i-lucide-credit-card" class="mr-2 size-4" />
-            {{ t('dashboard.managePayments') }}
-          </NuxtLink>
-        </Button>
-        <Button class="pressable" as-child>
-          <NuxtLink to="/admin/announcements">
-            <Icon name="i-lucide-megaphone" class="mr-2 size-4" />
-            {{ t('dashboard.postAnnouncement') }}
-          </NuxtLink>
-        </Button>
-      </template>
-    </MotionPageHeader>
+    <DashboardWelcomeHeroRow
+      :slots="summary?.weeklySchedule ?? []"
+      :classes="summary?.classPerformance ?? []"
+      :summary="summary"
+    />
 
     <Alert v-if="error" variant="destructive">
       <Icon name="i-lucide-alert-circle" class="size-4" />
