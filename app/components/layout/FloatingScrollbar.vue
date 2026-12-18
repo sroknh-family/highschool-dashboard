@@ -3,6 +3,8 @@ const props = defineProps<{
   target: HTMLElement | null
 }>()
 
+const route = useRoute()
+
 const railRef = ref<HTMLElement | null>(null)
 const hasOverflow = ref(false)
 const thumbHeight = ref(0)
@@ -12,6 +14,7 @@ const isHoveringRail = ref(false)
 const isDragging = ref(false)
 
 let hideTimer: ReturnType<typeof setTimeout> | undefined
+let routeSyncTimer: ReturnType<typeof setTimeout> | undefined
 let resizeObserver: ResizeObserver | null = null
 let observedContentEl: Element | null = null
 let activeTarget: HTMLElement | null = null
@@ -174,6 +177,13 @@ watch(() => props.target, (el) => {
   attach(el)
 }, { immediate: true })
 
+watch(() => route.fullPath, () => {
+  nextTick(recalculate)
+  if (routeSyncTimer)
+    clearTimeout(routeSyncTimer)
+  routeSyncTimer = setTimeout(recalculate, 180)
+})
+
 onMounted(() => {
   if (props.target) {
     attach(props.target)
@@ -183,6 +193,8 @@ onMounted(() => {
 onBeforeUnmount(() => {
   if (hideTimer)
     clearTimeout(hideTimer)
+  if (routeSyncTimer)
+    clearTimeout(routeSyncTimer)
   detach()
 })
 </script>

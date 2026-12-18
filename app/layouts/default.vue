@@ -144,7 +144,7 @@ useLiveAuthChanged(async () => {
           ref="mainScrollEl"
           class="no-scrollbar flex min-w-0 flex-1 flex-col overflow-x-clip md:min-h-0 md:overflow-y-auto md:overscroll-contain"
         >
-          <div class="@container/main min-w-0 grow overflow-x-clip p-4 lg:p-6">
+          <div class="@container/main min-w-0 grow p-4 lg:p-6">
             <slot />
           </div>
         </div>

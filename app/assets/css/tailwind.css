@@ -239,51 +239,53 @@ button,
 }
 
 /* Lightweight GPU-only motion primitives */
-.page-enter-active,
+.page-enter-active {
+  transition:
+    opacity 280ms var(--ease-smooth),
+    transform 280ms var(--ease-smooth);
+}
+
 .page-leave-active {
   transition:
-    opacity 220ms var(--ease-smooth),
-    transform 220ms var(--ease-smooth);
+    opacity 140ms ease-in,
+    transform 140ms ease-in;
 }
 
 .page-enter-from {
   opacity: 0;
-  transform: translate3d(0, 8px, 0) scale(0.996);
+  transform: translate3d(0, 14px, 0);
 }
 
 .page-leave-to {
   opacity: 0;
-  transform: translate3d(0, -4px, 0) scale(0.996);
+  transform: translate3d(0, -8px, 0);
 }
 
 .layout-enter-active,
 .layout-leave-active {
-  transition:
-    opacity 260ms var(--ease-smooth),
-    transform 260ms var(--ease-smooth);
+  transition: opacity 240ms var(--ease-smooth);
 }
 
 .layout-enter-from,
 .layout-leave-to {
   opacity: 0;
-  transform: scale(0.992);
 }
 
 .list-move {
-  transition: transform 320ms var(--ease-smooth);
+  transition: transform 360ms var(--ease-smooth);
 }
 
 .list-enter-active,
 .list-leave-active {
   transition:
-    opacity 220ms var(--ease-smooth),
-    transform 220ms var(--ease-smooth);
+    opacity 260ms var(--ease-smooth),
+    transform 260ms var(--ease-smooth);
 }
 
 .list-enter-from,
 .list-leave-to {
   opacity: 0;
-  transform: translate3d(0, 8px, 0);
+  transform: translate3d(0, 12px, 0);
 }
 
 .card-list-leave-active {
@@ -291,34 +293,43 @@ button,
   width: 100%;
 }
 
-.fade-swap-enter-active,
-.fade-swap-leave-active {
-  transition:
-    opacity 180ms var(--ease-smooth),
-    transform 180ms var(--ease-smooth);
-}
-
-.fade-swap-enter-from,
-.fade-swap-leave-to {
-  opacity: 0;
-  transform: translate3d(0, 4px, 0);
-}
-
-.tab-swap-enter-active {
+.fade-swap-enter-active {
   transition:
     opacity 220ms var(--ease-smooth),
     transform 220ms var(--ease-smooth);
 }
 
+.fade-swap-leave-active {
+  transition:
+    opacity 120ms ease-in,
+    transform 120ms ease-in;
+}
+
+.fade-swap-enter-from {
+  opacity: 0;
+  transform: translate3d(0, 8px, 0);
+}
+
+.fade-swap-leave-to {
+  opacity: 0;
+  transform: translate3d(0, -4px, 0);
+}
+
+.tab-swap-enter-active {
+  transition:
+    opacity 280ms var(--ease-smooth),
+    transform 280ms var(--ease-smooth);
+}
+
 .tab-swap-leave-active {
   transition:
-    opacity 160ms ease-in,
-    transform 160ms ease-in;
+    opacity 130ms ease-in,
+    transform 130ms ease-in;
 }
 
 .tab-swap-enter-from {
   opacity: 0;
-  transform: translate3d(0, 10px, 0) scale(0.995);
+  transform: translate3d(0, 12px, 0);
 }
 
 .tab-swap-leave-to {
@@ -328,24 +339,24 @@ button,
 
 .hero-text-enter-active {
   transition:
-    opacity 340ms var(--ease-smooth),
-    transform 340ms var(--ease-smooth);
+    opacity 380ms var(--ease-smooth),
+    transform 380ms var(--ease-smooth);
 }
 
 .hero-text-leave-active {
   transition:
-    opacity 220ms ease-in,
-    transform 220ms ease-in;
+    opacity 200ms ease-in,
+    transform 200ms ease-in;
 }
 
 .hero-text-enter-from {
   opacity: 0;
-  transform: translate3d(0, 14px, 0);
+  transform: translate3d(0, 16px, 0);
 }
 
 .hero-text-leave-to {
   opacity: 0;
-  transform: translate3d(0, -10px, 0);
+  transform: translate3d(0, -12px, 0);
 }
 
 .slide-left-enter-active,
@@ -353,28 +364,28 @@ button,
 .slide-right-enter-active,
 .slide-right-leave-active {
   transition:
-    opacity 240ms var(--ease-smooth),
-    transform 240ms var(--ease-smooth);
+    opacity 280ms var(--ease-smooth),
+    transform 280ms var(--ease-smooth);
 }
 
 .slide-left-enter-from {
   opacity: 0;
-  transform: translate3d(16px, 0, 0);
+  transform: translate3d(26px, 0, 0);
 }
 
 .slide-left-leave-to {
   opacity: 0;
-  transform: translate3d(-16px, 0, 0);
+  transform: translate3d(-26px, 0, 0);
 }
 
 .slide-right-enter-from {
   opacity: 0;
-  transform: translate3d(-16px, 0, 0);
+  transform: translate3d(-26px, 0, 0);
 }
 
 .slide-right-leave-to {
   opacity: 0;
-  transform: translate3d(16px, 0, 0);
+  transform: translate3d(26px, 0, 0);
 }
 
 .collapse-grid {
@@ -382,8 +393,8 @@ button,
   grid-template-rows: 0fr;
   opacity: 0;
   transition:
-    grid-template-rows 280ms var(--ease-smooth),
-    opacity 220ms ease;
+    grid-template-rows 320ms var(--ease-smooth),
+    opacity 240ms ease;
 }
 
 .collapse-grid[data-open="true"] {
@@ -461,17 +472,17 @@ button,
 }
 
 .pressable {
-  transition: transform 120ms ease-out;
+  transition: transform 140ms var(--ease-snappy);
 }
 
 .pressable:active:not(:disabled) {
-  transform: scale(0.98);
+  transform: scale(0.985);
 }
 
 @keyframes motion-reveal {
   from {
     opacity: 0;
-    transform: translate3d(0, 10px, 0);
+    transform: translate3d(0, 18px, 0);
   }
 
   to {
@@ -493,7 +504,7 @@ button,
 @keyframes motion-reveal-scale {
   from {
     opacity: 0;
-    transform: scale(0.97);
+    transform: scale(0.95);
   }
 
   to {
@@ -503,36 +514,33 @@ button,
 }
 
 .motion-reveal {
-  animation: motion-reveal 260ms var(--ease-smooth) both;
+  animation: motion-reveal 420ms var(--ease-smooth) both;
 }
 
 .motion-reveal-fade {
-  animation: motion-reveal-fade 240ms var(--ease-smooth) both;
+  animation: motion-reveal-fade 320ms var(--ease-smooth) both;
 }
 
 .motion-reveal-scale {
-  animation: motion-reveal-scale 260ms var(--ease-smooth) both;
+  animation: motion-reveal-scale 380ms var(--ease-smooth) both;
 }
 
 .motion-card {
   transition:
-    transform 220ms var(--ease-smooth),
     border-color 200ms ease,
-    box-shadow 220ms var(--ease-smooth);
+    box-shadow 200ms var(--ease-smooth);
 }
 
 .motion-row {
-  transition:
-    background-color 160ms ease,
-    transform 180ms var(--ease-smooth);
+  transition: background-color 160ms ease;
 }
 
 .motion-pill {
   transition:
-    transform 180ms var(--ease-snappy),
     background-color 180ms ease,
     color 180ms ease,
-    border-color 180ms ease;
+    border-color 180ms ease,
+    box-shadow 180ms ease;
 }
 
 .motion-icon-nudge {
@@ -545,17 +553,12 @@ button,
 
 @media (hover: hover) {
   .motion-card:hover {
-    transform: translate3d(0, -2px, 0);
-    border-color: color-mix(in oklab, var(--foreground) 20%, transparent);
-    box-shadow: 0 8px 24px -14px color-mix(in oklab, var(--foreground) 18%, transparent);
+    border-color: color-mix(in oklab, var(--foreground) 18%, transparent);
+    box-shadow: 0 8px 24px -16px color-mix(in oklab, var(--foreground) 16%, transparent);
   }
 
   .motion-row:hover {
     background-color: color-mix(in oklab, var(--muted) 55%, transparent);
-  }
-
-  .motion-pill:hover:not(:disabled) {
-    transform: translate3d(0, -1px, 0);
   }
 }
 
@@ -586,7 +589,7 @@ button,
 @keyframes tab-panel-in {
   from {
     opacity: 0;
-    transform: translate3d(0, 6px, 0);
+    transform: translate3d(0, 10px, 0);
   }
 
   to {
@@ -627,7 +630,7 @@ button,
 [data-slot="calendar-prev-button"]:active:not(:disabled),
 [data-slot="calendar-cell-trigger"]:active:not(:disabled),
 [data-slot="range-calendar-trigger"]:active:not(:disabled) {
-  transform: scale(0.97);
+  transform: scale(0.985);
 }
 
 [data-slot="tabs-trigger"] {
@@ -639,11 +642,11 @@ button,
 }
 
 [data-slot="tabs-trigger"]:active:not(:disabled) {
-  transform: scale(0.97);
+  transform: scale(0.985);
 }
 
 [data-slot="tabs-content"][data-state="active"] {
-  animation: tab-panel-in 220ms var(--ease-smooth) both;
+  animation: tab-panel-in 280ms var(--ease-smooth) both;
 }
 
 [data-slot="dialog-content"],
@@ -664,16 +667,8 @@ button,
 [data-slot="command-item"],
 [data-slot="context-menu-item"] {
   transition:
-    background-color 160ms var(--ease-smooth),
-    color 160ms var(--ease-smooth),
-    transform 160ms var(--ease-smooth);
-}
-
-[data-slot="dropdown-menu-item"][data-highlighted],
-[data-slot="select-item"][data-highlighted],
-[data-slot="command-item"][data-highlighted],
-[data-slot="context-menu-item"][data-highlighted] {
-  transform: translate3d(2px, 0, 0);
+    background-color 140ms var(--ease-smooth),
+    color 140ms var(--ease-smooth);
 }
 
 [data-slot="input"],
@@ -780,8 +775,6 @@ button,
     transition-duration: 0.01ms !important;
   }
 
-  .motion-card:hover,
-  .motion-pill:hover,
   .group:hover .motion-icon-nudge,
   [data-slot="button"]:active:not(:disabled),
   [data-slot="sidebar-trigger"]:active:not(:disabled),
@@ -790,10 +783,6 @@ button,
   [data-slot="calendar-cell-trigger"]:active:not(:disabled),
   [data-slot="range-calendar-trigger"]:active:not(:disabled),
   [data-slot="tabs-trigger"]:active:not(:disabled),
-  [data-slot="dropdown-menu-item"][data-highlighted],
-  [data-slot="select-item"][data-highlighted],
-  [data-slot="command-item"][data-highlighted],
-  [data-slot="context-menu-item"][data-highlighted],
   [data-slot="sidebar-menu-button"]:active:not(:disabled),
   [data-slot="sidebar-menu-sub-button"]:active:not(:disabled) {
     transform: none !important;

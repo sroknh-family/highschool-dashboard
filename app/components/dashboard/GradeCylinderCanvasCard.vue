@@ -307,12 +307,13 @@ function drawScene(nowMs: number): boolean {
   const cylW = Math.min(48, Math.max(24, stepW * 0.52))
   const rx = cylW / 2
   const ry = Math.max(5.5, Math.min(9.5, rx * 0.36))
-  const effectiveTrackH = Math.max(24, baseY - trackTopY - ry)
+  const bottomCenterY = baseY - ry
+  const effectiveTrackH = Math.max(24, bottomCenterY - trackTopY)
 
   // Colors matching frosted lavender/violet 3D reference in both light and dark modes
   const axisTextColor = isDark ? 'rgba(186, 198, 224, 0.72)' : 'rgba(100, 116, 139, 0.85)'
   const activeAxisTextColor = isDark ? '#e9d5ff' : '#4c1d95'
-  const gridStroke = isDark ? 'rgba(148, 163, 184, 0.09)' : 'rgba(148, 163, 184, 0.14)'
+  const gridStroke = isDark ? 'rgba(148, 163, 184, 0.08)' : 'rgba(148, 163, 184, 0.14)'
 
   // Draw horizontal subtle gridlines + Y ticks
   ctx.font = '500 11px "Geist", system-ui, sans-serif'
@@ -322,7 +323,7 @@ function drawScene(nowMs: number): boolean {
   const ticks = 4
   for (let t = 0; t < ticks; t++) {
     const ratio = t / (ticks - 1)
-    const y = baseY - ratio * effectiveTrackH
+    const y = t === 0 ? baseY : bottomCenterY - ratio * effectiveTrackH
     const val = ratio * currentScaleMax
 
     ctx.strokeStyle = gridStroke
@@ -350,20 +351,20 @@ function drawScene(nowMs: number): boolean {
       ? Math.min(1, Math.max(0, (currentHeights[i] ?? 0) / currentScaleMax))
       : 0
 
-    // 1. Frosted background glass cylinder tube
+    // 1. Frosted background glass cylinder tube (flush with baseY)
     const glassGrad = ctx.createLinearGradient(cx - rx, 0, cx + rx, 0)
     if (isDark) {
-      glassGrad.addColorStop(0, `rgba(168, 85, 247, ${0.06 + wFocus * 0.06})`)
-      glassGrad.addColorStop(0.32, `rgba(216, 180, 254, ${0.11 + wFocus * 0.08})`)
-      glassGrad.addColorStop(1, `rgba(126, 34, 206, ${0.05 + wFocus * 0.05})`)
+      glassGrad.addColorStop(0, `rgba(255, 255, 255, ${0.025 + wFocus * 0.03})`)
+      glassGrad.addColorStop(0.32, `rgba(216, 180, 254, ${0.07 + wFocus * 0.06})`)
+      glassGrad.addColorStop(1, `rgba(255, 255, 255, ${0.015 + wFocus * 0.025})`)
     }
     else {
-      glassGrad.addColorStop(0, `rgba(216, 180, 254, ${0.14 + wFocus * 0.1})`)
-      glassGrad.addColorStop(0.35, `rgba(243, 232, 255, ${0.28 + wFocus * 0.14})`)
-      glassGrad.addColorStop(1, `rgba(192, 132, 252, ${0.12 + wFocus * 0.1})`)
+      glassGrad.addColorStop(0, `rgba(216, 180, 254, ${0.14 + wFocus * 0.08})`)
+      glassGrad.addColorStop(0.35, `rgba(243, 232, 255, ${0.26 + wFocus * 0.14})`)
+      glassGrad.addColorStop(1, `rgba(192, 132, 252, ${0.11 + wFocus * 0.08})`)
     }
 
-    drawCylinderBodyPath(ctx, cx, rx, ry, trackTopY, baseY)
+    drawCylinderBodyPath(ctx, cx, rx, ry, trackTopY, bottomCenterY)
     ctx.fillStyle = glassGrad
     ctx.fill()
 
@@ -371,19 +372,19 @@ function drawScene(nowMs: number): boolean {
     ctx.beginPath()
     ctx.ellipse(cx, trackTopY, rx, ry, 0, 0, Math.PI * 2)
     ctx.fillStyle = isDark
-      ? `rgba(216, 180, 254, ${0.09 + wFocus * 0.14})`
-      : `rgba(233, 213, 255, ${0.32 + wFocus * 0.25})`
+      ? `rgba(216, 180, 254, ${0.065 + wFocus * 0.08})`
+      : `rgba(233, 213, 255, ${0.32 + wFocus * 0.22})`
     ctx.fill()
     ctx.strokeStyle = isDark
-      ? `rgba(216, 180, 254, ${0.18 + wFocus * 0.34})`
-      : `rgba(192, 132, 252, ${0.25 + wFocus * 0.4})`
+      ? `rgba(216, 180, 254, ${0.14 + wFocus * 0.26})`
+      : `rgba(192, 132, 252, ${0.24 + wFocus * 0.36})`
     ctx.lineWidth = 1
     ctx.stroke()
 
     // Subtle glass bottom rim
     ctx.beginPath()
-    ctx.ellipse(cx, baseY, rx, ry, 0, 0, Math.PI)
-    ctx.strokeStyle = isDark ? 'rgba(168, 85, 247, 0.18)' : 'rgba(192, 132, 252, 0.22)'
+    ctx.ellipse(cx, bottomCenterY, rx, ry, 0, 0, Math.PI)
+    ctx.strokeStyle = isDark ? 'rgba(216, 180, 254, 0.13)' : 'rgba(192, 132, 252, 0.22)'
     ctx.lineWidth = 1
     ctx.stroke()
 
@@ -394,17 +395,28 @@ function drawScene(nowMs: number): boolean {
       : Math.max(0, valRatio * effectiveTrackH)
 
     if (fillH > 0.5) {
-      const barTopY = baseY - fillH
+      const barTopY = Math.max(trackTopY, bottomCenterY - fillH)
+
+      if (wFocus > 0.05) {
+        ctx.save()
+        ctx.beginPath()
+        ctx.ellipse(cx, baseY - 1, rx * 1.12, ry * 0.9, 0, 0, Math.PI * 2)
+        ctx.fillStyle = isDark
+          ? `rgba(168, 85, 247, ${0.24 * wFocus})`
+          : `rgba(147, 51, 234, ${0.16 * wFocus})`
+        ctx.fill()
+        ctx.restore()
+      }
 
       // Cylindrical horizontal gradient across the shaft
       const leftHighlight = isDark
-        ? lerpRgba([147, 94, 222, 0.58], [192, 132, 252, 0.98], wFocus)
+        ? lerpRgba([147, 94, 222, 0.55], [192, 132, 252, 0.98], wFocus)
         : lerpRgba([233, 198, 255, 0.88], [178, 102, 248, 0.98], wFocus)
       const midBody = isDark
-        ? lerpRgba([126, 70, 204, 0.52], [168, 85, 247, 0.98], wFocus)
+        ? lerpRgba([126, 70, 204, 0.5], [168, 85, 247, 0.98], wFocus)
         : lerpRgba([221, 174, 253, 0.86], [147, 51, 234, 0.98], wFocus)
       const rightShade = isDark
-        ? lerpRgba([95, 48, 168, 0.48], [126, 34, 206, 0.96], wFocus)
+        ? lerpRgba([95, 48, 168, 0.46], [126, 34, 206, 0.96], wFocus)
         : lerpRgba([206, 152, 247, 0.84], [126, 34, 206, 0.98], wFocus)
 
       const barGrad = ctx.createLinearGradient(cx - rx, 0, cx + rx, 0)
@@ -413,7 +425,7 @@ function drawScene(nowMs: number): boolean {
       barGrad.addColorStop(0.68, midBody)
       barGrad.addColorStop(1, rightShade)
 
-      drawCylinderBodyPath(ctx, cx, rx, ry, barTopY, baseY)
+      drawCylinderBodyPath(ctx, cx, rx, ry, barTopY, bottomCenterY)
       ctx.fillStyle = barGrad
       ctx.fill()
 
@@ -444,10 +456,10 @@ function drawScene(nowMs: number): boolean {
 
     nextHitBoxes.push({
       idx: i,
-      left: cx - Math.max(rx + 6, stepW * 0.42),
-      right: cx + Math.max(rx + 6, stepW * 0.42),
+      left: padLeft + stepW * i,
+      right: padLeft + stepW * (i + 1),
       top: trackTopY - 26,
-      bottom: baseY + 24,
+      bottom: baseY + 28,
     })
   }
 
@@ -665,36 +677,34 @@ onBeforeUnmount(() => {
 
         <!-- Right: Selected Grade Inspector -->
         <div class="flex flex-col justify-between gap-4 rounded-xl border bg-muted/20 p-4 lg:col-span-4">
-          <Transition name="fade-swap" mode="out-in">
-            <div :key="activeBucket.grade" class="space-y-3">
-              <div class="flex items-center justify-between gap-2">
-                <div class="flex items-center gap-2">
-                  <span class="size-2.5 rounded-full bg-violet-600 dark:bg-violet-400" />
-                  <h3 class="text-sm font-semibold text-foreground">
-                    {{ activeBucket.grade }}
-                  </h3>
-                </div>
-                <Badge variant="outline" class="tabular-nums text-[11px]">
-                  {{ activeSharePercent }}% {{ locale === 'km' ? 'នៃសរុប' : 'share' }}
-                </Badge>
+          <div class="space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="size-2.5 rounded-full bg-violet-600 dark:bg-violet-400" />
+                <h3 class="text-sm font-semibold text-foreground">
+                  {{ activeBucket.grade }}
+                </h3>
               </div>
+              <Badge variant="outline" class="tabular-nums text-[11px]">
+                {{ activeSharePercent }}% {{ locale === 'km' ? 'នៃសរុប' : 'share' }}
+              </Badge>
+            </div>
 
-              <div class="divide-y text-xs">
-                <div class="motion-row -mx-2 flex items-center justify-between rounded-md px-2 py-2">
-                  <span class="text-muted-foreground">{{ locale === 'km' ? 'សិស្សសកម្ម' : 'Active Students' }}</span>
-                  <span class="font-semibold text-foreground tabular-nums">{{ activeBucket.studentCount }}</span>
-                </div>
-                <div class="motion-row -mx-2 flex items-center justify-between rounded-md px-2 py-2">
-                  <span class="text-muted-foreground">{{ locale === 'km' ? 'តម្លៃថ្លៃសិក្សាប្រចាំខែ' : 'Monthly Tuition Value' }}</span>
-                  <span class="font-semibold text-foreground tabular-nums">{{ formatMoney(activeBucket.monthlyExpectedUsd, 'USD') }}</span>
-                </div>
-                <div class="motion-row -mx-2 flex items-center justify-between rounded-md px-2 py-2">
-                  <span class="text-muted-foreground">{{ locale === 'km' ? 'ឯកសារសិក្សា' : 'Study Documents' }}</span>
-                  <span class="font-semibold text-foreground tabular-nums">{{ activeBucket.documentCount }}</span>
-                </div>
+            <div class="divide-y text-xs">
+              <div class="motion-row -mx-2 flex items-center justify-between rounded-md px-2 py-2">
+                <span class="text-muted-foreground">{{ locale === 'km' ? 'សិស្សសកម្ម' : 'Active Students' }}</span>
+                <span class="font-semibold text-foreground tabular-nums">{{ activeBucket.studentCount }}</span>
+              </div>
+              <div class="motion-row -mx-2 flex items-center justify-between rounded-md px-2 py-2">
+                <span class="text-muted-foreground">{{ locale === 'km' ? 'តម្លៃថ្លៃសិក្សាប្រចាំខែ' : 'Monthly Tuition Value' }}</span>
+                <span class="font-semibold text-foreground tabular-nums">{{ formatMoney(activeBucket.monthlyExpectedUsd, 'USD') }}</span>
+              </div>
+              <div class="motion-row -mx-2 flex items-center justify-between rounded-md px-2 py-2">
+                <span class="text-muted-foreground">{{ locale === 'km' ? 'ឯកសារសិក្សា' : 'Study Documents' }}</span>
+                <span class="font-semibold text-foreground tabular-nums">{{ activeBucket.documentCount }}</span>
               </div>
             </div>
-          </Transition>
+          </div>
 
           <div class="space-y-3 border-t pt-3">
             <div class="grid grid-cols-6 gap-1">

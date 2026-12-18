@@ -43,12 +43,7 @@ function documentsLinkFor(item: ClassDTO): string {
           </TableHead>
         </TableRow>
       </TableHeader>
-      <TransitionGroup
-        tag="tbody"
-        name="list"
-        data-slot="table-body"
-        class="[&_tr:last-child]:border-0"
-      >
+      <TableBody>
         <TableRow
           v-for="item in items"
           :key="item.id"
@@ -184,7 +179,7 @@ function documentsLinkFor(item: ClassDTO): string {
             </div>
           </TableCell>
         </TableRow>
-      </TransitionGroup>
+      </TableBody>
     </Table>
   </div>
 </template>

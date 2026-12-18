@@ -18,16 +18,14 @@ const displayUser = computed(() => ({
     :side="sidebarConfig.side"
     :variant="sidebarConfig.variant"
   >
-    <SidebarHeader class="motion-reveal-fade">
+    <SidebarHeader>
       <LayoutSidebarNavHeader />
       <LayoutQuickSearch />
     </SidebarHeader>
     <SidebarContent>
       <SidebarGroup
-        v-for="(section, idx) in navMenu"
+        v-for="section in navMenu"
         :key="section.heading"
-        class="motion-reveal"
-        :style="idx > 0 ? { animationDelay: `${idx * 35}ms` } : undefined"
       >
         <SidebarGroupLabel v-if="section.headingKey || section.heading">
           {{ section.headingKey ? t(section.headingKey) : section.heading }}
@@ -39,7 +37,7 @@ const displayUser = computed(() => ({
         />
       </SidebarGroup>
     </SidebarContent>
-    <SidebarFooter class="motion-reveal-fade">
+    <SidebarFooter>
       <LayoutSidebarNavFooter :user="displayUser" @logout="logout" />
     </SidebarFooter>
     <SidebarRail />

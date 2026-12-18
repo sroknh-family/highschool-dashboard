@@ -37,26 +37,22 @@ const isActive = computed(() => {
           @focus="prefetchRouteData(item.link)"
           @click="setOpenMobile(false)"
         >
-          <Icon :name="item.icon || ''" class="motion-safe:transition-transform motion-safe:duration-200 group-hover:scale-105" />
+          <Icon :name="item.icon || ''" />
           <span class="truncate">{{ label }}</span>
-          <Transition name="fade-swap" mode="out-in">
-            <Badge
-              v-if="item.badgeKey === 'pendingApprovals' && pendingApprovalsCount > 0"
-              :key="`approvals-${pendingApprovalsCount}`"
-              variant="destructive"
-              class="ml-auto h-5 min-w-5 justify-center px-1.5 text-[11px] tabular-nums"
-            >
-              {{ pendingApprovalsCount }}
-            </Badge>
-            <Badge
-              v-else-if="item.badgeKey === 'unpaidAlerts' && unpaidAlertsCount > 0"
-              :key="`alerts-${unpaidAlertsCount}`"
-              variant="secondary"
-              class="ml-auto h-5 min-w-5 justify-center px-1.5 text-[11px] tabular-nums"
-            >
-              {{ unpaidAlertsCount }}
-            </Badge>
-          </Transition>
+          <Badge
+            v-if="item.badgeKey === 'pendingApprovals' && pendingApprovalsCount > 0"
+            variant="destructive"
+            class="ml-auto h-5 min-w-5 justify-center px-1.5 text-[11px] tabular-nums"
+          >
+            {{ pendingApprovalsCount }}
+          </Badge>
+          <Badge
+            v-else-if="item.badgeKey === 'unpaidAlerts' && unpaidAlertsCount > 0"
+            variant="secondary"
+            class="ml-auto h-5 min-w-5 justify-center px-1.5 text-[11px] tabular-nums"
+          >
+            {{ unpaidAlertsCount }}
+          </Badge>
         </NuxtLink>
       </SidebarMenuButton>
     </SidebarMenuItem>

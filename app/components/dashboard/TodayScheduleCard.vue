@@ -84,7 +84,7 @@ const activeGrades = computed(() =>
                 :to="`/admin/students?classId=${cls.classId}`"
                 class="motion-row pressable group -mx-1.5 flex items-center justify-between rounded-md px-1.5 py-1.5 transition-colors hover:text-primary"
               >
-                <span class="font-medium text-foreground transition-colors group-hover:text-primary">{{ [cls.subject, cls.grade].filter(Boolean).join(' · ') }}</span>
+                <span class="font-medium text-foreground transition-colors group-hover:text-primary">{{ [cls.subject, cls.grade, cls.groupName].filter(Boolean).join(' · ') || cls.className }}</span>
                 <span class="tabular-nums">{{ cls.scheduleTime }}</span>
               </NuxtLink>
             </TransitionGroup>

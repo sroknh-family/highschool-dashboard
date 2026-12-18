@@ -583,12 +583,7 @@ function paymentStatusVariant(status: string): 'default' | 'secondary' | 'destru
                     </TableHead>
                   </TableRow>
                 </TableHeader>
-                <TransitionGroup
-                  tag="tbody"
-                  name="list"
-                  data-slot="table-body"
-                  class="[&_tr:last-child]:border-0"
-                >
+                <TableBody>
                   <TableRow v-for="p in data.payments" :key="p.id" class="motion-row">
                     <TableCell class="font-medium">
                       {{ p.period.slice(0, 7) }}
@@ -636,7 +631,7 @@ function paymentStatusVariant(status: string): 'default' | 'secondary' | 'destru
                       No payment records yet.
                     </TableCell>
                   </TableRow>
-                </TransitionGroup>
+                </TableBody>
               </Table>
             </CardContent>
           </Card>

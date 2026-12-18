@@ -790,12 +790,7 @@ function handleDocumentsChanged() {
                     </TableHead>
                   </TableRow>
                 </TableHeader>
-                <TransitionGroup
-                  tag="tbody"
-                  name="list"
-                  data-slot="table-body"
-                  class="[&_tr:last-child]:border-0"
-                >
+                <TableBody>
                   <TableRow v-for="doc in group.docs" :key="doc.id" class="motion-row">
                     <TableCell>
                       <div class="flex items-start gap-2.5">
@@ -875,7 +870,7 @@ function handleDocumentsChanged() {
                       </div>
                     </TableCell>
                   </TableRow>
-                </TransitionGroup>
+                </TableBody>
               </Table>
             </Card>
           </section>

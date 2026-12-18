@@ -8,7 +8,7 @@ definePageMeta({
 
 const { t, displayCurrency } = useLocale()
 const { exchangeRateKhr } = useSchoolSettings()
-const { formatDateTime, formatMoney, formatPaymentMethod } = useFormatters()
+const { formatClassLabel, formatDateTime, formatMoney, formatPaymentMethod } = useFormatters()
 
 const { data: summary, pending, error, refresh } = useInstantFetch<AdminSummaryDTO>('/api/admin/summary', {
   key: 'admin-summary',
@@ -314,7 +314,7 @@ function openReceipt(id: string | null) {
                           {{ t('status.overdue') }}
                         </Badge>
                         <span v-if="alert.classes && alert.classes.length > 0" class="text-xs text-muted-foreground">
-                          {{ alert.classes.map(c => c.subject).join(' + ') }}
+                          {{ alert.classes.map(c => formatClassLabel(c)).join(' + ') }}
                         </span>
                       </div>
                     </div>

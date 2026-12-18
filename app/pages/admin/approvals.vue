@@ -406,116 +406,107 @@ async function reviewClassRequest(req: ClassEnrollmentRequestDTO, status: 'appro
               </TableHead>
             </TableRow>
           </TableHeader>
-          <Transition name="fade-swap" mode="out-in">
-            <MotionTableSkeleton v-if="pending && !data" key="loading" :columns="5" :rows="3" />
-            <TransitionGroup
-              v-else
-              key="rows"
-              tag="tbody"
-              name="list"
-              data-slot="table-body"
-              class="[&_tr:last-child]:border-0"
-            >
-              <TableRow v-for="u in pendingUsers" :key="u.id" class="motion-row">
-                <TableCell class="font-medium">
-                  <div>{{ u.name || 'Unnamed User' }}</div>
-                  <div class="text-xs text-muted-foreground">
-                    {{ u.username ? `@${u.username}` : 'No @username' }}
-                  </div>
-                </TableCell>
-                <TableCell class="font-mono text-xs">
-                  {{ u.telegram_id }}
-                </TableCell>
-                <TableCell>
-                  <span v-if="u.role === 'admin'" class="text-xs text-muted-foreground">
-                    Admin account
-                  </span>
-                  <div v-else class="flex flex-wrap items-center gap-2">
-                    <Select
-                      :model-value="linkedStudentIdFor(u.id)"
-                      @update:model-value="val => handleLinkChange(u.id, val)"
-                    >
-                      <SelectTrigger class="w-44">
-                        <SelectValue placeholder="Select student" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="__none__">
-                          Not linked
-                        </SelectItem>
-                        <SelectItem
-                          v-for="st in (data?.students ?? [])"
-                          :key="st.id"
-                          :value="st.id"
-                        >
-                          {{ studentOptionLabel(st) }}
-                        </SelectItem>
-                      </SelectContent>
-                    </Select>
-                    <Button
-                      v-if="u.status === 'approved' && !linkedStudentForUser(u.id)"
-                      size="sm"
-                      variant="secondary"
-                      class="pressable"
-                      :disabled="busyId === u.id"
-                      @click="approveAsStudent(u)"
-                    >
-                      Create Student
-                    </Button>
-                  </div>
-                </TableCell>
-                <TableCell class="text-muted-foreground">
-                  {{ formatDateTime(u.created_at) }}
-                </TableCell>
-                <TableCell class="text-right">
-                  <div class="flex flex-wrap justify-end gap-2">
-                    <Button
-                      size="sm"
-                      class="pressable"
-                      :disabled="busyId === u.id"
-                      @click="approveAsStudent(u)"
-                    >
-                      Approve Student
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      class="pressable"
-                      :disabled="busyId === u.id"
-                      @click="updateUser(u.id, { status: 'approved', role: 'admin' }, 'Approved as admin')"
-                    >
-                      Approve Admin
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      class="pressable text-destructive"
-                      :disabled="busyId === u.id"
-                      @click="updateUser(u.id, { status: 'rejected' }, 'User rejected')"
-                    >
-                      Reject
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      class="pressable text-destructive"
-                      :disabled="busyId === u.id"
-                      @click="requestDeleteUser(u)"
-                    >
-                      Delete
-                    </Button>
-                  </div>
-                </TableCell>
-              </TableRow>
-              <TableRow v-if="pendingUsers.length === 0" key="empty-pending">
-                <TableCell colspan="5">
-                  <MotionEmptyState
-                    illustration="empty-approvals"
-                    description="No pending Telegram approvals."
-                  />
-                </TableCell>
-              </TableRow>
-            </TransitionGroup>
-          </Transition>
+          <MotionTableSkeleton v-if="pending && !data" :columns="5" :rows="3" />
+          <TableBody v-else>
+            <TableRow v-for="u in pendingUsers" :key="u.id" class="motion-row">
+              <TableCell class="font-medium">
+                <div>{{ u.name || 'Unnamed User' }}</div>
+                <div class="text-xs text-muted-foreground">
+                  {{ u.username ? `@${u.username}` : 'No @username' }}
+                </div>
+              </TableCell>
+              <TableCell class="font-mono text-xs">
+                {{ u.telegram_id }}
+              </TableCell>
+              <TableCell>
+                <span v-if="u.role === 'admin'" class="text-xs text-muted-foreground">
+                  Admin account
+                </span>
+                <div v-else class="flex flex-wrap items-center gap-2">
+                  <Select
+                    :model-value="linkedStudentIdFor(u.id)"
+                    @update:model-value="val => handleLinkChange(u.id, val)"
+                  >
+                    <SelectTrigger class="w-44">
+                      <SelectValue placeholder="Select student" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__none__">
+                        Not linked
+                      </SelectItem>
+                      <SelectItem
+                        v-for="st in (data?.students ?? [])"
+                        :key="st.id"
+                        :value="st.id"
+                      >
+                        {{ studentOptionLabel(st) }}
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <Button
+                    v-if="u.status === 'approved' && !linkedStudentForUser(u.id)"
+                    size="sm"
+                    variant="secondary"
+                    class="pressable"
+                    :disabled="busyId === u.id"
+                    @click="approveAsStudent(u)"
+                  >
+                    Create Student
+                  </Button>
+                </div>
+              </TableCell>
+              <TableCell class="text-muted-foreground">
+                {{ formatDateTime(u.created_at) }}
+              </TableCell>
+              <TableCell class="text-right">
+                <div class="flex flex-wrap justify-end gap-2">
+                  <Button
+                    size="sm"
+                    class="pressable"
+                    :disabled="busyId === u.id"
+                    @click="approveAsStudent(u)"
+                  >
+                    Approve Student
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    class="pressable"
+                    :disabled="busyId === u.id"
+                    @click="updateUser(u.id, { status: 'approved', role: 'admin' }, 'Approved as admin')"
+                  >
+                    Approve Admin
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    class="pressable text-destructive"
+                    :disabled="busyId === u.id"
+                    @click="updateUser(u.id, { status: 'rejected' }, 'User rejected')"
+                  >
+                    Reject
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    class="pressable text-destructive"
+                    :disabled="busyId === u.id"
+                    @click="requestDeleteUser(u)"
+                  >
+                    Delete
+                  </Button>
+                </div>
+              </TableCell>
+            </TableRow>
+            <TableRow v-if="pendingUsers.length === 0" key="empty-pending">
+              <TableCell colspan="5">
+                <MotionEmptyState
+                  illustration="empty-approvals"
+                  description="No pending Telegram approvals."
+                />
+              </TableCell>
+            </TableRow>
+          </TableBody>
         </Table>
       </Card>
     </MotionReveal>
@@ -624,90 +615,81 @@ async function reviewClassRequest(req: ClassEnrollmentRequestDTO, status: 'appro
               </TableHead>
             </TableRow>
           </TableHeader>
-          <Transition name="fade-swap" mode="out-in">
-            <MotionTableSkeleton v-if="loadingClassRequests && !classRequests" key="loading" :columns="6" :rows="2" />
-            <TransitionGroup
-              v-else
-              key="rows"
-              tag="tbody"
-              name="list"
-              data-slot="table-body"
-              class="[&_tr:last-child]:border-0"
-            >
-              <TableRow v-for="req in orderedClassRequests" :key="req.id" class="motion-row">
-                <TableCell class="font-medium">
-                  <NuxtLink
-                    v-if="req.student_id"
-                    :to="`/admin/students/${req.student_id}`"
-                    class="hover:underline"
-                  >
-                    {{ req.studentName || req.telegramName || 'Student' }}
-                  </NuxtLink>
-                  <div v-else>
-                    {{ req.studentName || req.telegramName || 'Student' }}
-                  </div>
-                  <div class="text-xs text-muted-foreground">
-                    <span v-if="req.studentCode" class="font-mono">{{ req.studentCode }} · </span>
-                    {{ req.telegramUsername ? `@${req.telegramUsername}` : (req.telegramName || 'Telegram user') }}
-                  </div>
-                </TableCell>
-                <TableCell>
-                  <div class="flex flex-wrap items-center gap-1.5">
-                    <Badge v-if="req.classInfo" variant="outline">
-                      {{ formatClassLabel(req.classInfo) }}
-                    </Badge>
-                    <span v-else class="text-xs text-muted-foreground">Unknown Class</span>
-                  </div>
-                  <div v-if="req.currentClasses && req.currentClasses.length > 0" class="mt-0.5 text-[11px] text-muted-foreground">
-                    Studying: {{ req.currentClasses.map(c => formatClassLabel(c)).join(', ') }}
-                  </div>
-                </TableCell>
-                <TableCell class="max-w-xs truncate text-xs text-muted-foreground">
-                  {{ req.note || '—' }}
-                </TableCell>
-                <TableCell>
-                  <Badge
-                    :variant="req.status === 'approved' ? 'default' : req.status === 'pending' ? 'secondary' : req.status === 'rejected' ? 'destructive' : 'outline'"
-                    class="capitalize"
-                  >
-                    {{ req.status }}
+          <MotionTableSkeleton v-if="loadingClassRequests && !classRequests" :columns="6" :rows="2" />
+          <TableBody v-else>
+            <TableRow v-for="req in orderedClassRequests" :key="req.id" class="motion-row">
+              <TableCell class="font-medium">
+                <NuxtLink
+                  v-if="req.student_id"
+                  :to="`/admin/students/${req.student_id}`"
+                  class="hover:underline"
+                >
+                  {{ req.studentName || req.telegramName || 'Student' }}
+                </NuxtLink>
+                <div v-else>
+                  {{ req.studentName || req.telegramName || 'Student' }}
+                </div>
+                <div class="text-xs text-muted-foreground">
+                  <span v-if="req.studentCode" class="font-mono">{{ req.studentCode }} · </span>
+                  {{ req.telegramUsername ? `@${req.telegramUsername}` : (req.telegramName || 'Telegram user') }}
+                </div>
+              </TableCell>
+              <TableCell>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <Badge v-if="req.classInfo" variant="outline">
+                    {{ formatClassLabel(req.classInfo) }}
                   </Badge>
-                </TableCell>
-                <TableCell class="text-muted-foreground">
-                  {{ formatDateTime(req.created_at) }}
-                </TableCell>
-                <TableCell class="text-right">
-                  <div v-if="req.status === 'pending'" class="flex flex-wrap justify-end gap-2">
-                    <Button
-                      size="sm"
-                      class="pressable"
-                      :disabled="busyRequestId === req.id"
-                      @click="reviewClassRequest(req, 'approved')"
-                    >
-                      {{ t('approvals.approveEnroll') }}
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      class="pressable text-destructive"
-                      :disabled="busyRequestId === req.id"
-                      @click="reviewClassRequest(req, 'rejected')"
-                    >
-                      Reject
-                    </Button>
-                  </div>
-                  <span v-else class="text-xs text-muted-foreground">
-                    {{ req.reviewed_at ? formatDateTime(req.reviewed_at) : 'Reviewed' }}
-                  </span>
-                </TableCell>
-              </TableRow>
-              <TableRow v-if="(!loadingClassRequests || Boolean(classRequests)) && orderedClassRequests.length === 0" key="empty-class-req-desktop">
-                <TableCell colspan="6" class="py-8 text-center text-muted-foreground">
-                  No class enrollment applications yet.
-                </TableCell>
-              </TableRow>
-            </TransitionGroup>
-          </Transition>
+                  <span v-else class="text-xs text-muted-foreground">Unknown Class</span>
+                </div>
+                <div v-if="req.currentClasses && req.currentClasses.length > 0" class="mt-0.5 text-[11px] text-muted-foreground">
+                  Studying: {{ req.currentClasses.map(c => formatClassLabel(c)).join(', ') }}
+                </div>
+              </TableCell>
+              <TableCell class="max-w-xs truncate text-xs text-muted-foreground">
+                {{ req.note || '—' }}
+              </TableCell>
+              <TableCell>
+                <Badge
+                  :variant="req.status === 'approved' ? 'default' : req.status === 'pending' ? 'secondary' : req.status === 'rejected' ? 'destructive' : 'outline'"
+                  class="capitalize"
+                >
+                  {{ req.status }}
+                </Badge>
+              </TableCell>
+              <TableCell class="text-muted-foreground">
+                {{ formatDateTime(req.created_at) }}
+              </TableCell>
+              <TableCell class="text-right">
+                <div v-if="req.status === 'pending'" class="flex flex-wrap justify-end gap-2">
+                  <Button
+                    size="sm"
+                    class="pressable"
+                    :disabled="busyRequestId === req.id"
+                    @click="reviewClassRequest(req, 'approved')"
+                  >
+                    {{ t('approvals.approveEnroll') }}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    class="pressable text-destructive"
+                    :disabled="busyRequestId === req.id"
+                    @click="reviewClassRequest(req, 'rejected')"
+                  >
+                    Reject
+                  </Button>
+                </div>
+                <span v-else class="text-xs text-muted-foreground">
+                  {{ req.reviewed_at ? formatDateTime(req.reviewed_at) : 'Reviewed' }}
+                </span>
+              </TableCell>
+            </TableRow>
+            <TableRow v-if="(!loadingClassRequests || Boolean(classRequests)) && orderedClassRequests.length === 0" key="empty-class-req-desktop">
+              <TableCell colspan="6" class="py-8 text-center text-muted-foreground">
+                No class enrollment applications yet.
+              </TableCell>
+            </TableRow>
+          </TableBody>
         </Table>
       </Card>
     </MotionReveal>
@@ -855,130 +837,121 @@ async function reviewClassRequest(req: ClassEnrollmentRequestDTO, status: 'appro
               </TableHead>
             </TableRow>
           </TableHeader>
-          <Transition name="fade-swap" mode="out-in">
-            <MotionTableSkeleton v-if="pending && !data" key="loading" :columns="6" :rows="3" />
-            <TransitionGroup
-              v-else
-              key="rows"
-              tag="tbody"
-              name="list"
-              data-slot="table-body"
-              class="[&_tr:last-child]:border-0"
-            >
-              <TableRow v-for="u in otherUsers" :key="u.id" class="motion-row">
-                <TableCell class="font-medium">
-                  <div class="flex items-center gap-2">
-                    <span>{{ u.name || 'Unnamed User' }}</span>
-                    <Badge v-if="u.id === data?.currentUserId" variant="outline">
-                      You
-                    </Badge>
-                  </div>
-                  <div class="text-xs text-muted-foreground">
-                    {{ u.username ? `@${u.username}` : 'No @username' }} · {{ u.telegram_id }}
-                  </div>
-                </TableCell>
-                <TableCell>
-                  <Badge variant="secondary" class="capitalize">
-                    {{ u.role }}
+          <MotionTableSkeleton v-if="pending && !data" :columns="6" :rows="3" />
+          <TableBody v-else>
+            <TableRow v-for="u in otherUsers" :key="u.id" class="motion-row">
+              <TableCell class="font-medium">
+                <div class="flex items-center gap-2">
+                  <span>{{ u.name || 'Unnamed User' }}</span>
+                  <Badge v-if="u.id === data?.currentUserId" variant="outline">
+                    You
                   </Badge>
-                </TableCell>
-                <TableCell>
-                  <Badge :variant="u.status === 'approved' ? 'default' : 'destructive'" class="capitalize">
-                    {{ u.status }}
-                  </Badge>
-                </TableCell>
-                <TableCell>
-                  <span v-if="u.role === 'admin'" class="text-xs text-muted-foreground">
-                    Admin account
-                  </span>
-                  <div v-else class="flex flex-wrap items-center gap-2">
-                    <Select
-                      :model-value="linkedStudentIdFor(u.id)"
-                      @update:model-value="val => handleLinkChange(u.id, val)"
-                    >
-                      <SelectTrigger class="w-44">
-                        <SelectValue placeholder="Select student" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="__none__">
-                          Not linked
-                        </SelectItem>
-                        <SelectItem
-                          v-for="st in (data?.students ?? [])"
-                          :key="st.id"
-                          :value="st.id"
-                        >
-                          {{ studentOptionLabel(st) }}
-                        </SelectItem>
-                      </SelectContent>
-                    </Select>
-                    <Button
-                      v-if="u.status === 'approved' && !linkedStudentForUser(u.id)"
-                      size="sm"
-                      variant="secondary"
-                      class="pressable"
-                      :disabled="busyId === u.id"
-                      @click="approveAsStudent(u)"
-                    >
-                      Create Student
-                    </Button>
-                  </div>
-                </TableCell>
-                <TableCell class="text-muted-foreground">
-                  {{ formatDateTime(u.last_login_at) }}
-                </TableCell>
-                <TableCell class="text-right">
-                  <div v-if="u.id !== data?.currentUserId" class="flex flex-wrap justify-end gap-2">
-                    <Button
-                      v-if="u.status !== 'approved'"
-                      size="sm"
-                      variant="outline"
-                      class="pressable"
-                      :disabled="busyId === u.id"
-                      @click="updateUser(u.id, { status: 'approved' }, 'Account approved')"
-                    >
-                      Approve
-                    </Button>
-                    <Button
-                      v-if="u.status === 'approved'"
-                      size="sm"
-                      variant="outline"
-                      class="pressable"
-                      :disabled="busyId === u.id"
-                      @click="updateUser(u.id, { role: u.role === 'admin' ? 'student' : 'admin' }, 'Role updated')"
-                    >
-                      {{ u.role === 'admin' ? 'Make Student' : 'Make Admin' }}
-                    </Button>
-                    <Button
-                      v-if="u.status !== 'rejected'"
-                      size="sm"
-                      variant="ghost"
-                      class="pressable text-destructive"
-                      :disabled="busyId === u.id"
-                      @click="updateUser(u.id, { status: 'rejected' }, 'Access revoked')"
-                    >
-                      Reject
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      class="pressable text-destructive"
-                      :disabled="busyId === u.id"
-                      @click="requestDeleteUser(u)"
-                    >
-                      Delete
-                    </Button>
-                  </div>
-                  <span v-else class="text-xs text-muted-foreground">Current admin</span>
-                </TableCell>
-              </TableRow>
-              <TableRow v-if="(!pending || Boolean(data)) && otherUsers.length === 0" key="empty-other">
-                <TableCell colspan="6" class="py-8 text-center text-muted-foreground">
-                  No approved or rejected users yet.
-                </TableCell>
-              </TableRow>
-            </TransitionGroup>
-          </Transition>
+                </div>
+                <div class="text-xs text-muted-foreground">
+                  {{ u.username ? `@${u.username}` : 'No @username' }} · {{ u.telegram_id }}
+                </div>
+              </TableCell>
+              <TableCell>
+                <Badge variant="secondary" class="capitalize">
+                  {{ u.role }}
+                </Badge>
+              </TableCell>
+              <TableCell>
+                <Badge :variant="u.status === 'approved' ? 'default' : 'destructive'" class="capitalize">
+                  {{ u.status }}
+                </Badge>
+              </TableCell>
+              <TableCell>
+                <span v-if="u.role === 'admin'" class="text-xs text-muted-foreground">
+                  Admin account
+                </span>
+                <div v-else class="flex flex-wrap items-center gap-2">
+                  <Select
+                    :model-value="linkedStudentIdFor(u.id)"
+                    @update:model-value="val => handleLinkChange(u.id, val)"
+                  >
+                    <SelectTrigger class="w-44">
+                      <SelectValue placeholder="Select student" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__none__">
+                        Not linked
+                      </SelectItem>
+                      <SelectItem
+                        v-for="st in (data?.students ?? [])"
+                        :key="st.id"
+                        :value="st.id"
+                      >
+                        {{ studentOptionLabel(st) }}
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <Button
+                    v-if="u.status === 'approved' && !linkedStudentForUser(u.id)"
+                    size="sm"
+                    variant="secondary"
+                    class="pressable"
+                    :disabled="busyId === u.id"
+                    @click="approveAsStudent(u)"
+                  >
+                    Create Student
+                  </Button>
+                </div>
+              </TableCell>
+              <TableCell class="text-muted-foreground">
+                {{ formatDateTime(u.last_login_at) }}
+              </TableCell>
+              <TableCell class="text-right">
+                <div v-if="u.id !== data?.currentUserId" class="flex flex-wrap justify-end gap-2">
+                  <Button
+                    v-if="u.status !== 'approved'"
+                    size="sm"
+                    variant="outline"
+                    class="pressable"
+                    :disabled="busyId === u.id"
+                    @click="updateUser(u.id, { status: 'approved' }, 'Account approved')"
+                  >
+                    Approve
+                  </Button>
+                  <Button
+                    v-if="u.status === 'approved'"
+                    size="sm"
+                    variant="outline"
+                    class="pressable"
+                    :disabled="busyId === u.id"
+                    @click="updateUser(u.id, { role: u.role === 'admin' ? 'student' : 'admin' }, 'Role updated')"
+                  >
+                    {{ u.role === 'admin' ? 'Make Student' : 'Make Admin' }}
+                  </Button>
+                  <Button
+                    v-if="u.status !== 'rejected'"
+                    size="sm"
+                    variant="ghost"
+                    class="pressable text-destructive"
+                    :disabled="busyId === u.id"
+                    @click="updateUser(u.id, { status: 'rejected' }, 'Access revoked')"
+                  >
+                    Reject
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    class="pressable text-destructive"
+                    :disabled="busyId === u.id"
+                    @click="requestDeleteUser(u)"
+                  >
+                    Delete
+                  </Button>
+                </div>
+                <span v-else class="text-xs text-muted-foreground">Current admin</span>
+              </TableCell>
+            </TableRow>
+            <TableRow v-if="(!pending || Boolean(data)) && otherUsers.length === 0" key="empty-other">
+              <TableCell colspan="6" class="py-8 text-center text-muted-foreground">
+                No approved or rejected users yet.
+              </TableCell>
+            </TableRow>
+          </TableBody>
         </Table>
       </Card>
     </MotionReveal>

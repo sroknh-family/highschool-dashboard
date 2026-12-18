@@ -45,13 +45,14 @@ onMounted(async () => {
     if (disposed || !containerRef.value)
       return
 
-    const player = lottieMod.default
+    const player = lottieMod.default ?? lottieMod
     anim = player.loadAnimation({
       container: containerRef.value,
       renderer: 'svg',
       loop: true,
       autoplay: !reduceMotion.value,
-      animationData,
+      // Clone because lottie-web mutates animationData in place across mounts
+      animationData: JSON.parse(JSON.stringify(animationData)),
       rendererSettings: {
         preserveAspectRatio: 'xMidYMid slice',
       },
@@ -91,7 +92,7 @@ onBeforeUnmount(() => {
     />
     <div
       ref="containerRef"
-      class="absolute inset-0 opacity-95 will-change-transform dark:opacity-80"
+      class="absolute inset-0 opacity-100 will-change-transform dark:opacity-95"
       :style="parallaxStyle"
     />
   </div>
