@@ -82,7 +82,7 @@ function createMemorySupabase(seed: Partial<MemoryDb> = {}): SupabaseClient {
 
   const pickFields = (row: Record<string, any>, selectExpr?: string) => {
     const out: Record<string, any> = { ...row }
-    if (selectExpr?.includes('app_users(') && 'app_user_id' in row) {
+    if (/app_users(?:![\w-]+)?\(/.test(selectExpr || '') && 'app_user_id' in row) {
       const linked = db.app_users.find(u => u.id === row.app_user_id) ?? null
       out.app_users = linked
         ? { id: linked.id, name: linked.name, username: linked.username, status: linked.status }

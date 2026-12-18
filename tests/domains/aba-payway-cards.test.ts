@@ -793,4 +793,13 @@ describe('aba PayWay Card acceptance tests (1 through 8)', () => {
     })
     expect(part2.amount).toBe(50)
   })
+
+  it('disambiguates PostgREST students->app_users embed FK after adding teacher_id', () => {
+    const studentsServiceSrc = readFileSync(
+      resolve(process.cwd(), 'server/services/students.service.ts'),
+      'utf-8',
+    )
+    expect(studentsServiceSrc).toContain('app_users!students_app_user_id_fkey(')
+    expect(studentsServiceSrc).not.toMatch(/[^!]app_users\(/)
+  })
 })

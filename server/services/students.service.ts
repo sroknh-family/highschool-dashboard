@@ -23,6 +23,8 @@ import {
 
 const CLASS_MIGRATION_HINT = 'Assigning a class requires running supabase/migrations/0005_class_grade_and_student_class.sql in Supabase SQL Editor first.'
 
+const STUDENT_USER_EMBED = 'app_users!students_app_user_id_fkey(id, name, username, status)'
+
 const FULL_STUDENT_SELECT = 'id, student_code, full_name, gender, contact, parent_phone, address, enrollment_date, study_time, custom_fee_override, discount_amount, is_free_tuition, notes, active, app_user_id, teacher_id, class_id, created_at'
 const FULL_NO_TEACHER_STUDENT_SELECT = 'id, student_code, full_name, gender, contact, parent_phone, address, enrollment_date, study_time, custom_fee_override, discount_amount, is_free_tuition, notes, active, app_user_id, class_id, created_at'
 const FULL_NO_CLASS_STUDENT_SELECT = 'id, student_code, full_name, gender, contact, parent_phone, address, enrollment_date, study_time, custom_fee_override, discount_amount, is_free_tuition, notes, active, app_user_id, created_at'
@@ -211,7 +213,7 @@ export async function listStudents(
     getExchangeRateKhrSafe(supabase),
     supabase
       .from('students')
-      .select(`${FULL_STUDENT_SELECT}, app_users(id, name, username, status)`)
+      .select(`${FULL_STUDENT_SELECT}, ${STUDENT_USER_EMBED}`)
       .order('active', { ascending: false })
       .order('full_name', { ascending: true }),
   ])
@@ -229,7 +231,7 @@ export async function listStudents(
     for (const cols of selects) {
       const res = await supabase
         .from('students')
-        .select(`${cols}, app_users(id, name, username, status)`)
+        .select(`${cols}, ${STUDENT_USER_EMBED}`)
         .order('active', { ascending: false })
         .order('full_name', { ascending: true })
 
@@ -455,7 +457,7 @@ export async function getStudentDetail(supabase: SupabaseClient, studentId: stri
     getExchangeRateKhrSafe(supabase),
     supabase
       .from('students')
-      .select(`${FULL_STUDENT_SELECT}, app_users(id, name, username, status)`)
+      .select(`${FULL_STUDENT_SELECT}, ${STUDENT_USER_EMBED}`)
       .eq('id', studentId)
       .maybeSingle(),
     supabase
@@ -479,7 +481,7 @@ export async function getStudentDetail(supabase: SupabaseClient, studentId: stri
     for (const cols of selects) {
       const res = await supabase
         .from('students')
-        .select(`${cols}, app_users(id, name, username, status)`)
+        .select(`${cols}, ${STUDENT_USER_EMBED}`)
         .eq('id', studentId)
         .maybeSingle()
 
