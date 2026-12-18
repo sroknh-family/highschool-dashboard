@@ -116,6 +116,7 @@ async function handleSave() {
     return
   }
 
+  markLocalMutation(['documents'])
   saving.value = true
   try {
     await $fetch(`/api/documents/${props.document.id}`, {

@@ -23,7 +23,11 @@ async function checkStatus(silent = false) {
   checking.value = true
   try {
     await refresh()
-    if (user.value?.status === 'approved') {
+    if (!user.value) {
+      await navigateTo('/login')
+      return
+    }
+    if (user.value.status === 'approved') {
       toast.success('Your account has been approved!')
       await navigateTo(user.value.role === 'admin' ? '/admin' : '/student')
       return

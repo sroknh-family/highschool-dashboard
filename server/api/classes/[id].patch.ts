@@ -7,6 +7,6 @@ export default defineEventHandler(async (event) => {
   const id = parseUuidParam(event, 'id')
   const body = await parseBody(event, updateClassSchema)
   const res = await updateClass(createSupabaseAdmin(event), id, body)
-  publishRealtimeTopics(event, ['classes', 'documents', 'students', 'payments'])
+  publishRealtimeTopics(event, ['classes', 'documents', 'students', 'payments', 'announcements'])
   return res
 })

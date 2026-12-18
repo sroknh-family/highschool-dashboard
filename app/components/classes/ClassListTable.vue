@@ -102,7 +102,7 @@ function documentsLinkFor(item: ClassDTO): string {
                 {{ performanceByClassId.get(item.id)!.paidCount }}/{{ performanceByClassId.get(item.id)!.studentCount }} paid
                 <NuxtLink
                   v-if="performanceByClassId.get(item.id)!.unpaidCount > 0"
-                  :to="`/admin/payments?classId=${item.id}&status=unpaid`"
+                  :to="`/admin/payments?classId=${item.id}&status=outstanding`"
                   class="ml-1 font-medium text-amber-600 hover:underline dark:text-amber-400"
                 >
                   · {{ performanceByClassId.get(item.id)!.unpaidCount }} unpaid

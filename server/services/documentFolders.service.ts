@@ -209,7 +209,7 @@ export async function listDocumentFolders(
         continue
       if (!opts.publicOnly && allowedClassSet && allowedGradeSet) {
         const folderScope = folderScopes.get(typed.folder_id)
-        const docClassId = typed.class_id ?? (typed.grade ? null : (folderScope?.class_id ?? null))
+        const docClassId = typed.class_id ?? folderScope?.class_id ?? null
         const docGrade = typed.grade
           ?? (typed.class_id ? (classMap.get(typed.class_id)?.grade ?? null) : null)
           ?? (folderScope?.grade ?? null)
@@ -448,11 +448,9 @@ export async function updateDocumentFolder(
 }
 
 export async function deleteDocumentFolder(supabase: SupabaseClient, id: string) {
-  const { data: folder, error: lookupErr } = await supabase
+  const { data: allFolders, error: lookupErr } = await supabase
     .from('document_folders')
-    .select('id, parent_id')
-    .eq('id', id)
-    .maybeSingle()
+    .select('id, parent_id, is_public, class_id, grade')
 
   if (isMissingFoldersSchemaError(lookupErr)) {
     throw createError({ statusCode: 400, message: FOLDER_MIGRATION_HINT })
@@ -460,28 +458,96 @@ export async function deleteDocumentFolder(supabase: SupabaseClient, id: string)
   if (lookupErr) {
     throw createError({ statusCode: 500, message: lookupErr.message })
   }
+
+  const folderRows = (allFolders ?? []) as Array<{
+    id: string
+    parent_id: string | null
+    is_public: boolean
+    class_id: string | null
+    grade: string | null
+  }>
+  const folder = folderRows.find(f => f.id === id)
   if (!folder) {
     throw createError({ statusCode: 404, message: 'Folder not found' })
   }
 
-  const targetParentId = (folder as { parent_id?: string | null }).parent_id ?? null
+  const targetParentId = folder.parent_id ?? null
+  const classMap = await listClassSummariesMap(supabase)
+  const effectiveScopes = computeEffectiveFolderScopes(folderRows, classMap)
+  const deletedScope = effectiveScopes.get(id)
 
-  const { error: moveChildrenErr } = await supabase
-    .from('document_folders')
-    .update({ parent_id: targetParentId, updated_at: new Date().toISOString() })
-    .eq('parent_id', id)
+  const now = new Date().toISOString()
+  const childFolders = folderRows.filter(f => f.parent_id === id)
+  if (childFolders.length > 0) {
+    if (deletedScope && !deletedScope.is_public && (deletedScope.class_id || deletedScope.grade)) {
+      for (const child of childFolders) {
+        const childPatch: Record<string, unknown> = {
+          parent_id: targetParentId,
+          updated_at: now,
+        }
+        if (!child.is_public && !child.class_id) {
+          if (deletedScope.class_id)
+            childPatch.class_id = deletedScope.class_id
+          if (!child.grade && deletedScope.grade)
+            childPatch.grade = deletedScope.grade
+        }
+        const { error: moveChildErr } = await supabase
+          .from('document_folders')
+          .update(childPatch)
+          .eq('id', child.id)
+        if (moveChildErr) {
+          throw createError({ statusCode: 500, message: moveChildErr.message })
+        }
+      }
+    }
+    else {
+      const { error: moveChildrenErr } = await supabase
+        .from('document_folders')
+        .update({ parent_id: targetParentId, updated_at: now })
+        .eq('parent_id', id)
 
-  if (moveChildrenErr) {
-    throw createError({ statusCode: 500, message: moveChildrenErr.message })
+      if (moveChildrenErr) {
+        throw createError({ statusCode: 500, message: moveChildrenErr.message })
+      }
+    }
   }
 
-  const { error: moveDocsErr } = await supabase
-    .from('documents')
-    .update({ folder_id: targetParentId })
-    .eq('folder_id', id)
+  if (deletedScope && !deletedScope.is_public && (deletedScope.class_id || deletedScope.grade)) {
+    const { data: childDocs, error: docsLookupErr } = await supabase
+      .from('documents')
+      .select('id, is_public, class_id, grade')
+      .eq('folder_id', id)
 
-  if (moveDocsErr && !isMissingFoldersSchemaError(moveDocsErr)) {
-    throw createError({ statusCode: 500, message: moveDocsErr.message })
+    if (docsLookupErr && !isMissingFoldersSchemaError(docsLookupErr)) {
+      throw createError({ statusCode: 500, message: docsLookupErr.message })
+    }
+
+    for (const doc of (childDocs ?? []) as Array<{ id: string, is_public?: boolean | null, class_id?: string | null, grade?: string | null }>) {
+      const docPatch: Record<string, unknown> = { folder_id: targetParentId }
+      if (!doc.is_public && !doc.class_id) {
+        if (deletedScope.class_id)
+          docPatch.class_id = deletedScope.class_id
+        if (!doc.grade && deletedScope.grade)
+          docPatch.grade = deletedScope.grade
+      }
+      const { error: moveDocErr } = await supabase
+        .from('documents')
+        .update(docPatch)
+        .eq('id', doc.id)
+      if (moveDocErr && !isMissingFoldersSchemaError(moveDocErr)) {
+        throw createError({ statusCode: 500, message: moveDocErr.message })
+      }
+    }
+  }
+  else {
+    const { error: moveDocsErr } = await supabase
+      .from('documents')
+      .update({ folder_id: targetParentId })
+      .eq('folder_id', id)
+
+    if (moveDocsErr && !isMissingFoldersSchemaError(moveDocsErr)) {
+      throw createError({ statusCode: 500, message: moveDocsErr.message })
+    }
   }
 
   const { error: deleteErr } = await supabase

@@ -13,13 +13,16 @@ const authChangeListeners = new Set<() => void>()
 const liveStatus = ref<LiveSyncStatus>('connecting')
 
 const LOCAL_ECHO_SUPPRESS_MS = 1_200
+const PONG_TIMEOUT_MS = 6_000
 
 let started = false
 let subscriberCount = 0
 let ws: WebSocket | null = null
 let heartbeatTimer: ReturnType<typeof setInterval> | undefined
+let pongTimer: ReturnType<typeof setTimeout> | undefined
 let reconnectTimer: ReturnType<typeof setTimeout> | undefined
 let pollTimer: ReturnType<typeof setTimeout> | undefined
+let hiddenAt = 0
 let retryDelayMs = INITIAL_RETRY_MS
 let consecutiveWsFailures = 0
 let hasConnectedOnce = false
@@ -27,6 +30,7 @@ let pollInFlight = false
 let pollHasBaseline = false
 let lastRevisions: Partial<Record<LiveTopic, string>> = {}
 let lastLocalMutationAt = 0
+let lastUntypedLocalMutationAt = 0
 const lastLocalMutationByTopic = new Map<LiveTopic, number>()
 let authRevoked = false
 let channel: BroadcastChannel | null = null
@@ -40,6 +44,7 @@ const TOPIC_CACHE_PREFIXES: Record<LiveTopic, string[]> = {
   schedule: ['admin-schedule', 'student-schedule', 'admin-summary'],
   classes: ['admin-classes', 'student-classes', 'admin-class-requests', 'admin-pending-class-requests', 'student-class-catalog', 'admin-documents', 'student-documents', 'admin-document-folders', 'student-document-folders', 'admin-students', 'student-', 'payments-', 'admin-summary', 'admin-approvals', 'admin-reports-', 'student-me', 'admin-timetable-overrides', 'student-timetable-overrides'],
   settings: ['school-settings-api', 'payments-', 'admin-summary', 'admin-reports-', 'student-me'],
+  timetable: ['admin-timetable'],
 }
 
 function invalidateTopics(topics: LiveTopic[]) {
@@ -80,6 +85,10 @@ function clearTimers() {
   if (heartbeatTimer) {
     clearInterval(heartbeatTimer)
     heartbeatTimer = undefined
+  }
+  if (pongTimer) {
+    clearTimeout(pongTimer)
+    pongTimer = undefined
   }
   if (reconnectTimer) {
     clearTimeout(reconnectTimer)
@@ -164,16 +173,44 @@ function buildWsUrl(): string {
   return `${proto}//${window.location.host}/api/ws`
 }
 
+function clearPongWatchdog() {
+  if (pongTimer) {
+    clearTimeout(pongTimer)
+    pongTimer = undefined
+  }
+}
+
+function sendPingWithWatchdog() {
+  if (!ws || ws.readyState !== WebSocket.OPEN || document.hidden)
+    return
+  const socket = ws
+  try {
+    socket.send(JSON.stringify({ type: 'ping' }))
+  }
+  catch {
+    return
+  }
+  clearPongWatchdog()
+  pongTimer = setTimeout(() => {
+    pongTimer = undefined
+    if (ws !== socket)
+      return
+    ws = null
+    try {
+      socket.close(4000, 'Heartbeat timeout')
+    }
+    catch {}
+    liveStatus.value = 'offline'
+    scheduleFallbackPoll(500)
+    scheduleReconnect()
+  }, PONG_TIMEOUT_MS)
+}
+
 function startHeartbeat() {
   if (heartbeatTimer)
     clearInterval(heartbeatTimer)
   heartbeatTimer = setInterval(() => {
-    if (ws && ws.readyState === WebSocket.OPEN && !document.hidden) {
-      try {
-        ws.send(JSON.stringify({ type: 'ping' }))
-      }
-      catch {}
-    }
+    sendPingWithWatchdog()
   }, HEARTBEAT_MS)
 }
 
@@ -193,10 +230,10 @@ function scheduleReconnect() {
 }
 
 function refreshSubscribedTopics() {
-  const activeTopics = Array.from(topicListeners.keys())
+  invalidateTopics(Object.keys(TOPIC_CACHE_PREFIXES) as LiveTopic[])
+  const activeTopics = [...new Set([...topicListeners.keys(), ...localTopicListeners.keys()])]
   if (activeTopics.length === 0)
     return
-  invalidateTopics(activeTopics)
   dispatchTopicCallbacks(activeTopics)
 }
 
@@ -227,8 +264,8 @@ function connectWebSocket() {
   catch {
     consecutiveWsFailures++
     liveStatus.value = 'offline'
-    if (consecutiveWsFailures >= 3)
-      scheduleFallbackPoll()
+    if (consecutiveWsFailures >= 1)
+      scheduleFallbackPoll(2_000)
     scheduleReconnect()
     return
   }
@@ -255,15 +292,32 @@ function connectWebSocket() {
       return
 
     if (msg.type === 'ready') {
+      clearPongWatchdog()
       const wasReconnect = hasConnectedOnce
       hasConnectedOnce = true
       consecutiveWsFailures = 0
       retryDelayMs = INITIAL_RETRY_MS
       liveStatus.value = 'live'
-      stopFallbackPolling()
+      if (msg.upstreamOk === false) {
+        scheduleFallbackPoll(2_000)
+      }
+      else {
+        stopFallbackPolling()
+      }
       if (wasReconnect) {
         refreshSubscribedTopics()
         dispatchAuthCallbacks()
+      }
+      return
+    }
+
+    if (msg.type === 'pong') {
+      clearPongWatchdog()
+      if (msg.upstreamOk === false) {
+        scheduleFallbackPoll(2_000)
+      }
+      else if (msg.upstreamOk === true) {
+        stopFallbackPolling()
       }
       return
     }
@@ -273,7 +327,7 @@ function connectWebSocket() {
         return
       const now = Date.now()
       const freshTopics = msg.topics.filter(
-        topic => now - (lastLocalMutationByTopic.get(topic) ?? 0) >= LOCAL_ECHO_SUPPRESS_MS,
+        topic => now - Math.max(lastUntypedLocalMutationAt, lastLocalMutationByTopic.get(topic) ?? 0) >= LOCAL_ECHO_SUPPRESS_MS,
       )
       if (freshTopics.length === 0)
         return
@@ -287,7 +341,7 @@ function connectWebSocket() {
       if (Array.isArray(msg.topics) && msg.topics.length > 0) {
         const now = Date.now()
         const freshTopics = msg.topics.filter(
-          topic => now - (lastLocalMutationByTopic.get(topic) ?? 0) >= LOCAL_ECHO_SUPPRESS_MS,
+          topic => now - Math.max(lastUntypedLocalMutationAt, lastLocalMutationByTopic.get(topic) ?? 0) >= LOCAL_ECHO_SUPPRESS_MS,
         )
         if (freshTopics.length > 0) {
           invalidateTopics(freshTopics)
@@ -301,6 +355,7 @@ function connectWebSocket() {
   socket.onclose = (ev) => {
     if (ws === socket)
       ws = null
+    clearPongWatchdog()
     if (heartbeatTimer) {
       clearInterval(heartbeatTimer)
       heartbeatTimer = undefined
@@ -316,8 +371,8 @@ function connectWebSocket() {
 
     consecutiveWsFailures++
     liveStatus.value = document.hidden ? 'paused' : 'offline'
-    if (consecutiveWsFailures >= 3)
-      scheduleFallbackPoll()
+    if (consecutiveWsFailures >= 1)
+      scheduleFallbackPoll(2_000)
     scheduleReconnect()
   }
 
@@ -330,6 +385,9 @@ function handleVisibilityOrFocus() {
   if (!import.meta.client || subscriberCount <= 0 || authRevoked)
     return
   if (document.hidden) {
+    if (!hiddenAt)
+      hiddenAt = Date.now()
+    clearPongWatchdog()
     if (reconnectTimer) {
       clearTimeout(reconnectTimer)
       reconnectTimer = undefined
@@ -342,12 +400,15 @@ function handleVisibilityOrFocus() {
     return
   }
 
+  const wasHiddenMs = hiddenAt ? Date.now() - hiddenAt : 0
+  hiddenAt = 0
+  if (wasHiddenMs >= 10_000) {
+    refreshSubscribedTopics()
+  }
+
   if (ws && ws.readyState === WebSocket.OPEN) {
     liveStatus.value = 'live'
-    try {
-      ws.send(JSON.stringify({ type: 'ping' }))
-    }
-    catch {}
+    sendPingWithWatchdog()
     return
   }
 
@@ -418,9 +479,12 @@ export function markLocalMutation(topics?: LiveTopic[]) {
     return
   const now = Date.now()
   lastLocalMutationAt = now
-  if (Array.isArray(topics)) {
+  if (Array.isArray(topics) && topics.length > 0) {
     for (const topic of topics)
       lastLocalMutationByTopic.set(topic, now)
+  }
+  else {
+    lastUntypedLocalMutationAt = now
   }
 }
 

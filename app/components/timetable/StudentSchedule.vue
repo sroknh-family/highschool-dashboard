@@ -11,8 +11,8 @@ import {
   getWeekDates,
   markOverlappingOccurrences,
   parseLocalIsoDate,
-  toLocalIsoDate,
 } from '#shared/utils/timetable'
+import { cambodiaClock } from '~/utils/studentSchedule'
 
 const props = withDefaults(defineProps<{
   classes: ClassDTO[]
@@ -33,7 +33,7 @@ const { t, locale } = useLocale()
 const route = useRoute()
 const router = useRouter()
 
-const todayIso = toLocalIsoDate(new Date())
+const todayIso = cambodiaClock(new Date()).date
 const selectedDate = ref<string>(
   typeof route.query.date === 'string' && parseLocalIsoDate(route.query.date)
     ? route.query.date

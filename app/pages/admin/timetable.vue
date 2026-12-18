@@ -222,7 +222,7 @@ async function handleRestoreOverride(overrideId: string) {
 </script>
 
 <template>
-  <div class="flex h-[calc(100dvh-var(--header-height)-2rem)] min-h-[540px] flex-col gap-3 lg:h-[calc(100dvh-var(--header-height)-3rem)]">
+  <div class="flex h-[calc(100dvh-var(--header-height)-2rem)] min-h-[540px] flex-col gap-3 md:h-[calc(100svh-var(--header-height)-3rem)] lg:h-[calc(100svh-var(--header-height)-4rem)]">
     <!-- Single Unified Toolbar -->
     <div class="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-xl border bg-card px-3.5 py-2.5 shadow-xs">
       <div class="flex flex-wrap items-center gap-2 sm:gap-3">

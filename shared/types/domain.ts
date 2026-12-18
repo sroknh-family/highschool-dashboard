@@ -16,6 +16,7 @@ export type LiveTopic
     | 'schedule'
     | 'classes'
     | 'settings'
+    | 'timetable'
 
 export interface LivePulseDTO {
   role: UserRole
@@ -24,10 +25,10 @@ export interface LivePulseDTO {
 }
 
 export type WsServerMessage
-  = | { type: 'ready', role: UserRole, status: UserStatus, serverTime: string }
+  = | { type: 'ready', role: UserRole, status: UserStatus, serverTime: string, upstreamOk?: boolean }
     | { type: 'topics', topics: LiveTopic[], ts: number }
     | { type: 'auth_changed', topics?: LiveTopic[], ts: number }
-    | { type: 'pong', ts: number }
+    | { type: 'pong', ts: number, upstreamOk?: boolean }
 
 export interface LinkedUserSummary {
   id: string

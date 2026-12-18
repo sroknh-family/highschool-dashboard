@@ -2,7 +2,7 @@
 import type { ClassDTO, PaymentItemDTO, ReceiptDTO, StudentDetailDTO } from '#shared/types/domain'
 import type { StudentFormSubmitPayload } from '~/components/students/StudentFormDialog.vue'
 import { resolvePaymentState } from '#shared/schemas/payments'
-import { calculateEffectiveTuition, isPaymentOverdue } from '#shared/utils/tuition'
+import { calculateEffectiveTuition, isPaymentOverdue, sumClassesTuition } from '#shared/utils/tuition'
 import { toast } from 'vue-sonner'
 
 definePageMeta({
@@ -12,6 +12,7 @@ definePageMeta({
 const route = useRoute()
 const studentId = computed(() => String(route.params.id))
 const { t } = useLocale()
+const { exchangeRateKhr } = useSchoolSettings()
 const { formatMoney, formatDate, formatClassLabel, formatPaymentMethod } = useFormatters()
 
 const { data, pending, error, refresh } = useInstantFetch<StudentDetailDTO>(
@@ -46,9 +47,9 @@ function openRecordPayment() {
     return
   const stu = data.value.student
   const existing = data.value.payments.find(p => p.period.slice(0, 7) === currentMonth)
-  const totalClassPrice = stu.classes.reduce((sum, c) => sum + c.price, 0)
+  const summedClasses = sumClassesTuition(stu.classes, { exchangeRateKhr: exchangeRateKhr.value })
   const tuition = calculateEffectiveTuition({
-    classPrice: totalClassPrice,
+    classPrice: summedClasses.total,
     customFeeOverride: stu.custom_fee_override,
     discountAmount: stu.discount_amount,
     isFreeTuition: stu.is_free_tuition,
@@ -89,7 +90,7 @@ function openRecordPayment() {
     amount: resolved.amount,
     paidAmount: resolved.paidAmount,
     remaining: resolved.remaining,
-    currency: existing?.currency || stu.classes[0]?.currency || stu.classInfo?.currency || 'USD',
+    currency: existing?.currency || summedClasses.currency || stu.classInfo?.currency || 'USD',
     status: resolved.status,
     dueDate: existing?.due_date ?? null,
     isOverdue: isPaymentOverdue(resolved.status, existing?.due_date ?? null, todayIso),
@@ -426,17 +427,17 @@ function paymentStatusVariant(status: string): 'default' | 'secondary' | 'destru
                 {{ data.student.classes.length > 1 ? `Classes (${data.student.classes.length})` : 'Class Monthly Price' }}
               </span>
               <span class="text-right tabular-nums">
-                {{ formatMoney(data.student.classes.reduce((s, c) => s + c.price, 0), data.student.classes[0]?.currency || 'USD') }}
+                {{ formatMoney(sumClassesTuition(data.student.classes, { exchangeRateKhr }).total, sumClassesTuition(data.student.classes, { exchangeRateKhr }).currency) }}
               </span>
 
               <span class="text-muted-foreground">{{ t('students.customFee') }}</span>
               <span class="text-right tabular-nums">
-                {{ data.student.custom_fee_override !== null ? formatMoney(data.student.custom_fee_override, data.student.classes[0]?.currency || 'USD') : '—' }}
+                {{ data.student.custom_fee_override !== null ? formatMoney(data.student.custom_fee_override, sumClassesTuition(data.student.classes, { exchangeRateKhr }).currency) : '—' }}
               </span>
 
               <span class="text-muted-foreground">{{ t('students.discount') }}</span>
               <span class="text-right tabular-nums">
-                -{{ formatMoney(data.student.discount_amount, data.student.classes[0]?.currency || 'USD') }}
+                -{{ formatMoney(data.student.discount_amount, sumClassesTuition(data.student.classes, { exchangeRateKhr }).currency) }}
               </span>
 
               <span class="text-muted-foreground">{{ t('students.freeTuition') }}</span>
@@ -450,7 +451,7 @@ function paymentStatusVariant(status: string): 'default' | 'secondary' | 'destru
             <div class="flex items-center justify-between rounded-lg border bg-primary/5 px-4 py-3">
               <span class="font-medium">{{ t('students.effectiveFee') }}</span>
               <span class="text-lg font-bold text-primary tabular-nums">
-                {{ data.student.is_free_tuition ? t('status.waived') : formatMoney(data.student.effectiveMonthlyFee, data.student.classes[0]?.currency || 'USD') }}
+                {{ data.student.is_free_tuition ? t('status.waived') : formatMoney(data.student.effectiveMonthlyFee, sumClassesTuition(data.student.classes, { exchangeRateKhr }).currency) }}
               </span>
             </div>
           </CardContent>

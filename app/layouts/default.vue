@@ -5,8 +5,15 @@ import { toast } from 'vue-sonner'
 const { user, refresh } = useAuth()
 const { refreshSettings } = useSchoolSettings()
 const { formatMoney } = useFormatters()
+const route = useRoute()
+const router = useRouter()
 const nuxtApp = useNuxtApp()
 const summaryPayload = useNuxtData<AdminSummaryDTO>('admin-summary')
+const mainScrollEl = ref<HTMLElement | null>(null)
+
+useKeyChord('g', 'h', () => {
+  void router.push('/admin')
+})
 
 let summaryRefreshTimer: ReturnType<typeof setTimeout> | undefined
 let summaryBaselineSet = false
@@ -74,6 +81,12 @@ watch(() => summaryPayload.data.value, (val) => {
   }
 }, { immediate: true })
 
+watch(() => route.path, () => {
+  if (!route.hash && mainScrollEl.value) {
+    mainScrollEl.value.scrollTop = 0
+  }
+})
+
 onMounted(() => {
   void refreshSettings()
   if (!summaryPayload.data.value) {
@@ -117,16 +130,19 @@ useLiveAuthChanged(async () => {
 </script>
 
 <template>
-  <SidebarProvider>
+  <SidebarProvider class="md:h-svh md:overflow-hidden">
     <LayoutAppSidebar />
-    <SidebarInset class="min-w-0 overflow-x-clip">
+    <SidebarInset class="min-w-0 overflow-x-clip md:min-h-0 md:overflow-hidden">
       <LayoutHeader>
         <div class="flex items-center gap-2">
           <MotionLiveClock class="hidden sm:flex" />
           <LayoutHeaderControls />
         </div>
       </LayoutHeader>
-      <div class="flex min-w-0 flex-1 flex-col">
+      <div
+        ref="mainScrollEl"
+        class="flex min-w-0 flex-1 flex-col md:min-h-0 md:overflow-y-auto md:overscroll-contain"
+      >
         <div class="@container/main min-w-0 grow p-4 lg:p-6">
           <slot />
         </div>

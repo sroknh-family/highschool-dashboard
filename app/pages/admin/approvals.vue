@@ -108,7 +108,7 @@ async function updateUser(
     invalidateFetchCache('payments-')
     invalidateFetchCache('admin-reports-')
     invalidateFetchCache('student-')
-    notifyLiveChange(['approvals', 'students'])
+    notifyLiveChange(['approvals', 'students', 'classes', 'payments'])
     void refresh()
     toast.success(successMessage)
   }
@@ -164,10 +164,14 @@ async function confirmDeleteUser() {
     await $fetch(`/api/approvals/${user.id}${includeStudent ? '?deleteStudent=1' : ''}`, { method: 'DELETE' })
     deletingUser.value = null
     invalidateFetchCache('admin-approvals')
+    invalidateFetchCache('admin-class-requests')
+    invalidateFetchCache('admin-pending-class-requests')
     invalidateFetchCache('admin-summary')
     invalidateFetchCache('admin-students')
+    invalidateFetchCache('admin-classes')
     invalidateFetchCache('payments-')
-    notifyLiveChange(['approvals', 'students', 'payments'])
+    invalidateFetchCache('admin-reports-')
+    notifyLiveChange(['approvals', 'students', 'classes', 'payments'])
     toast.success(`Deleted ${user.name || user.telegram_id}`)
   }
   catch (err: any) {

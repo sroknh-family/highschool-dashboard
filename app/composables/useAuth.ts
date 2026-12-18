@@ -52,6 +52,7 @@ export function useAuth() {
     fetchedAt.value = 0
     user.value = null
     clearNuxtData()
+    invalidateFetchCache()
     await navigateTo('/login')
   }
 

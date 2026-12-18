@@ -146,7 +146,7 @@ export function useInstantFetch<T>(
     lazy: true,
     dedupe: 'cancel',
     getCachedData(key, nuxtApp, ctx) {
-      if (opts.hydrateFromPayload && nuxtApp.isHydrating)
+      if (opts.hydrateFromPayload && nuxtApp.isHydrating && (!ctx?.cause || ctx.cause === 'initial'))
         return nuxtApp.payload.data[key]
       if (!import.meta.client)
         return undefined

@@ -35,11 +35,6 @@ useSeoMeta({
   ogTitle: pageTitle,
   ogDescription: description,
 })
-
-const router = useRouter()
-useKeyChord('g', 'h', () => {
-  void router.push('/admin')
-})
 </script>
 
 <template>

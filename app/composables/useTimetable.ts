@@ -109,6 +109,10 @@ export function useTimetable() {
     key: 'admin-summary',
   })
 
+  useLiveTopics(['timetable'], () => {
+    void refreshEvents()
+  })
+
   useLiveTopics(['classes', 'payments', 'students', 'announcements'], () => {
     void refreshClasses()
     void refreshOverrides()
@@ -203,6 +207,7 @@ export function useTimetable() {
   }
 
   async function createEvent(payload: CreateTimetableEventInput): Promise<TimetableEventDTO | null> {
+    markLocalMutation(['timetable'])
     savingEvent.value = true
     try {
       const created = await $fetch<TimetableEventDTO>('/api/timetable', {
@@ -210,6 +215,7 @@ export function useTimetable() {
         body: payload,
       })
       replaceLocalEvents([...customEvents.value, created])
+      notifyLiveChange(['timetable'])
       toast.success(t('timetable.createdToast'))
       return created
     }
@@ -223,6 +229,7 @@ export function useTimetable() {
   }
 
   async function updateEvent(id: string, payload: UpdateTimetableEventInput): Promise<TimetableEventDTO | null> {
+    markLocalMutation(['timetable'])
     savingEvent.value = true
     try {
       const updated = await $fetch<TimetableEventDTO>(`/api/timetable/${id}`, {
@@ -230,6 +237,7 @@ export function useTimetable() {
         body: payload,
       })
       replaceLocalEvents(customEvents.value.map(item => (item.id === updated.id ? updated : item)))
+      notifyLiveChange(['timetable'])
       toast.success(t('timetable.updatedToast'))
       return updated
     }
@@ -243,11 +251,13 @@ export function useTimetable() {
   }
 
   async function deleteEvent(id: string): Promise<boolean> {
+    markLocalMutation(['timetable'])
     deletingEvent.value = true
     try {
       await $fetch(`/api/timetable/${id}`, { method: 'DELETE' })
       replaceLocalEvents(customEvents.value.filter(item => item.id !== id))
       undoStack.value = undoStack.value.filter(snap => snap.id !== id)
+      notifyLiveChange(['timetable'])
       toast.success(t('timetable.deletedToast'))
       return true
     }
@@ -284,6 +294,7 @@ export function useTimetable() {
       event_date: snap.previous.event_date,
       repeat_days: snap.previous.repeat_days,
     }
+    markLocalMutation(['timetable'])
     replaceLocalEvents(currentList.map(item => (item.id === snap.id ? optimistic : item)))
 
     try {
@@ -292,6 +303,7 @@ export function useTimetable() {
         body: snap.previous,
       })
       replaceLocalEvents(customEvents.value.map(item => (item.id === restored.id ? restored : item)))
+      notifyLiveChange(['timetable'])
       toast.success(t('timetable.restoredToast'))
     }
     catch (err: any) {
@@ -360,6 +372,7 @@ export function useTimetable() {
       event_date: nextEventDate,
       repeat_days: nextRepeatDays,
     }
+    markLocalMutation(['timetable'])
     replaceLocalEvents(prevList.map(item => (item.id === existing.id ? optimistic : item)))
 
     try {
@@ -368,6 +381,7 @@ export function useTimetable() {
         body: patchBody,
       })
       replaceLocalEvents(customEvents.value.map(item => (item.id === updated.id ? updated : item)))
+      notifyLiveChange(['timetable'])
       undoStack.value.push(snapshot)
       toast.success(t(kind === 'move' ? 'timetable.movedToast' : 'timetable.resizedToast'), {
         action: {

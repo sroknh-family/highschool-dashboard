@@ -24,10 +24,8 @@ const exportingPdf = ref(false)
 const viewingReceiptId = ref<string | null>(null)
 
 watch(() => [route.query.classId, route.query.studentId], ([cid, sid]) => {
-  if (typeof cid === 'string' && cid)
-    classFilter.value = cid
-  if (typeof sid === 'string' && sid)
-    studentFilter.value = sid
+  classFilter.value = typeof cid === 'string' && cid ? cid : 'all'
+  studentFilter.value = typeof sid === 'string' && sid ? sid : 'all'
 })
 
 const { data: report, pending, error, refresh } = useInstantFetch<FinancialReportDTO>('/api/admin/reports', {

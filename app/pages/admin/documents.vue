@@ -59,13 +59,11 @@ useLiveTopics(['documents', 'classes'], () => {
 })
 
 watch(() => route.query.grade, (val) => {
-  if (typeof val === 'string' && val)
-    selectedGrade.value = val
+  selectedGrade.value = typeof val === 'string' && val ? val : 'all'
 })
 
 watch(() => route.query.year, (val) => {
-  if (typeof val === 'string' && val)
-    selectedYear.value = normalizeAcademicYear(val)
+  selectedYear.value = typeof val === 'string' && val ? normalizeAcademicYear(val) : 'all'
 })
 
 watch(() => route.query.classId, (val) => {

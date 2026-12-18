@@ -16,14 +16,16 @@ const studentsPayload = useNuxtData<StudentDTO[]>('admin-students')
 const classesPayload = useNuxtData<ClassDTO[]>('admin-classes')
 
 const pendingApprovalsCount = computed(() => summaryPayload.data.value?.pendingApprovals ?? 0)
-const quickStudents = computed(() => (studentsPayload.data.value ?? []).slice(0, 30))
-const quickClasses = computed(() => (classesPayload.data.value ?? []).slice(0, 20))
+const unpaidAlertsCount = computed(() => summaryPayload.data.value?.alertCount ?? 0)
+const quickStudents = computed(() => studentsPayload.data.value ?? [])
+const quickClasses = computed(() => classesPayload.data.value ?? [])
 
 let loadedQuickData = false
 watch(openCommand, async (isOpen) => {
   if (!isOpen || loadedQuickData)
     return
   loadedQuickData = true
+  let hadError = false
   const tasks: Promise<unknown>[] = []
   if (!studentsPayload.data.value) {
     tasks.push(
@@ -32,7 +34,9 @@ watch(openCommand, async (isOpen) => {
           nuxtApp.payload.data['admin-students'] = res
           studentsPayload.data.value = res
         })
-        .catch(() => {}),
+        .catch(() => {
+          hadError = true
+        }),
     )
   }
   if (!classesPayload.data.value) {
@@ -42,11 +46,15 @@ watch(openCommand, async (isOpen) => {
           nuxtApp.payload.data['admin-classes'] = res
           classesPayload.data.value = res
         })
-        .catch(() => {}),
+        .catch(() => {
+          hadError = true
+        }),
     )
   }
   if (tasks.length > 0)
     await Promise.all(tasks)
+  if (hadError)
+    loadedQuickData = false
 })
 
 useCommandShortcut('k', () => {
@@ -99,6 +107,13 @@ function handleSelectLink(link: string) {
             class="h-5 min-w-5 justify-center px-1.5 text-[11px] tabular-nums"
           >
             {{ pendingApprovalsCount }}
+          </Badge>
+          <Badge
+            v-else-if="item.badgeKey === 'unpaidAlerts' && unpaidAlertsCount > 0"
+            variant="secondary"
+            class="h-5 min-w-5 justify-center px-1.5 text-[11px] tabular-nums"
+          >
+            {{ unpaidAlertsCount }}
           </Badge>
         </CommandItem>
       </CommandGroup>

@@ -59,6 +59,7 @@ export async function getStudentPortalMe(
       academicYear: settings.academic_year,
       currentPayment: null,
       receipts: [],
+      otherInvoices: [],
       paymentQrUrl: settings.payment_qr_url,
       schoolName: settings.school_name,
       paywayEnabled: Boolean(opts.paywayEnabled),
@@ -133,16 +134,24 @@ export async function getStudentPortalMe(
     currentPayment,
     receipts: detail.receipts,
     otherInvoices: detail.payments
-      .filter(payment => payment.period !== currentPeriod)
-      .map(({ id, period, amount, paid_amount, currency, status, due_date }) => ({
-        id,
-        period,
-        amount,
-        paid_amount,
-        currency,
-        status,
-        due_date,
-      })),
+      .filter(payment => payment.period.slice(0, 7) !== currentMonth)
+      .map((payment) => {
+        const resolved = resolvePaymentState(
+          payment.amount,
+          payment.paid_amount,
+          payment.status,
+          payment.due_date ? { dueDate: payment.due_date, today: todayIso } : undefined,
+        )
+        return {
+          id: payment.id,
+          period: payment.period,
+          amount: resolved.amount,
+          paid_amount: resolved.paidAmount,
+          currency: payment.currency,
+          status: resolved.status,
+          due_date: payment.due_date,
+        }
+      }),
     paymentQrUrl: settings.payment_qr_url,
     schoolName: settings.school_name,
     paywayEnabled: Boolean(opts.paywayEnabled),

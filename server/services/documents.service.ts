@@ -20,19 +20,26 @@ async function fetchFolderScopesSafe(
       .from('document_folders')
       .select('id, parent_id, is_public, class_id, grade')
 
-    if (error || !data) {
-      if (error && !isMissingFoldersSchemaError(error))
+    if (error) {
+      if (isMissingFoldersSchemaError(error))
         return new Map()
-      return new Map()
+      throw createError({ statusCode: 500, message: error.message || 'Failed to verify document folder permissions' })
     }
+
+    if (!data)
+      return new Map()
 
     return computeEffectiveFolderScopes(
       data as Array<{ id: string, parent_id: string | null, is_public: boolean, class_id: string | null, grade: string | null }>,
       classMap,
     )
   }
-  catch {
-    return new Map()
+  catch (err: any) {
+    if (err?.statusCode)
+      throw err
+    if (isMissingFoldersSchemaError(err))
+      return new Map()
+    throw createError({ statusCode: 500, message: err?.message || 'Failed to verify document folder permissions' })
   }
 }
 
@@ -173,16 +180,16 @@ export async function listDocuments(
             .map(id => classMap.get(id)?.grade)
             .filter((g): g is string => Boolean(g)),
     )
-    const needsFolderScope = items.some(d => !d.is_public && d.folder_id && !d.class_id && !d.grade)
+    const needsFolderScope = items.some(d => !d.is_public && d.folder_id && !d.class_id)
     const folderScopes = needsFolderScope ? await fetchFolderScopesSafe(supabase, classMap) : new Map()
     items = items.filter((d) => {
-      if (d.is_public || d.class_id !== null || d.grade !== null) {
+      if (d.is_public || d.class_id !== null || !d.folder_id) {
         return canStudentAccessDocument(d, allowedClassSet, allowedGradeSet)
       }
-      const folderScope = d.folder_id ? folderScopes.get(d.folder_id) : undefined
+      const folderScope = folderScopes.get(d.folder_id)
       return canStudentAccessDocument({
-        class_id: folderScope?.class_id ?? null,
-        grade: folderScope?.grade ?? null,
+        class_id: d.class_id ?? folderScope?.class_id ?? null,
+        grade: d.grade ?? folderScope?.grade ?? null,
         is_public: false,
       }, allowedClassSet, allowedGradeSet)
     })
@@ -644,14 +651,14 @@ export async function createDocumentDownloadUrl(
 
     let effectiveClassId = doc.class_id ?? null
     let effectiveGrade = doc.grade ?? null
-    if (!doc.is_public && !effectiveClassId && !effectiveGrade && doc.folder_id) {
+    if (!doc.is_public && !effectiveClassId && doc.folder_id) {
       classMap ??= await listClassSummariesMap(supabase)
       const folderScopes = await fetchFolderScopesSafe(supabase, classMap)
       const folderScope = folderScopes.get(doc.folder_id)
       effectiveClassId = folderScope?.class_id ?? null
-      effectiveGrade = folderScope?.grade ?? null
+      effectiveGrade = effectiveGrade ?? folderScope?.grade ?? null
     }
-    else if (!effectiveGrade && effectiveClassId) {
+    if (!effectiveGrade && effectiveClassId) {
       classMap ??= await listClassSummariesMap(supabase)
       effectiveGrade = classMap.get(effectiveClassId)?.grade ?? null
     }

@@ -12,6 +12,7 @@ const copy = {
   today: ['Today', 'ថ្ងៃនេះ'],
   todaySchedule: ['Today’s schedule', 'កាលវិភាគថ្ងៃនេះ'],
   noToday: ['No classes scheduled today.', 'ថ្ងៃនេះគ្មានថ្នាក់រៀនទេ។'],
+  noClassesOnDay: ['No classes scheduled on this day.', 'គ្មានថ្នាក់រៀននៅថ្ងៃនេះទេ។'],
   noUpcoming: ['No upcoming classes have been scheduled.', 'មិនមានថ្នាក់រៀនដែលបានកំណត់ទេ។'],
   myClasses: ['My classes', 'ថ្នាក់របស់ខ្ញុំ'],
   enrolled: ['Enrolled', 'បានចុះឈ្មោះ'],

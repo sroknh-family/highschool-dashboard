@@ -309,37 +309,65 @@ export async function reviewClassEnrollmentRequest(
         message: 'Cannot approve enrollment into an archived class. Activate the class first or reject this application.',
       })
     }
-
-    const student = await ensureStudentRecordForUser(supabase, existing.app_user_id, { reactivate: true })
-    studentId = String(student.id)
-
-    await addStudentToClass(supabase, studentId, existing.class_id)
-
-    const { error: activateError } = await supabase
-      .from('students')
-      .update({ active: true })
-      .eq('id', studentId)
-
-    if (activateError)
-      throw createError({ statusCode: 500, message: activateError.message })
   }
 
-  const { data: updated, error: updateError } = await supabase
+  const { data: claimed, error: claimError } = await supabase
     .from('class_enrollment_requests')
     .update({
       status: input.status,
-      student_id: studentId,
       reviewed_by: adminUserId,
       reviewed_at: now,
       updated_at: now,
     })
     .eq('id', requestId)
+    .eq('status', 'pending')
     .select('id, app_user_id, student_id, class_id, status, note, reviewed_by, reviewed_at, created_at, updated_at')
-    .single()
+    .maybeSingle()
 
-  if (updateError)
-    throw createError({ statusCode: 500, message: updateError.message })
+  if (claimError)
+    throw createError({ statusCode: 500, message: claimError.message })
+  if (!claimed)
+    throw createError({ statusCode: 400, message: 'This application has already been reviewed.' })
 
-  const enriched = await enrichClassRequestRows(supabase, [updated as RawClassRequestRow])
+  let finalRow = claimed as RawClassRequestRow
+
+  if (input.status === 'approved') {
+    try {
+      const student = await ensureStudentRecordForUser(supabase, existing.app_user_id, { reactivate: true })
+      studentId = String(student.id)
+
+      await addStudentToClass(supabase, studentId, existing.class_id)
+
+      const { error: activateError } = await supabase
+        .from('students')
+        .update({ active: true })
+        .eq('id', studentId)
+
+      if (activateError)
+        throw createError({ statusCode: 500, message: activateError.message })
+
+      if (studentId !== claimed.student_id) {
+        const { data: updatedWithStu, error: stuLinkErr } = await supabase
+          .from('class_enrollment_requests')
+          .update({ student_id: studentId })
+          .eq('id', requestId)
+          .select('id, app_user_id, student_id, class_id, status, note, reviewed_by, reviewed_at, created_at, updated_at')
+          .single()
+
+        if (stuLinkErr)
+          throw createError({ statusCode: 500, message: stuLinkErr.message })
+        finalRow = updatedWithStu as RawClassRequestRow
+      }
+    }
+    catch (err) {
+      await supabase
+        .from('class_enrollment_requests')
+        .update({ status: 'pending', reviewed_by: null, reviewed_at: null })
+        .eq('id', requestId)
+      throw err
+    }
+  }
+
+  const enriched = await enrichClassRequestRows(supabase, [finalRow])
   return enriched[0]!
 }

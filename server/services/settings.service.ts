@@ -316,6 +316,8 @@ export async function exportFullBackup(supabase: SupabaseClient) {
     class_schedule,
     class_enrollment_requests,
     attendance,
+    timetable_events,
+    class_session_overrides,
   ] = await Promise.all([
     safeSelectAll(supabase, 'school_settings'),
     safeSelectAll(supabase, 'app_users'),
@@ -331,6 +333,8 @@ export async function exportFullBackup(supabase: SupabaseClient) {
     safeSelectAll(supabase, 'class_schedule'),
     safeSelectAll(supabase, 'class_enrollment_requests'),
     safeSelectAll(supabase, 'attendance'),
+    safeSelectAll(supabase, 'timetable_events'),
+    safeSelectAll(supabase, 'class_session_overrides'),
   ])
 
   const tables = {
@@ -348,6 +352,8 @@ export async function exportFullBackup(supabase: SupabaseClient) {
     class_schedule,
     class_enrollment_requests,
     attendance,
+    timetable_events,
+    class_session_overrides,
   }
 
   const tableCounts: Record<string, number> = {}

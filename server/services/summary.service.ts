@@ -12,10 +12,11 @@ import type {
 } from '#shared/types/domain'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { CLASS_GRADES, formatClassDisplayName } from '#shared/constants/content'
-import { getLastNMonths, roundCurrency } from '#shared/utils/tuition'
+import { convertCurrencyAmount, getLastNMonths, roundCurrency } from '#shared/utils/tuition'
 import { listClassSummariesMap } from './classes.service'
 import { getPaymentsByMonth } from './payments.service'
 import { listLatestReceiptsByPaymentIds } from './receipts.service'
+import { getSchoolSettings } from './settings.service'
 import { fetchStudentClassIdsMap } from './studentClasses.service'
 
 function isMissingSchemaError(err: { code?: string, message?: string } | null): boolean {
@@ -236,6 +237,7 @@ export async function getAdminSummary(supabase: SupabaseClient): Promise<AdminSu
     activeClasses,
     weeklySchedule,
     libraryStats,
+    settings,
   ] = await Promise.all([
     getPaymentsByMonth(supabase, currentMonth),
     supabase.from('app_users').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
@@ -265,6 +267,7 @@ export async function getAdminSummary(supabase: SupabaseClient): Promise<AdminSu
     fetchActiveClassesSafe(supabase),
     fetchWeeklyScheduleSafe(supabase),
     fetchLibraryPulseSafe(supabase),
+    getSchoolSettings(supabase),
   ])
 
   const studentRows = await fetchStudentsForSummary(supabase, allStudentsRes)
@@ -503,11 +506,15 @@ export async function getAdminSummary(supabase: SupabaseClient): Promise<AdminSu
       continue
     }
 
-    const totalClassPrice = itemClasses.reduce((sum, c) => sum + Math.max(0, c.price), 0)
+    const totalClassPriceUsd = itemClasses.reduce(
+      (sum, c) => sum + convertCurrencyAmount(Math.max(0, c.price), c.currency || 'USD', 'USD', settings.exchange_rate_khr),
+      0,
+    )
     const uniqueGradesSeen = new Set<string>()
 
     for (const info of itemClasses) {
-      const weight = totalClassPrice > 0 ? Math.max(0, info.price) / totalClassPrice : (1 / itemClasses.length)
+      const infoPriceUsd = convertCurrencyAmount(Math.max(0, info.price), info.currency || 'USD', 'USD', settings.exchange_rate_khr)
+      const weight = totalClassPriceUsd > 0 ? infoPriceUsd / totalClassPriceUsd : (1 / itemClasses.length)
       const gradeKey = info.grade || 'Unassigned'
       const gBucket = gradeAggMap.get(gradeKey) ?? { studentCount: 0, monthlyExpected: 0 }
       if (!uniqueGradesSeen.has(gradeKey)) {

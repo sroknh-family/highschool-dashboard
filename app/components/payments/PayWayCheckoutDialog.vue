@@ -88,6 +88,7 @@ async function verifyStatus(silent = false) {
     return
 
   const capturedSeq = sessionSeq
+  markLocalMutation(['payments', 'students'])
   checkingStatus.value = true
   try {
     const res = await $fetch<PayWayStatusDTO>('/api/student/payway/status', {

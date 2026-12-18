@@ -19,6 +19,16 @@ onMounted(() => {
   void loadPublicBranding()
 })
 
+const errorTitle = computed(() => {
+  if (route.query.error === 'cancelled')
+    return locale.value === 'km' ? 'ការចូលត្រូវបានបោះបង់' : 'Sign in cancelled'
+  if (route.query.error === 'expired')
+    return locale.value === 'km' ? 'សម័យចូលបានផុតកំណត់' : 'Session expired'
+  if (route.query.error === 'failed')
+    return locale.value === 'km' ? 'ការចូលមិនបានសម្រេច' : 'Sign in failed'
+  return ''
+})
+
 const errorMsg = computed(() => {
   if (route.query.error === 'cancelled')
     return locale.value === 'km' ? 'ការចូលត្រូវបានបោះបង់។ សូមព្យាយាមម្តងទៀត។' : 'Login was cancelled. Please try again.'
@@ -66,7 +76,7 @@ const errorMsg = computed(() => {
           <Transition name="fade-swap">
             <Alert v-if="errorMsg" variant="destructive" class="text-sm">
               <Icon name="i-lucide-alert-circle" class="size-4" />
-              <AlertTitle>{{ locale === 'km' ? 'ការចូលមិនបានសម្រេច' : 'Sign in cancelled' }}</AlertTitle>
+              <AlertTitle>{{ errorTitle }}</AlertTitle>
               <AlertDescription>{{ errorMsg }}</AlertDescription>
             </Alert>
           </Transition>

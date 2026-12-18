@@ -76,7 +76,7 @@ export default defineEventHandler(async (event) => {
   if (cookieState && rawState && rawState === cookieState.state) {
     oauthState = cookieState
   }
-  else if (rawState && sessionSecret) {
+  else if (!cookieState && rawState && sessionSecret) {
     const unsealed = await unsealOAuthState(sessionSecret, rawState)
     if (unsealed) {
       oauthState = {
@@ -179,6 +179,7 @@ export default defineEventHandler(async (event) => {
   let userId: string
   let role: string
   let status: string
+  let createdNewUser = false
 
   if (existingUser) {
     // Update profile + last-login (best-effort)
@@ -234,6 +235,7 @@ export default defineEventHandler(async (event) => {
     userId = newUser.id
     role = newUser.role
     status = newUser.status
+    createdNewUser = true
 
     // Best-effort: notify admins with Approve / Reject inline buttons
     if (status === 'pending') {
@@ -247,7 +249,8 @@ export default defineEventHandler(async (event) => {
   }
 
   // ── 5. Handle rejected accounts ───────────────────────────────────────────
-  publishRealtimeTopics(event, ['approvals'])
+  if (createdNewUser)
+    publishRealtimeTopics(event, ['approvals'])
   if (status === 'rejected') {
     clearSession(event)
     return sendRedirect(event, '/403', 302)

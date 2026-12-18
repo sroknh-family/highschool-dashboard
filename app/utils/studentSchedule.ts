@@ -10,6 +10,9 @@ export interface StudentSession {
   endTime: string
   classroom?: ClassSummaryDTO
   room?: string | null
+  kind?: 'class' | 'makeup'
+  originalDate?: string | null
+  note?: string | null
 }
 
 export function cambodiaClock(now: Date) {
@@ -65,6 +68,9 @@ export function getDatedStudentSessions(classes: ClassDTO[], dates: string[], ov
       classroom: item.classItem,
       startTime: item.startTime,
       endTime: item.endTime,
+      kind: item.kind === 'makeup' ? ('makeup' as const) : ('class' as const),
+      originalDate: item.originalDate ?? null,
+      note: item.note ?? null,
     }))
     .sort((a, b) => a.startTime.localeCompare(b.startTime))
 }

@@ -123,6 +123,7 @@ async function handleSave() {
     return
   }
 
+  markLocalMutation(['announcements'])
   saving.value = true
   try {
     const targetIds = audienceMode.value === 'classes' ? [...selectedClassIds.value] : []

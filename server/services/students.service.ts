@@ -801,7 +801,7 @@ export async function deleteStudent(
     deletedUserId = existing.app_user_id
   }
 
-  return { ok: true, deletedId: studentId, deletedUserId }
+  return { ok: true, deletedId: studentId, deletedUserId, previousUserId: existing.app_user_id ?? null }
 }
 
 export async function updateStudentSelfProfile(
@@ -814,12 +814,18 @@ export async function updateStudentSelfProfile(
     throw createError({ statusCode: 403, message: 'Your student account is currently inactive. Please contact your teacher.' })
   }
 
-  const updated = await updateStudent(supabase, String(student.id), {
+  const patch: Record<string, unknown> = {
     full_name: input.full_name,
-    contact: input.contact ?? null,
-    parent_phone: input.parent_phone ?? null,
-    gender: input.gender ?? null,
-    address: input.address ?? null,
-  })
+  }
+  if (input.contact !== undefined)
+    patch.contact = input.contact
+  if (input.parent_phone !== undefined)
+    patch.parent_phone = input.parent_phone
+  if (input.gender !== undefined)
+    patch.gender = input.gender
+  if (input.address !== undefined)
+    patch.address = input.address
+
+  const updated = await updateStudent(supabase, String(student.id), patch as any)
   return updated ? { ...updated, notes: null } : updated
 }

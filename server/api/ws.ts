@@ -21,6 +21,8 @@ interface WsRuntimeEnv {
 interface UpstreamState {
   upstream: WebSocket | null
   ref: number
+  joined: boolean
+  joinTimer: ReturnType<typeof setTimeout> | null
 }
 
 const peerStateMap = new Map<string, { entry: LocalPeerEntry, upstreamState: UpstreamState }>()
@@ -59,6 +61,10 @@ function resolveWsConfig(peer: unknown): WsRuntimeEnv {
 function cleanupPeer(peerId: string) {
   const state = peerStateMap.get(peerId)
   if (state) {
+    if (state.upstreamState.joinTimer) {
+      clearTimeout(state.upstreamState.joinTimer)
+      state.upstreamState.joinTimer = null
+    }
     if (state.upstreamState.upstream) {
       try {
         state.upstreamState.upstream.close()
@@ -66,6 +72,7 @@ function cleanupPeer(peerId: string) {
       catch {}
       state.upstreamState.upstream = null
     }
+    state.upstreamState.joined = false
     peerStateMap.delete(peerId)
   }
   unregisterLocalPeer(peerId)
@@ -127,25 +134,43 @@ export default defineWebSocketHandler({
       onRevoke: () => cleanupPeer(peer.id),
     })
 
-    const upstreamState: UpstreamState = { upstream: null, ref: 1 }
+    const upstreamState: UpstreamState = { upstream: null, ref: 1, joined: false, joinTimer: null }
     peerStateMap.set(peer.id, { entry, upstreamState })
 
     const wsBase = cfg.supabaseUrl.replace(/^http/i, 'ws').replace(/\/+$/, '')
     const realtimeWsUrl = `${wsBase}/realtime/v1/websocket?apikey=${encodeURIComponent(cfg.supabaseServiceRoleKey)}&vsn=1.0.0`
+    let upstreamInitFailed = false
+
+    const notifyUpstreamState = (upstreamOk: boolean) => {
+      if (!peerStateMap.has(peer.id))
+        return
+      const statusMsg: WsServerMessage = {
+        type: 'pong',
+        ts: Date.now(),
+        upstreamOk,
+      }
+      try {
+        peer.send(JSON.stringify(statusMsg))
+      }
+      catch {}
+    }
 
     try {
       const upstream = new WebSocket(realtimeWsUrl)
       upstreamState.upstream = upstream
 
-      upstream.addEventListener('open', () => {
-        if (!peerStateMap.has(peer.id))
+      let joinSent = false
+      const sendJoin = () => {
+        if (joinSent || !peerStateMap.has(peer.id))
           return
+        joinSent = true
         const joinFrame = {
           topic: `realtime:${REALTIME_CHANNEL}`,
           event: 'phx_join',
           payload: {
             config: {
               broadcast: { self: false, ack: false },
+              private: false,
             },
           },
           ref: String(upstreamState.ref++),
@@ -154,13 +179,46 @@ export default defineWebSocketHandler({
           upstream.send(JSON.stringify(joinFrame))
         }
         catch {}
-      })
+      }
+
+      upstreamState.joinTimer = setTimeout(() => {
+        upstreamState.joinTimer = null
+        if (!upstreamState.joined) {
+          notifyUpstreamState(false)
+        }
+      }, 8_000)
+
+      upstream.addEventListener('open', sendJoin)
+      if (upstream.readyState === 1) {
+        sendJoin()
+      }
 
       upstream.addEventListener('message', (ev) => {
         const current = peerStateMap.get(peer.id)
         if (!current)
           return
-        const payload = extractBroadcastFromPhoenixFrame(String(ev.data))
+        const raw = String(ev.data)
+        try {
+          const frame = JSON.parse(raw) as { event?: string, topic?: string, payload?: { status?: string } }
+          if (frame?.event === 'phx_reply' && frame?.topic === `realtime:${REALTIME_CHANNEL}`) {
+            if (current.upstreamState.joinTimer) {
+              clearTimeout(current.upstreamState.joinTimer)
+              current.upstreamState.joinTimer = null
+            }
+            if (frame.payload?.status === 'ok') {
+              current.upstreamState.joined = true
+              notifyUpstreamState(true)
+            }
+            else if (frame.payload?.status === 'error') {
+              current.upstreamState.joined = false
+              notifyUpstreamState(false)
+            }
+            return
+          }
+        }
+        catch {}
+
+        const payload = extractBroadcastFromPhoenixFrame(raw)
         if (payload) {
           deliverEventToPeer(current.entry, payload)
         }
@@ -188,6 +246,7 @@ export default defineWebSocketHandler({
     }
     catch {
       // Offline / constrained dev sandbox: local in-process peer fan-out still works
+      upstreamInitFailed = true
     }
 
     const readyMsg: WsServerMessage = {
@@ -195,6 +254,7 @@ export default defineWebSocketHandler({
       role,
       status,
       serverTime: new Date().toISOString(),
+      ...(upstreamInitFailed ? { upstreamOk: false } : {}),
     }
     peer.send(JSON.stringify(readyMsg))
   },
@@ -227,6 +287,7 @@ export default defineWebSocketHandler({
     const pongMsg: WsServerMessage = {
       type: 'pong',
       ts: Date.now(),
+      upstreamOk: Boolean(state?.upstreamState.joined && state?.upstreamState.upstream?.readyState === 1),
     }
     peer.send(JSON.stringify(pongMsg))
   },

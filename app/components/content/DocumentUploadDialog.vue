@@ -204,6 +204,7 @@ async function handleSubmit() {
     return
   }
 
+  markLocalMutation(['documents'])
   uploading.value = true
   try {
     const formData = new FormData()

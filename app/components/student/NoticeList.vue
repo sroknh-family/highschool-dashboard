@@ -4,7 +4,15 @@ import type { AnnouncementDTO } from '#shared/types/domain'
 defineProps<{ notices: AnnouncementDTO[], read: string[] }>()
 defineEmits<{ open: [notice: AnnouncementDTO] }>()
 const { s } = useStudentCopy()
-const { formatDate, announcementCategoryLabel } = useFormatters()
+const { formatDate, formatClassLabel, announcementCategoryLabel } = useFormatters()
+
+function noticeAudienceLabel(notice: AnnouncementDTO) {
+  if (notice.targetClasses?.length)
+    return notice.targetClasses.map(c => formatClassLabel(c)).join(', ')
+  if (notice.classInfo)
+    return formatClassLabel(notice.classInfo)
+  return announcementCategoryLabel(notice.category)
+}
 </script>
 
 <template>
@@ -17,7 +25,7 @@ const { formatDate, announcementCategoryLabel } = useFormatters()
           </span>
           <span class="min-w-0 flex-1">
             <span class="block break-words text-sm font-semibold">{{ notice.title }}</span>
-            <span class="block text-xs text-muted-foreground">{{ [notice.classInfo?.subject || announcementCategoryLabel(notice.category), formatDate(notice.created_at)].join(' · ') }}</span>
+            <span class="block text-xs text-muted-foreground">{{ [noticeAudienceLabel(notice), formatDate(notice.created_at)].join(' · ') }}</span>
           </span>
           <span v-if="!read.includes(notice.id)" class="rounded-md bg-accent px-2 py-0.5 text-xs font-medium text-accent-foreground">{{ s('unread') }}</span>
           <Icon name="i-lucide-chevron-right" class="size-4 shrink-0 text-muted-foreground" />

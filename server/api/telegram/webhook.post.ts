@@ -14,7 +14,7 @@ import { reviewClassEnrollmentRequest } from '../../services/classRequests.servi
  */
 interface TelegramUpdate {
   message?: {
-    chat?: { id?: number }
+    chat?: { id?: number, type?: string }
     from?: { id?: number }
     text?: string
   }
@@ -64,6 +64,15 @@ export default defineEventHandler(async (event) => {
   // Handle `/app` or `/login` command for approved admins
   const incomingText = update?.message?.text?.trim() || ''
   if (/^\/(?:app|login)(?:@\w+)?\b/i.test(incomingText) && update?.message?.from?.id && update.message.chat?.id) {
+    const isPrivateChat = update.message.chat.id === update.message.from.id || update.message.chat.type === 'private'
+    if (!isPrivateChat) {
+      await telegramBotCall(botToken, 'sendMessage', {
+        chat_id: update.message.chat.id,
+        text: 'Please message me in a private chat to request an admin login code.',
+      })
+      return { ok: true }
+    }
+
     const { data: adminUser } = await supabase
       .from('app_users')
       .select('id, role, status')

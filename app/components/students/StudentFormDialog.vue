@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { ClassDTO, StudentDTO, StudentGender } from '#shared/types/domain'
-import { calculateEffectiveTuition } from '#shared/utils/tuition'
+import { calculateEffectiveTuition, sumClassesTuition } from '#shared/utils/tuition'
 
 export interface StudentFormSubmitPayload {
   studentCode: string | null
@@ -36,6 +36,7 @@ const emit = defineEmits<{
 }>()
 
 const { t, displayCurrency } = useLocale()
+const { exchangeRateKhr } = useSchoolSettings()
 const { formatMoney, formatClassLabel } = useFormatters()
 
 const studentCode = ref('')
@@ -65,11 +66,12 @@ const selectedClasses = computed(() => {
   return (props.classes ?? []).filter(c => chosen.has(c.id))
 })
 
-const selectedClassPriceTotal = computed(() =>
-  selectedClasses.value.reduce((sum, c) => sum + c.price, 0),
+const summedSelectedClasses = computed(() =>
+  sumClassesTuition(selectedClasses.value, { exchangeRateKhr: exchangeRateKhr.value }),
 )
+const selectedClassPriceTotal = computed(() => summedSelectedClasses.value.total)
 
-const classCurrency = computed(() => (selectedClasses.value[0]?.currency || 'USD').toUpperCase())
+const classCurrency = computed(() => summedSelectedClasses.value.currency.toUpperCase())
 const showKhrHint = computed(() => displayCurrency.value === 'KHR' && classCurrency.value === 'USD')
 
 const effectivePreview = computed(() => {

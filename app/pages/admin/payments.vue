@@ -9,7 +9,7 @@ definePageMeta({
 
 const route = useRoute()
 const router = useRouter()
-const { t, displayCurrency } = useLocale()
+const { t, locale, displayCurrency } = useLocale()
 const { exchangeRateKhr } = useSchoolSettings()
 const { formatMoney, formatClassLabel, formatPaymentMethod } = useFormatters()
 
@@ -18,14 +18,16 @@ const rawMonthQuery = typeof route.query.month === 'string' && /^\d{4}-\d{2}$/.t
 const selectedMonth = ref(rawMonthQuery)
 const activeTab = ref<'all' | 'alerts'>(route.query.tab === 'alerts' ? 'alerts' : 'all')
 const search = ref(typeof route.query.search === 'string' ? route.query.search : '')
-const VALID_PAYMENT_STATUSES = new Set<string>(['all', 'paid', 'partial', 'unpaid', 'overdue', 'waived'])
+type PaymentStatusFilter = 'all' | 'outstanding' | PaymentStatus
+const VALID_PAYMENT_STATUSES = new Set<string>(['all', 'outstanding', 'paid', 'partial', 'unpaid', 'overdue', 'waived'])
 const rawStatusQuery = typeof route.query.status === 'string' ? route.query.status : 'all'
-const statusFilter = ref<'all' | PaymentStatus>(
-  (VALID_PAYMENT_STATUSES.has(rawStatusQuery) ? rawStatusQuery : 'all') as 'all' | PaymentStatus,
+const statusFilter = ref<PaymentStatusFilter>(
+  (VALID_PAYMENT_STATUSES.has(rawStatusQuery) ? rawStatusQuery : 'all') as PaymentStatusFilter,
 )
 const classFilter = ref<string>(typeof route.query.classId === 'string' && route.query.classId ? route.query.classId : 'all')
-const statusOptions = computed<ReadonlyArray<{ value: 'all' | PaymentStatus, label: string }>>(() => [
+const statusOptions = computed<ReadonlyArray<{ value: PaymentStatusFilter, label: string }>>(() => [
   { value: 'all', label: t('common.all') },
+  { value: 'outstanding', label: locale.value === 'km' ? 'មិនទាន់បង់ / ជំពាក់' : 'Outstanding' },
   { value: 'paid', label: t('status.paid') },
   { value: 'partial', label: t('status.partial') },
   { value: 'unpaid', label: t('status.unpaid') },
@@ -36,13 +38,9 @@ const statusOptions = computed<ReadonlyArray<{ value: 'all' | PaymentStatus, lab
 watch(() => [route.query.tab, route.query.classId, route.query.status, route.query.month, route.query.search], ([tab, cid, st, mo, sq]) => {
   activeTab.value = tab === 'alerts' ? 'alerts' : 'all'
   classFilter.value = typeof cid === 'string' && cid ? cid : 'all'
-  statusFilter.value = (typeof st === 'string' && VALID_PAYMENT_STATUSES.has(st) ? st : 'all') as 'all' | PaymentStatus
-  if (typeof mo === 'string' && /^\d{4}-\d{2}$/.test(mo))
-    selectedMonth.value = mo
-  if (typeof sq === 'string')
-    search.value = sq
-  else if (sq === undefined && route.query.search === undefined && !search.value)
-    search.value = ''
+  statusFilter.value = (typeof st === 'string' && VALID_PAYMENT_STATUSES.has(st) ? st : 'all') as PaymentStatusFilter
+  selectedMonth.value = typeof mo === 'string' && /^\d{4}-\d{2}$/.test(mo) ? mo : defaultMonth
+  search.value = typeof sq === 'string' ? sq : ''
 })
 
 watch([activeTab, classFilter, statusFilter, selectedMonth, search], ([tab, cid, st, mo, sq]) => {
@@ -124,8 +122,13 @@ const filteredItems = computed(() => {
   const list = data.value?.items ?? []
   const q = search.value.trim().toLowerCase()
   return list.filter((item) => {
-    if (statusFilter.value !== 'all' && item.status !== statusFilter.value)
+    if (statusFilter.value === 'outstanding') {
+      if (item.remaining <= 0)
+        return false
+    }
+    else if (statusFilter.value !== 'all' && item.status !== statusFilter.value) {
       return false
+    }
     if (classFilter.value === 'none' && item.classIds.length > 0)
       return false
     if (classFilter.value !== 'all' && classFilter.value !== 'none' && !item.classIds.includes(classFilter.value))

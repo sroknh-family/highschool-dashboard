@@ -11,7 +11,7 @@ export default defineEventHandler(async (event) => {
     currentUserId: currentUser.userId,
   })
   publishRealtimeTopics(event, ['students', 'payments', 'approvals', 'classes'], {
-    targetUserId: res.deletedUserId,
+    targetUserId: res.deletedUserId || res.previousUserId,
     authChanged: Boolean(res.deletedUserId),
   })
   return res

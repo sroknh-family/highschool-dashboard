@@ -2,7 +2,7 @@
 import { studentLink, studentLogout, studentView } from '~/utils/studentNavigation'
 
 /**
- * student layout – minimal header with real logout, bilingual/currency controls, and background auth sync.
+ * student layout – desktop rail, mobile bottom navigation, and background auth/settings sync.
  */
 const { user, refresh, logout } = useAuth()
 provide(studentLogout, logout)
@@ -149,7 +149,7 @@ useLiveAuthChanged(async () => {
   --border: #e0e5ef;
   --input: #d4dceb;
   --ring: #3455db;
-  font-family: Inter, "Noto Sans Khmer", Arial, sans-serif;
+  font-family: "Geist", "Noto Sans Khmer", Arial, sans-serif;
 }
 
 .student-shell :is(a, button, select):focus-visible {
@@ -158,7 +158,7 @@ useLiveAuthChanged(async () => {
 }
 
 .student-shell:lang(km) {
-  font-family: "Noto Sans Khmer", Inter, Arial, sans-serif;
+  font-family: "Noto Sans Khmer", "Geist", Arial, sans-serif;
   line-height: 1.7;
 }
 

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { ClassDTO, StudentDTO } from '#shared/types/domain'
 import type { StudentFormSubmitPayload } from '~/components/students/StudentFormDialog.vue'
+import { sumClassesTuition } from '#shared/utils/tuition'
 import { toast } from 'vue-sonner'
 import { downloadStudentsXlsx } from '~/utils/exportExcel'
 
@@ -13,6 +14,10 @@ const router = useRouter()
 const { t, displayCurrency } = useLocale()
 const { exchangeRateKhr } = useSchoolSettings()
 const { formatMoney, formatClassLabel } = useFormatters()
+
+function studentFeeCurrency(student: StudentDTO) {
+  return sumClassesTuition(student.classes, { exchangeRateKhr: exchangeRateKhr.value }).currency
+}
 
 const search = ref('')
 const classFilter = ref<string>(typeof route.query.classId === 'string' && route.query.classId ? route.query.classId : 'all')
@@ -368,7 +373,7 @@ async function confirmDeleteStudent() {
                     {{ formatClassLabel(cls) }}
                   </Badge>
                   <Badge variant="secondary" class="text-[11px] font-semibold tabular-nums">
-                    {{ student.is_free_tuition ? t('status.waived') : formatMoney(student.effectiveMonthlyFee, student.classes[0]?.currency || 'USD') }}
+                    {{ student.is_free_tuition ? t('status.waived') : formatMoney(student.effectiveMonthlyFee, studentFeeCurrency(student)) }}
                   </Badge>
                 </div>
               </div>
@@ -469,7 +474,7 @@ async function confirmDeleteStudent() {
                 <Badge v-if="student.is_free_tuition" variant="outline">
                   {{ t('status.waived') }}
                 </Badge>
-                <span v-else>{{ formatMoney(student.effectiveMonthlyFee, student.classes[0]?.currency || 'USD') }}</span>
+                <span v-else>{{ formatMoney(student.effectiveMonthlyFee, studentFeeCurrency(student)) }}</span>
               </TableCell>
               <TableCell class="text-muted-foreground">
                 <p class="text-sm text-foreground/90">

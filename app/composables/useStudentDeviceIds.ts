@@ -18,7 +18,8 @@ export function useStudentDeviceIds(account: () => string | undefined, namespace
       loadedKey = key.value
     }
     catch {
-      // The portal remains usable when storage is unavailable.
+      // Recover from corrupt localStorage JSON so future updates persist cleanly.
+      loadedKey = key.value
     }
   }
 

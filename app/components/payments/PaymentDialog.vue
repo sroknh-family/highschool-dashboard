@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { PaymentAlertItemDTO, PaymentItemDTO, PaymentMethod, PaymentStatus, ReceiptDTO } from '#shared/types/domain'
 import { resolvePaymentState } from '#shared/schemas/payments'
-import { calculateEffectiveTuition } from '#shared/utils/tuition'
+import { calculateEffectiveTuition, sumClassesTuition } from '#shared/utils/tuition'
 import { toast } from 'vue-sonner'
 
 type EditablePayment = PaymentItemDTO | PaymentAlertItemDTO
@@ -42,10 +42,14 @@ const enrolledClasses = computed(() => {
     return props.item.classes
   return props.item?.classInfo ? [props.item.classInfo] : []
 })
-const combinedClassesPrice = computed(() =>
-  Number(enrolledClasses.value.reduce((sum, c) => sum + c.price, 0).toFixed(2)),
+const summedEnrolledClasses = computed(() =>
+  sumClassesTuition(enrolledClasses.value, {
+    fallbackCurrency: itemCurrency.value,
+    exchangeRateKhr: settings.value.exchange_rate_khr,
+  }),
 )
-const combinedClassesCurrency = computed(() => enrolledClasses.value[0]?.currency || itemCurrency.value)
+const combinedClassesPrice = computed(() => summedEnrolledClasses.value.total)
+const combinedClassesCurrency = computed(() => summedEnrolledClasses.value.currency)
 
 const enabledMethods = computed<PaymentMethod[]>(() => {
   const configured = settings.value.payment_methods

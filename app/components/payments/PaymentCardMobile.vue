@@ -78,9 +78,6 @@ const barTone = computed(() => {
               <template v-if="item.referenceNo">
                 · {{ item.referenceNo }}
               </template>
-              <template v-if="item.referenceNo">
-                · {{ item.referenceNo }}
-              </template>
             </Badge>
           </div>
           <p v-if="mode === 'alerts'" class="mt-1 text-xs text-muted-foreground">

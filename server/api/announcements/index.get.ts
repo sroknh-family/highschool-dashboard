@@ -2,7 +2,7 @@ import { listAnnouncements } from '../../services/announcements.service'
 import { getStudentClassIdsForUser } from '../../services/students.service'
 
 export default defineEventHandler(async (event) => {
-  const user = await requireUser(event)
+  const user = await requireUser(event, { roles: ['admin', 'student'] })
   const query = getQuery(event)
   const supabase = createSupabaseAdmin(event)
   const allowedClassIds = user.role === 'admin'

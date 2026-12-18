@@ -2,7 +2,7 @@ import { listDocuments } from '../../services/documents.service'
 import { getStudentAccessScopeForUser } from '../../services/students.service'
 
 export default defineEventHandler(async (event) => {
-  const user = await requireUser(event)
+  const user = await requireUser(event, { roles: ['admin', 'student'] })
   const query = getQuery(event)
   const supabase = createSupabaseAdmin(event)
   const scope = user.role === 'admin'

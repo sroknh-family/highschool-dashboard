@@ -123,7 +123,7 @@ const subjectDotClass = computed(() => getSubjectDotClass(props.item.subject))
           </span>
           <NuxtLink
             v-if="performance.unpaidCount > 0"
-            :to="`/admin/payments?classId=${item.id}&status=unpaid`"
+            :to="`/admin/payments?classId=${item.id}&status=outstanding`"
             class="font-medium text-amber-600 hover:underline dark:text-amber-400"
           >
             {{ performance.unpaidCount }} unpaid

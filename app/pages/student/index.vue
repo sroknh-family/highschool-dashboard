@@ -32,6 +32,7 @@ const {
   formatClassLabel,
   formatPaymentMethod,
   documentCategoryLabel,
+  announcementCategoryLabel,
 } = useFormatters()
 
 const { data: portalMe, pending: loadingPortal, error: portalError, refresh: refreshPortalMe } = useInstantFetch<StudentPortalMeDTO>('/api/student/me', {
@@ -88,6 +89,7 @@ useLiveTopics(['classes'], () => {
   void refreshClassCatalog()
   void refreshDocuments()
   void refreshDocFolders()
+  void refreshAnnouncements()
 })
 
 useLiveTopics(['documents'], () => {
@@ -193,6 +195,7 @@ watch(docFolders, (list) => {
 
 const isStudentInactive = computed(() => Boolean(portalMe.value?.student && portalMe.value.student.active === false))
 const isEnrolledStudent = computed(() => (classes.value?.length ?? 0) > 0)
+const hasStudentClasses = computed(() => isEnrolledStudent.value || (portalMe.value?.student?.classes?.length ?? 0) > 0)
 const enrolledClassIdSet = computed(() => new Set((classes.value ?? []).map(c => c.id)))
 
 const pendingRequestByClassId = computed(() => {
@@ -225,6 +228,12 @@ const catalogGradeOptions = computed(() => {
   ]
 })
 
+watch(catalogGradeOptions, (options) => {
+  if (catalogGradeFilter.value !== 'all' && !options.some(opt => opt.value === catalogGradeFilter.value)) {
+    catalogGradeFilter.value = 'all'
+  }
+})
+
 const filteredCatalogClasses = computed(() =>
   unEnrolledCatalogClasses.value.filter(cls =>
     (catalogGradeFilter.value === 'all' || cls.grade === catalogGradeFilter.value)
@@ -238,10 +247,41 @@ const selectedClassObj = computed(() =>
     : (classes.value ?? []).find(c => c.id === selectedClass.value) ?? null,
 )
 
+const folderByIdMap = computed(() => new Map((docFolders.value ?? []).map(f => [f.id, f])))
+
+function resolveFolderEffectiveScope(folderId: string | null | undefined) {
+  let classId: string | null = null
+  let grade: string | null = null
+  let isPublic = false
+  const visited = new Set<string>()
+  let cursor = folderId ?? null
+  while (cursor && !visited.has(cursor)) {
+    visited.add(cursor)
+    const folder = folderByIdMap.value.get(cursor)
+    if (!folder)
+      break
+    if (folder.is_public)
+      isPublic = true
+    if (!classId && folder.class_id)
+      classId = folder.class_id
+    if (!grade && (folder.grade || folder.classInfo?.grade))
+      grade = folder.grade || folder.classInfo?.grade || null
+    cursor = folder.parent_id ?? null
+  }
+  return { classId, grade, isPublic }
+}
+
 const folderPathMap = computed(() => buildFolderPathMap(docFolders.value ?? []))
 const folderBreadcrumb = computed(() => getFolderBreadcrumb(docFolders.value ?? [], currentFolderId.value))
 const currentFolder = computed(() => folderBreadcrumb.value[folderBreadcrumb.value.length - 1] ?? null)
 const isSearchingDocs = computed(() => Boolean(docSearch.value.trim()))
+const isFilteredDocs = computed(() =>
+  isSearchingDocs.value
+  || savedOnly.value
+  || docCategory.value !== 'all'
+  || selectedDocGrade.value !== 'all'
+  || selectedDocSubject.value !== 'all',
+)
 
 const currentAcademicYear = computed(() =>
   normalizeAcademicYear(portalMe.value?.academicYear) || '',
@@ -280,14 +320,16 @@ const filteredFolders = computed(() => {
   const activeClassObj = selectedClassObj.value
 
   return list.filter((folder) => {
-    const folderGrade = folder.grade || folder.classInfo?.grade || null
+    const inherited = resolveFolderEffectiveScope(folder.id)
+    const folderClassId = folder.class_id ?? inherited.classId
+    const folderGrade = folder.grade || folder.classInfo?.grade || inherited.grade || null
     const folderYear = normalizeAcademicYear(folder.academic_year)
 
     const matchesYear = selectedDocYear.value === 'all' || folderYear === selectedDocYear.value
     const matchesClass = selectedClass.value === 'all'
-      || folder.is_public
-      || folder.class_id === selectedClass.value
-      || (!folder.class_id && activeClassObj?.grade && folderGrade === activeClassObj.grade)
+      || folderClassId === selectedClass.value
+      || (!folderClassId && activeClassObj?.grade && folderGrade === activeClassObj.grade)
+      || (folder.is_public && !folderGrade && !folderClassId)
     const pathLabel = (folderPathMap.value.get(folder.id) || folder.name).toLowerCase()
     const matchesQuery = !q
       || folder.name.toLowerCase().includes(q)
@@ -305,15 +347,18 @@ const filteredDocuments = computed(() => {
   const activeClassObj = selectedClassObj.value
 
   return list.filter((doc) => {
-    const docGrade = doc.grade || doc.classInfo?.grade || null
+    const inherited = doc.folder_id ? resolveFolderEffectiveScope(doc.folder_id) : null
+    const docClassId = doc.class_id ?? inherited?.classId ?? null
+    const docGrade = doc.grade || doc.classInfo?.grade || inherited?.grade || null
     const docYear = normalizeAcademicYear(doc.academic_year)
+    const docSubject = doc.classInfo?.subject ? normalizeClassSubject(doc.classInfo.subject) : null
 
     const matchesCat = docCategory.value === 'all' || doc.category === docCategory.value
     const matchesYear = selectedDocYear.value === 'all' || docYear === selectedDocYear.value
     const matchesClass = selectedClass.value === 'all'
-      || doc.is_public
-      || doc.class_id === selectedClass.value
-      || (!doc.class_id && activeClassObj?.grade && docGrade === activeClassObj.grade)
+      || docClassId === selectedClass.value
+      || (!docClassId && activeClassObj?.grade && docGrade === activeClassObj.grade)
+      || (doc.is_public && !docGrade && !docClassId)
     const folderLabel = doc.folder_id ? (folderPathMap.value.get(doc.folder_id) || '').toLowerCase() : ''
     const matchesQuery = !q
       || doc.title.toLowerCase().includes(q)
@@ -321,11 +366,11 @@ const filteredDocuments = computed(() => {
       || folderLabel.includes(q)
       || (docGrade || '').toLowerCase().includes(q)
       || docYear.toLowerCase().includes(q)
-      || (doc.classInfo?.subject ? normalizeClassSubject(doc.classInfo.subject).toLowerCase().includes(q) : false)
+      || (docSubject ? docSubject.toLowerCase().includes(q) : false)
       || (doc.classInfo?.group_name || '').toLowerCase().includes(q)
     return matchesCat && matchesYear && matchesClass && matchesQuery
       && (selectedDocGrade.value === 'all' || selectedDocGrade.value === docGrade)
-      && (selectedDocSubject.value === 'all' || selectedDocSubject.value === doc.classInfo?.subject)
+      && (selectedDocSubject.value === 'all' || selectedDocSubject.value === docSubject)
       && (!savedOnly.value || savedDocumentIds.value.includes(doc.id))
   })
 })
@@ -339,7 +384,7 @@ watch([selectedDocYear, selectedClass], () => {
 })
 
 const displayedFolders = computed(() => {
-  if (savedOnly.value || selectedDocGrade.value !== 'all' || selectedDocSubject.value !== 'all')
+  if (savedOnly.value || docCategory.value !== 'all' || selectedDocGrade.value !== 'all' || selectedDocSubject.value !== 'all')
     return []
   if (isSearchingDocs.value)
     return filteredFolders.value
@@ -349,7 +394,7 @@ const displayedFolders = computed(() => {
 })
 
 const displayedDocuments = computed(() => {
-  if (isSearchingDocs.value || savedOnly.value || selectedDocGrade.value !== 'all' || selectedDocSubject.value !== 'all')
+  if (isFilteredDocs.value)
     return filteredDocuments.value
   if (!currentFolderId.value)
     return filteredDocuments.value.filter(d => !d.folder_id || !visibleFolderIdSet.value.has(d.folder_id))
@@ -409,7 +454,7 @@ async function submitApplyClass() {
   if (!target)
     return
 
-  markLocalMutation()
+  markLocalMutation(['approvals', 'classes'])
   submittingApply.value = true
   try {
     await $fetch('/api/class-requests', {
@@ -437,7 +482,7 @@ async function submitApplyClass() {
 }
 
 async function cancelClassRequest(req: ClassEnrollmentRequestDTO) {
-  markLocalMutation()
+  markLocalMutation(['approvals', 'classes'])
   cancellingRequestId.value = req.id
   try {
     await $fetch(`/api/class-requests/${req.id}`, {
@@ -476,7 +521,7 @@ async function saveProfile() {
     return
   }
 
-  markLocalMutation()
+  markLocalMutation(['students', 'approvals'])
   savingProfile.value = true
   try {
     await $fetch('/api/student/profile', {
@@ -548,7 +593,7 @@ const alerts = computed(() => [portalError, classError, scheduleError, overrideE
 const refreshing = ref(false)
 const docGrades = computed(() => [...new Set((documents.value ?? []).flatMap(doc => doc.grade || doc.classInfo?.grade || []))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })))
 
-const docSubjects = computed(() => [...new Set((documents.value ?? []).flatMap(doc => doc.classInfo?.subject || []))].sort())
+const docSubjects = computed(() => [...new Set((documents.value ?? []).flatMap(doc => doc.classInfo?.subject ? [normalizeClassSubject(doc.classInfo.subject)] : []))].sort())
 
 function switchClass(event: Event) {
   const target = event.target as HTMLSelectElement
@@ -592,6 +637,9 @@ function syncRouteState() {
   docCategory.value = 'all'
   selectedDocYear.value = 'all'
   savedOnly.value = false
+  if (activeTab.value === 'schedule' && (route.query.view || route.query.date)) {
+    scheduleDisplay.value = 'timetable'
+  }
   const returnTran = typeof route.query.payway_tran === 'string' ? route.query.payway_tran.trim() : ''
   if (returnTran) {
     paywayReturnTranId.value = returnTran
@@ -599,7 +647,17 @@ function syncRouteState() {
   }
 }
 
-watch(() => [route.query.tab, route.query.class, route.query.section, route.query.payway_tran], syncRouteState, { immediate: true })
+watch(() => [route.query.tab, route.query.class, route.query.section, route.query.payway_tran, route.query.view, route.query.date], syncRouteState, { immediate: true })
+
+function switchToAgenda() {
+  scheduleDisplay.value = 'agenda'
+  if (route.query.view || route.query.date) {
+    const nextQuery = { ...route.query }
+    delete nextQuery.view
+    delete nextQuery.date
+    void navigateTo({ path: '/student', query: nextQuery }, { replace: true })
+  }
+}
 
 function schoolDateLabel(date: string) {
   return new Intl.DateTimeFormat(locale.value === 'km' ? 'km-KH' : 'en-GB', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' })
@@ -613,7 +671,7 @@ async function handlePayWaySettled(payload: { receipt: ReceiptDTO | null, receip
     void navigateTo({ path: '/student', query: { tab: 'tuition' } }, { replace: true })
   }
   invalidateFetchCache('student-me')
-  invalidateFetchCache('admin-payments')
+  invalidateFetchCache('payments-')
   invalidateFetchCache('admin-summary')
   notifyLiveChange(['payments', 'students'])
   await refreshPortalMe()
@@ -681,7 +739,7 @@ function handlePayWayOpenChange(val: boolean) {
                 <Skeleton v-if="loadingClasses && !classes" class="h-8 w-36 bg-white/20" />
                 <template v-else-if="upcoming?.session.classroom">
                   <h2 class="break-words text-xl leading-snug font-semibold sm:text-2xl">
-                    {{ upcoming.session.classroom.subject }}
+                    {{ formatClassLabel(upcoming.session.classroom) }}
                   </h2>
                   <p class="mt-1 text-sm text-indigo-100">
                     {{ schoolDateLabel(upcoming.date) }} · {{ formatTime(upcoming.session.startTime) }}–{{ formatTime(upcoming.session.endTime) }}
@@ -907,7 +965,7 @@ function handlePayWayOpenChange(val: boolean) {
       <Skeleton v-if="loadingClasses && !classes" class="h-48 w-full rounded-xl" />
       <template v-else>
         <div class="flex gap-2">
-          <Button :variant="scheduleDisplay === 'agenda' ? 'secondary' : 'ghost'" :aria-pressed="scheduleDisplay === 'agenda'" @click="scheduleDisplay = 'agenda'">
+          <Button :variant="scheduleDisplay === 'agenda' ? 'secondary' : 'ghost'" :aria-pressed="scheduleDisplay === 'agenda'" @click="switchToAgenda">
             {{ s('agenda') }}
           </Button>
           <Button :variant="scheduleDisplay === 'timetable' ? 'secondary' : 'ghost'" :aria-pressed="scheduleDisplay === 'timetable'" @click="scheduleDisplay = 'timetable'">
@@ -965,6 +1023,20 @@ function handlePayWayOpenChange(val: boolean) {
               {{ portalMe.student.parent_phone }}
             </dd>
           </div>
+          <div v-if="portalMe.student.gender">
+            <dt class="font-medium">
+              {{ t('students.gender') }}
+            </dt><dd class="break-words text-muted-foreground">
+              {{ portalMe.student.gender === 'male' ? t('students.genderMale') : portalMe.student.gender === 'female' ? t('students.genderFemale') : t('students.genderOther') }}
+            </dd>
+          </div>
+          <div v-if="portalMe.student.address">
+            <dt class="font-medium">
+              {{ t('students.address') }}
+            </dt><dd class="break-words text-muted-foreground">
+              {{ portalMe.student.address }}
+            </dd>
+          </div>
         </dl>
         <Button v-if="!isStudentInactive" variant="outline" class="min-h-11" @click="openEditProfile">
           {{ t('portal.editProfile') }}
@@ -999,7 +1071,7 @@ function handlePayWayOpenChange(val: boolean) {
             <option v-for="option in docYearOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
           </select>
         </label>
-        <label v-if="docGrades.length" class="grid min-w-0 gap-1 text-xs font-medium text-muted-foreground">
+        <label v-if="!classroom && docGrades.length" class="grid min-w-0 gap-1 text-xs font-medium text-muted-foreground">
           {{ s('grade') }}
           <select v-model="selectedDocGrade" class="min-h-11 min-w-0 rounded-xl border bg-card px-2 text-sm text-foreground">
             <option value="all">{{ s('all') }}</option>
@@ -1026,7 +1098,7 @@ function handlePayWayOpenChange(val: boolean) {
       </div>
       <!-- Folder Breadcrumb Bar -->
       <div
-        v-if="currentFolder && !isSearchingDocs"
+        v-if="currentFolder && !isFilteredDocs"
         class="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/30 px-3 py-2"
       >
         <div class="flex flex-wrap items-center gap-1.5">
@@ -1159,7 +1231,16 @@ function handlePayWayOpenChange(val: boolean) {
     <!-- TAB 3: TUITION & RECEIPTS -->
     <div v-if="activeTab === 'tuition'" class="space-y-5">
       <Skeleton v-if="portalLoading" class="h-48 w-full rounded-xl" />
-      <Card v-else-if="!portalMe?.student || (!isEnrolledStudent && !portalMe.currentPayment?.remaining)">
+      <Card v-else-if="portalError && !portalMe?.student">
+        <CardContent class="flex flex-col items-center gap-3 py-10 text-center text-sm text-muted-foreground">
+          <p>{{ s('retry') }}</p>
+          <Button type="button" variant="outline" class="min-h-11" :disabled="refreshing" @click="refreshStudent">
+            <Icon name="i-lucide-refresh-cw" class="mr-2 size-4" :class="{ 'motion-safe:animate-spin': refreshing }" />
+            {{ s('refresh') }}
+          </Button>
+        </CardContent>
+      </Card>
+      <Card v-else-if="!portalMe?.student || (!hasStudentClasses && !portalMe.currentPayment?.remaining && !portalMe.currentPayment?.paidAmount && !portalMe.student.is_free_tuition && portalMe.student.custom_fee_override === null)">
         <CardContent class="py-10 text-center text-sm text-muted-foreground">
           {{ s('noClasses') }}
         </CardContent>
@@ -1234,11 +1315,15 @@ function handlePayWayOpenChange(val: boolean) {
                 <span>{{ t('students.customFee') }}</span>
                 <span class="tabular-nums">{{ formatMoney(portalMe.student.custom_fee_override, portalMe.currentPayment?.currency || 'USD') }}</span>
               </div>
+              <div v-if="portalMe.student.is_free_tuition" class="flex items-center justify-between text-emerald-600">
+                <span>{{ t('students.freeTuition') }}</span>
+                <span class="font-medium capitalize">{{ t('status.waived') }}</span>
+              </div>
             </div>
 
             <div class="flex flex-wrap gap-2">
               <Button
-                v-if="!isStudentInactive && isEnrolledStudent && portalMe.paywayEnabled && portalMe.currentPayment && portalMe.currentPayment.remaining > 0"
+                v-if="!isStudentInactive && portalMe.paywayEnabled && portalMe.currentPayment && portalMe.currentPayment.remaining > 0"
                 type="button"
                 size="sm"
                 class="pressable min-h-11 w-full sm:w-auto"
@@ -1248,7 +1333,7 @@ function handlePayWayOpenChange(val: boolean) {
                 {{ t('portal.payOnline') }}
               </Button>
               <Button
-                v-if="!isStudentInactive && isEnrolledStudent && portalMe.paymentQrUrl && portalMe.currentPayment && portalMe.currentPayment.remaining > 0"
+                v-if="!isStudentInactive && portalMe.paymentQrUrl && portalMe.currentPayment && portalMe.currentPayment.remaining > 0"
                 type="button"
                 variant="outline"
                 size="sm"
@@ -1277,15 +1362,18 @@ function handlePayWayOpenChange(val: boolean) {
                 {{ t('payments.dueDate') }} · {{ invoice.due_date }}
               </p>
             </div>
-            <Badge variant="secondary">
-              {{ t(`status.${invoice.status}`) }}
+            <Badge
+              :variant="invoice.status === 'paid' ? 'default' : invoice.status === 'waived' ? 'outline' : invoice.status === 'partial' ? 'secondary' : 'destructive'"
+              class="capitalize"
+            >
+              {{ t(`status.${invoice.status}` as any) }}
             </Badge>
             <div class="text-end tabular-nums">
               <p class="font-semibold">
                 {{ formatMoney(invoice.amount, invoice.currency) }}
               </p>
               <p class="text-xs text-muted-foreground">
-                {{ t('payments.remaining') }} · {{ formatMoney(Math.max(0, invoice.amount - invoice.paid_amount), invoice.currency) }}
+                {{ t('payments.remaining') }} · {{ formatMoney(invoice.status === 'waived' ? 0 : Math.max(0, invoice.amount - invoice.paid_amount), invoice.currency) }}
               </p>
             </div>
           </article>
@@ -1356,6 +1444,19 @@ function handlePayWayOpenChange(val: boolean) {
             </template>
           </DialogDescription>
         </DialogHeader>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <Badge variant="secondary">
+            {{ announcementCategoryLabel(shownNotice.category) }}
+          </Badge>
+          <template v-if="shownNotice.targetClasses?.length">
+            <Badge v-for="cls in shownNotice.targetClasses" :key="cls.id" variant="outline">
+              {{ formatClassLabel(cls) }}
+            </Badge>
+          </template>
+          <Badge v-else-if="shownNotice.classInfo" variant="outline">
+            {{ formatClassLabel(shownNotice.classInfo) }}
+          </Badge>
+        </div>
         <p class="whitespace-pre-line break-words text-sm leading-relaxed">
           {{ shownNotice.body }}
         </p>

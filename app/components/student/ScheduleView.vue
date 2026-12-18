@@ -56,7 +56,9 @@ function saveReminder(session: StudentSession, date: string) {
   const download = document.createElement('a')
   download.href = url
   download.download = `class-${date}.ics`
+  document.body.appendChild(download)
   download.click()
+  download.remove()
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
   toast.info(s('calendarHelp'))
 }
@@ -111,7 +113,7 @@ function saveReminder(session: StudentSession, date: string) {
         </StudentSessionRow>
       </div>
       <p v-else class="py-2 text-sm text-muted-foreground">
-        {{ s('noToday') }}
+        {{ date === today ? s('noToday') : s('noClassesOnDay') }}
       </p>
       <details v-if="schoolSessions?.some(item => item.day === schoolWeekday(date))" class="border-t pt-2">
         <summary class="cursor-pointer py-2 text-sm font-medium">

@@ -3,7 +3,7 @@ import { getStudentAccessScopeForUser } from '../../../services/students.service
 
 export default defineEventHandler(async (event) => {
   enforceRateLimit(event, 'doc-dl', 120, 60 * 1000)
-  const user = await requireUser(event)
+  const user = await requireUser(event, { roles: ['admin', 'student'] })
   const id = parseUuidParam(event, 'id')
   const query = getQuery(event)
   const redirect = query.redirect === '1' || query.redirect === 'true'

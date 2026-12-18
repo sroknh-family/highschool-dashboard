@@ -860,4 +860,171 @@ describe('bug hunt billing, financial reports, and KHR schema regressions', () =
     })
     expect(parsedSettings.academic_year).toBe('2026-2027')
   })
+
+  it('inherits parent folder class_id even when doc.grade is set, fails closed on DB error, preserves omitted self-profile fields, and resolves overdue on otherInvoices', async () => {
+    const classAId = crypto.randomUUID()
+    const classBId = crypto.randomUUID()
+    const folderAId = crypto.randomUUID()
+    const docId = crypto.randomUUID()
+    const userId = crypto.randomUUID()
+    const studentId = crypto.randomUUID()
+    const currentMonth = new Date().toISOString().slice(0, 7)
+
+    const { client } = createBugHuntSupabase({
+      seed: {
+        classes: [
+          {
+            id: classAId,
+            subject: 'Chemistry',
+            grade: 'Grade 12',
+            teacher_name: 'Teacher A',
+            schedule_time: 'Mon 16:00',
+            price: 20,
+            currency: 'USD',
+            active: true,
+          },
+          {
+            id: classBId,
+            subject: 'Mathematic',
+            grade: 'Grade 12',
+            teacher_name: 'Teacher B',
+            schedule_time: 'Tue 16:00',
+            price: 20,
+            currency: 'USD',
+            active: true,
+          },
+        ],
+        document_folders: [
+          {
+            id: folderAId,
+            name: 'Class A Exclusive',
+            parent_id: null,
+            grade: 'Grade 12',
+            academic_year: '2026-2027',
+            class_id: classAId,
+            is_public: false,
+            created_at: '2026-12-01T00:00:00Z',
+            updated_at: '2026-12-01T00:00:00Z',
+          },
+        ],
+        documents: [
+          {
+            id: docId,
+            title: 'Class A Quiz',
+            description: null,
+            category: 'exam',
+            class_id: null,
+            grade: 'Grade 12',
+            academic_year: '2026-2027',
+            folder_id: folderAId,
+            is_public: false,
+            storage_path: 'quiz.pdf',
+            mime_type: 'application/pdf',
+            size_bytes: 100,
+            created_at: '2026-12-01T00:00:00Z',
+          },
+        ],
+        app_users: [
+          { id: userId, role: 'student', status: 'approved', name: 'Student B' },
+        ],
+        students: [
+          {
+            id: studentId,
+            app_user_id: userId,
+            full_name: 'Student B',
+            contact: '012345678',
+            parent_phone: '098765432',
+            gender: 'female',
+            address: 'Phnom Penh',
+            class_id: classBId,
+            active: true,
+            discount_amount: 0,
+            is_free_tuition: false,
+          },
+        ],
+        student_classes: [
+          { student_id: studentId, class_id: classBId },
+        ],
+        payments: [
+          {
+            id: crypto.randomUUID(),
+            student_id: studentId,
+            period: `${currentMonth}-01`,
+            amount: 20,
+            paid_amount: 0,
+            currency: 'USD',
+            status: 'unpaid',
+            due_date: '2026-12-05',
+          },
+          {
+            id: crypto.randomUUID(),
+            student_id: studentId,
+            period: '2024-01-01',
+            amount: 20,
+            paid_amount: 5,
+            currency: 'USD',
+            status: 'partial',
+            due_date: '2024-01-05',
+          },
+        ],
+      },
+    })
+
+    // Student in Class B (same Grade 12) must NOT see or download Class A folder's document even when doc.grade is set
+    const classBDocs = await listDocuments(client, {
+      allowedClassIds: [classBId],
+      allowedGrades: ['Grade 12'],
+    })
+    expect(classBDocs).toHaveLength(0)
+
+    await expect(createDocumentDownloadUrl(client, docId, {
+      allowedClassIds: [classBId],
+      allowedGrades: ['Grade 12'],
+    })).rejects.toMatchObject({ statusCode: 403 })
+
+    // Folder count for Class B must also exclude the private Class A document
+    const classBFolders = await listDocumentFolders(client, {
+      allowedClassIds: [classBId],
+      allowedGrades: ['Grade 12'],
+    })
+    expect(classBFolders).toHaveLength(0)
+
+    // Non-migration DB failure on document_folders must fail closed (500), never leak folder-scoped docs
+    const brokenFolderClient = {
+      from(table: string) {
+        if (table === 'document_folders') {
+          const chain: Record<string, any> = {
+            select: () => chain,
+            then: (resolve: (val: any) => void) => resolve({
+              data: null,
+              error: { code: '57014', message: 'canceling statement due to statement timeout' },
+            }),
+          }
+          return chain
+        }
+        return client.from(table)
+      },
+    } as unknown as SupabaseClient
+
+    await expect(listDocuments(brokenFolderClient, {
+      allowedClassIds: [classBId],
+      allowedGrades: ['Grade 12'],
+    })).rejects.toMatchObject({ statusCode: 500 })
+
+    // Partial self-profile update must preserve omitted optional fields
+    const updatedProfile = await updateStudentSelfProfile(client, userId, {
+      full_name: 'Student B Updated',
+    })
+    expect(updatedProfile?.full_name).toBe('Student B Updated')
+    expect(updatedProfile?.contact).toBe('012345678')
+    expect(updatedProfile?.parent_phone).toBe('098765432')
+    expect(updatedProfile?.gender).toBe('female')
+    expect(updatedProfile?.address).toBe('Phnom Penh')
+
+    // studentPortal must resolve overdue status on otherInvoices and exclude current month
+    const portal = await getStudentPortalMe(client, userId)
+    expect(portal.otherInvoices).toHaveLength(1)
+    expect(portal.otherInvoices?.[0]?.status).toBe('overdue')
+    expect(portal.otherInvoices?.[0]?.period).toBe('2024-01-01')
+  })
 })

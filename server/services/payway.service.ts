@@ -233,7 +233,7 @@ export async function createStudentPayWayCheckout(
       isFreeTuition: student.is_free_tuition,
     })
 
-    if (monthPayRow && !(monthPayRow.amount === 0 && monthPayRow.paid_amount === 0 && !student.is_free_tuition && tuition.netAmount > 0)) {
+    if (monthPayRow && !(monthPayRow.status !== 'waived' && Number(monthPayRow.amount) === 0 && Number(monthPayRow.paid_amount) === 0 && !student.is_free_tuition && tuition.netAmount > 0)) {
       const resolved = resolvePaymentState(
         Number(monthPayRow.amount) || 0,
         Number(monthPayRow.paid_amount) || 0,
@@ -674,8 +674,9 @@ export async function verifyAndSettlePayWayTransaction(
     let savedPayment: Awaited<ReturnType<typeof upsertPayment>>
     let existingPayId: string | null = null
     try {
-      const [detail, existingPayRes] = await Promise.all([
+      const [detail, settings, existingPayRes] = await Promise.all([
         getStudentDetail(supabase, claimed.student_id),
+        getSchoolSettings(supabase),
         supabase
           .from('payments')
           .select('id, amount, paid_amount, status')
@@ -685,7 +686,10 @@ export async function verifyAndSettlePayWayTransaction(
       ])
 
       const stu = detail.student
-      const totalClassPrice = stu.classes.reduce((sum, c) => sum + c.price, 0)
+      const totalClassPrice = sumClassesTuition(stu.classes, {
+        fallbackCurrency: settings.default_currency,
+        exchangeRateKhr: settings.exchange_rate_khr,
+      }).total
       const tuition = calculateEffectiveTuition({
         classPrice: totalClassPrice,
         customFeeOverride: stu.custom_fee_override,
@@ -698,7 +702,7 @@ export async function verifyAndSettlePayWayTransaction(
       const prevPaid = existingPay
         ? Number(existingPay.paid_amount ?? (existingPay.status === 'paid' ? existingPay.amount : 0)) || 0
         : 0
-      const isStaleZero = Boolean(existingPay && existingPay.amount === 0 && prevPaid === 0 && !stu.is_free_tuition && tuition.netAmount > 0)
+      const isStaleZero = Boolean(existingPay && existingPay.status !== 'waived' && Number(existingPay.amount) === 0 && prevPaid === 0 && !stu.is_free_tuition && tuition.netAmount > 0)
       const expectedTotal = existingPay && !isStaleZero
         ? (Number(existingPay.amount) || tuition.netAmount)
         : tuition.netAmount
@@ -714,6 +718,12 @@ export async function verifyAndSettlePayWayTransaction(
           month,
           amount: finalTotal,
           paidAmount: newPaidAmount,
+          ...(existingPay && !isStaleZero
+            ? {}
+            : {
+                baseAmount: tuition.baseAmount,
+                discountAmount: tuition.discountAmount,
+              }),
           currency: normalizePayWayInvoiceCurrency(claimed.invoice_currency),
           paymentMethod: 'khqr',
           referenceNo: check.bankRef || check.apv || claimed.tran_id,

@@ -95,6 +95,25 @@ const gradeFilter = ref<string>(parseInitialGrade(route.query.grade))
 const statusFilter = ref<'all' | 'active' | 'archived'>(parseInitialStatus(route.query.status))
 const pendingOnlyFilter = ref(route.query.pending === '1' || route.query.pending === 'true')
 
+watch(() => [route.query.q, route.query.subject, route.query.grade, route.query.status, route.query.pending], ([qVal, subVal, gradeVal, statusVal, pendingVal]) => {
+  const nextSearch = typeof qVal === 'string' ? qVal : ''
+  const nextSub = parseInitialSubject(subVal)
+  const nextGrade = parseInitialGrade(gradeVal)
+  const nextStatus = parseInitialStatus(statusVal)
+  const nextPending = pendingVal === '1' || pendingVal === 'true'
+
+  if (search.value !== nextSearch)
+    search.value = nextSearch
+  if (subjectFilter.value !== nextSub)
+    subjectFilter.value = nextSub
+  if (gradeFilter.value !== nextGrade)
+    gradeFilter.value = nextGrade
+  if (statusFilter.value !== nextStatus)
+    statusFilter.value = nextStatus
+  if (pendingOnlyFilter.value !== nextPending)
+    pendingOnlyFilter.value = nextPending
+})
+
 watch([search, subjectFilter, gradeFilter, statusFilter, pendingOnlyFilter], ([qVal, subVal, gradeVal, statusVal, pendingVal]) => {
   const nextQuery: Record<string, string> = {}
   if (qVal.trim())

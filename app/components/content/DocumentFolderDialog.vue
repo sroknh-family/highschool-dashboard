@@ -172,6 +172,7 @@ async function handleSubmit() {
     return
   }
 
+  markLocalMutation(['documents'])
   saving.value = true
   try {
     const payload = {

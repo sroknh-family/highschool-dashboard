@@ -35,7 +35,10 @@ const {
 
 useLiveTopics(['announcements'], () => refreshAnn())
 useLiveTopics(['schedule'], () => refreshSched())
-useLiveTopics(['classes'], () => refreshClasses())
+useLiveTopics(['classes'], () => {
+  void refreshClasses()
+  void refreshAnn()
+})
 
 const search = ref('')
 const statusFilter = ref<'all' | 'published' | 'draft' | 'pinned'>('all')

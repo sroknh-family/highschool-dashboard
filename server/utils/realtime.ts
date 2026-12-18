@@ -162,7 +162,7 @@ export function deliverEventToPeer(entry: LocalPeerEntry, payload: RealtimeBroad
     msg = { type: 'auth_changed', topics: filtered, ts: payload.ts }
   }
   else if (isTargetUser && entry.role === 'student' && entry.status === 'approved') {
-    const targetedStudentTopics = [...new Set(payload.topics)].filter(topic => topic !== 'approvals')
+    const targetedStudentTopics = [...new Set(payload.topics)].filter(topic => topic !== 'approvals' && topic !== 'timetable')
     if (targetedStudentTopics.length > 0) {
       msg = { type: 'topics', topics: targetedStudentTopics, ts: payload.ts }
     }

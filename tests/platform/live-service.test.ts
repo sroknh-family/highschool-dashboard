@@ -160,4 +160,65 @@ describe('live revision pulse hash', () => {
     expect(pulseA3.revisions.payments).not.toBe(pulseA2.revisions.payments)
     expect(pulseA3.revisions.students).not.toBe(pulseA2.revisions.students)
   })
+
+  it('scopes student documents and announcements revisions to their enrolled classes and grades', async () => {
+    const userA = '11111111-1111-4111-8111-111111111111'
+    const stuA = 'aaaa1111-1111-4111-8111-111111111111'
+
+    const { tables, client } = createPulseMockSupabase({
+      classes: [
+        { id: 'cls-a', subject: 'Chemistry', grade: 'Grade 12', active: true },
+        { id: 'cls-b', subject: 'Physics', grade: 'Grade 10', active: true },
+      ],
+      students: [
+        { id: stuA, app_user_id: userA, full_name: 'Student A', class_id: 'cls-a', active: true },
+      ],
+      student_classes: [
+        { student_id: stuA, class_id: 'cls-a', enrolled_at: '2026-12-01T00:00:00Z' },
+      ],
+      documents: [
+        { id: 'doc-a', title: 'Chem Notes', class_id: 'cls-a', grade: 'Grade 12', is_public: false, created_at: '2026-12-01T00:00:00Z' },
+      ],
+      announcements: [
+        { id: 'ann-a', title: 'Chem Notice', class_id: 'cls-a', target_class_ids: ['cls-a'], published: true, created_at: '2026-12-01T00:00:00Z' },
+      ],
+    })
+
+    const pulse1 = await getLivePulse(client, 'student', userA)
+
+    // Mutate Class B private doc and announcement -> Student A's pulse MUST NOT change
+    tables.documents!.push({
+      id: 'doc-b',
+      title: 'Secret Physics Quiz',
+      class_id: 'cls-b',
+      grade: 'Grade 10',
+      is_public: false,
+      created_at: '2026-12-02T00:00:00Z',
+    })
+    tables.announcements!.push({
+      id: 'ann-b',
+      title: 'Physics Notice',
+      class_id: 'cls-b',
+      target_class_ids: ['cls-b'],
+      published: true,
+      created_at: '2026-12-02T00:00:00Z',
+    })
+
+    const pulse2 = await getLivePulse(client, 'student', userA)
+    expect(pulse2.revisions.documents).toBe(pulse1.revisions.documents)
+    expect(pulse2.revisions.announcements).toBe(pulse1.revisions.announcements)
+
+    // Mutate Class A doc -> Student A's documents revision DOES change
+    tables.documents!.push({
+      id: 'doc-a2',
+      title: 'Chem Homework',
+      class_id: 'cls-a',
+      grade: 'Grade 12',
+      is_public: false,
+      created_at: '2026-12-03T00:00:00Z',
+    })
+
+    const pulse3 = await getLivePulse(client, 'student', userA)
+    expect(pulse3.revisions.documents).not.toBe(pulse2.revisions.documents)
+  })
 })

@@ -5,5 +5,7 @@ export default defineEventHandler(async (event) => {
   checkOrigin(event)
   const user = await requireUser(event, { roles: ['admin'] })
   const body = await parseBody(event, createTimetableEventSchema)
-  return createTimetableEvent(createSupabaseAdmin(event), user.userId, body)
+  const created = await createTimetableEvent(createSupabaseAdmin(event), user.userId, body)
+  publishRealtimeTopics(event, ['timetable'], { targetUserId: user.userId })
+  return created
 })

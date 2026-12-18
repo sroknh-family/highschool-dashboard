@@ -20,7 +20,7 @@ describe('realtime websocket utilities', () => {
   })
 
   it('filters live topics based on role and approval status', () => {
-    const allTopics = ['approvals', 'students', 'payments', 'classes', 'documents', 'announcements', 'schedule', 'settings', 'classes'] as const
+    const allTopics = ['approvals', 'students', 'payments', 'classes', 'documents', 'announcements', 'schedule', 'settings', 'timetable', 'classes'] as const
 
     expect(filterTopicsForUser([...allTopics], 'admin', 'approved')).toEqual([
       'approvals',
@@ -31,6 +31,7 @@ describe('realtime websocket utilities', () => {
       'announcements',
       'schedule',
       'settings',
+      'timetable',
     ])
 
     expect(filterTopicsForUser([...allTopics], 'student', 'approved')).toEqual([
@@ -123,7 +124,7 @@ describe('realtime websocket utilities', () => {
       })
       deliverEventToPeer(stuAPeer, {
         id: 'evt-pay-1',
-        topics: ['approvals', 'payments', 'students'],
+        topics: ['approvals', 'timetable', 'payments', 'students'],
         targetUserId: 'stu-a',
         ts: 1796538001000,
       })
