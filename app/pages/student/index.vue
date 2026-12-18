@@ -98,12 +98,23 @@ useLiveTopics(['documents'], () => {
   void refreshClasses()
 })
 
+useLiveTopics(['approvals'], () => {
+  void refreshPortalMe()
+  void refreshClasses()
+  void refreshClassCatalog()
+  void refreshClassOverrides()
+  void refreshDocuments()
+  void refreshDocFolders()
+  void refreshAnnouncements()
+})
+
 useLiveTopics(['announcements'], () => {
   void refreshAnnouncements()
 })
 
-useLiveTopics(['schedule'], () => {
+useLiveTopics(['schedule', 'timetable'], () => {
   void refreshSchedule()
+  void refreshClassOverrides()
 })
 
 useLiveTopics(['settings'], () => {
@@ -713,9 +724,6 @@ function handlePayWayOpenChange(val: boolean) {
           </p>
         </div>
       </Transition>
-      <Button type="button" variant="outline" class="pressable size-11 shrink-0 rounded-xl p-0" :aria-label="s('refresh')" :title="s('refresh')" :disabled="refreshing" @click="refreshStudent">
-        <Icon name="i-lucide-refresh-cw" class="size-4" :class="{ 'motion-safe:animate-spin': refreshing }" />
-      </Button>
     </div>
 
     <div class="!mt-0">

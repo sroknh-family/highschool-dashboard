@@ -25,6 +25,7 @@ let pollTimer: ReturnType<typeof setTimeout> | undefined
 let hiddenAt = 0
 let retryDelayMs = INITIAL_RETRY_MS
 let consecutiveWsFailures = 0
+let wsUpstreamOk = false
 let hasConnectedOnce = false
 let pollInFlight = false
 let pollHasBaseline = false
@@ -112,7 +113,7 @@ function stopFallbackPolling() {
 function scheduleFallbackPoll(delayMs = FALLBACK_POLL_MS) {
   if (!import.meta.client || subscriberCount <= 0 || authRevoked)
     return
-  if (ws && ws.readyState === WebSocket.OPEN)
+  if (ws && ws.readyState === WebSocket.OPEN && wsUpstreamOk)
     return
   if (pollTimer)
     clearTimeout(pollTimer)
@@ -124,7 +125,7 @@ function scheduleFallbackPoll(delayMs = FALLBACK_POLL_MS) {
 async function pollPulseFallback() {
   if (!import.meta.client || subscriberCount <= 0 || authRevoked)
     return
-  if (ws && ws.readyState === WebSocket.OPEN)
+  if (ws && ws.readyState === WebSocket.OPEN && wsUpstreamOk)
     return
   if (document.hidden || (typeof navigator !== 'undefined' && navigator.onLine === false))
     return
@@ -257,6 +258,7 @@ function connectWebSocket() {
     return
 
   liveStatus.value = 'connecting'
+  wsUpstreamOk = false
   let socket: WebSocket
   try {
     socket = new WebSocket(buildWsUrl())
@@ -297,8 +299,9 @@ function connectWebSocket() {
       hasConnectedOnce = true
       consecutiveWsFailures = 0
       retryDelayMs = INITIAL_RETRY_MS
+      wsUpstreamOk = msg.upstreamOk !== false
       liveStatus.value = 'live'
-      if (msg.upstreamOk === false) {
+      if (!wsUpstreamOk) {
         scheduleFallbackPoll(2_000)
       }
       else {
@@ -313,6 +316,9 @@ function connectWebSocket() {
 
     if (msg.type === 'pong') {
       clearPongWatchdog()
+      if (typeof msg.upstreamOk === 'boolean') {
+        wsUpstreamOk = msg.upstreamOk
+      }
       if (msg.upstreamOk === false) {
         scheduleFallbackPoll(2_000)
       }
@@ -353,8 +359,10 @@ function connectWebSocket() {
   }
 
   socket.onclose = (ev) => {
-    if (ws === socket)
+    if (ws === socket) {
       ws = null
+      wsUpstreamOk = false
+    }
     clearPongWatchdog()
     if (heartbeatTimer) {
       clearInterval(heartbeatTimer)
@@ -402,12 +410,15 @@ function handleVisibilityOrFocus() {
 
   const wasHiddenMs = hiddenAt ? Date.now() - hiddenAt : 0
   hiddenAt = 0
-  if (wasHiddenMs >= 10_000) {
+  if (wasHiddenMs >= 3_000) {
     refreshSubscribedTopics()
   }
 
   if (ws && ws.readyState === WebSocket.OPEN) {
     liveStatus.value = 'live'
+    if (!wsUpstreamOk) {
+      scheduleFallbackPoll(500)
+    }
     sendPingWithWatchdog()
     return
   }
@@ -469,6 +480,7 @@ function stopEngine() {
   channel?.close()
   channel = null
   hasConnectedOnce = false
+  wsUpstreamOk = false
   consecutiveWsFailures = 0
   retryDelayMs = INITIAL_RETRY_MS
 }

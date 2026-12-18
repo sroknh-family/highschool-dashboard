@@ -224,25 +224,21 @@ export default defineWebSocketHandler({
         }
       })
 
-      upstream.addEventListener('close', () => {
-        if (!peerStateMap.has(peer.id))
+      const handleUpstreamDisconnect = () => {
+        const current = peerStateMap.get(peer.id)
+        if (!current)
           return
-        cleanupPeer(peer.id)
-        try {
-          peer.close(1012, 'Upstream closed')
+        if (current.upstreamState.joinTimer) {
+          clearTimeout(current.upstreamState.joinTimer)
+          current.upstreamState.joinTimer = null
         }
-        catch {}
-      })
+        current.upstreamState.joined = false
+        current.upstreamState.upstream = null
+        notifyUpstreamState(false)
+      }
 
-      upstream.addEventListener('error', () => {
-        if (!peerStateMap.has(peer.id))
-          return
-        cleanupPeer(peer.id)
-        try {
-          peer.close(1012, 'Upstream error')
-        }
-        catch {}
-      })
+      upstream.addEventListener('close', handleUpstreamDisconnect)
+      upstream.addEventListener('error', handleUpstreamDisconnect)
     }
     catch {
       // Offline / constrained dev sandbox: local in-process peer fan-out still works
